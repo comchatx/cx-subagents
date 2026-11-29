@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.4
+
+- After a Stop that leaves helpers working, the package sends one notice after pi-subagents' own: 「{n} 个帮手仍在工作，可在“帮手”看板中暂停或停止。」 / "A helper is still working. Pause or stop it from the Helpers board." ("{n} helpers are still working. Pause or stop them from the Helpers board." for more than one). {n} counts the cards still working or waiting. The notice's message is the JSON of `{ "form": "comchatx.notice/1", "zh", "en" }`, and the page draws the seller's language; a page that does not read that form prints the JSON as written. With no helper working, nothing is sent.
+
 ## 0.11.3
 
 - The tests' box removes its home only once pi has exited and every pi-subagents background runner it started there is killed and gone: a runner leads a process group of its own, which stopping pi does not reach, and one still writing its run made the removal fail with ENOTEMPTY. Nothing in the package changes; 0.11.2's words are first published here.
