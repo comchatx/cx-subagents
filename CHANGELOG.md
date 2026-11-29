@@ -1,8 +1,27 @@
 # Changelog
 
-## 0.10.2
+## 0.11.4
 
 - After a Stop that leaves helpers working, the package sends one notice after pi-subagents' own: 「{n} 个帮手仍在工作，可在“帮手”看板中暂停或停止。」 / "A helper is still working. Pause or stop it from the Helpers board." ("{n} helpers are still working. Pause or stop them from the Helpers board." for more than one). {n} counts the cards still working or waiting. The notice's message is the JSON of `{ "form": "comchatx.notice/1", "zh", "en" }`, and the page draws the seller's language; a page that does not read that form prints the JSON as written. With no helper working, nothing is sent.
+
+## 0.11.3
+
+- The tests' box removes its home only once pi has exited and every pi-subagents background runner it started there is killed and gone: a runner leads a process group of its own, which stopping pi does not reach, and one still writing its run made the removal fail with ENOTEMPTY. Nothing in the package changes; 0.11.2's words are first published here.
+
+## 0.11.2
+
+- The README's line on what a card does not list says data cx buys from a data source / cx 从数据源买的数据, in place of `cx get`, and so does the sentence a helper is given about its own folder: data cx buys from a data source stays where it lands.
+
+## 0.11.1
+
+- No clock stops what cx hands out in a workflow either. Each call of cx's that starts runs and names no limit, a workflow as well as a single run, carries the largest `timeoutMs` pi-subagents takes, and a workflow's own limit is what each child that names none is given: pi-subagents' own roles, such as `delegate`, no longer stop at its 30 minutes there. A limit cx names stays cx's.
+
+## 0.11.0
+
+- A card whose run ended while no session heard its end no longer stays 正在处理 / Working on it: the next session's start ends it from its run's `status.json`, with that run's state and end.
+- A card with no state reads as done in the extension, as the page already drew it.
+- The package no longer moves cards from `todo/` and `done/`, where 0.3.5 and earlier wrote them.
+- A helper stopped at its time limit says 「{at} 达到时间上限，已停止」 / "Stopped at the time limit · {at}" on its card, in place of the 30-minute words: no clock of 30 minutes stops a helper since 0.9.0.
 
 ## 0.10.1
 
