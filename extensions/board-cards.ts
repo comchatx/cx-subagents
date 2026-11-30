@@ -15,7 +15,7 @@ export const CONTINUE_PAUSED = "Go on with your task from where you paused.";
 
 /**
  * The line beside pi-subagents' own notice after a Stop that leaves helpers working, in both languages: the page draws the seller's
- * (`comchatx.notice/1`). The count is the cards still working or waiting, those the board offers to pause or stop.
+ * (`comchatx.notice/1`). The count is the helpers' cards still working or waiting; a workflow's own card is no helper.
  */
 export const NOTICE_FORM = "comchatx.notice/1";
 export const stillWorking = (n: number): string => JSON.stringify({
@@ -23,6 +23,13 @@ export const stillWorking = (n: number): string => JSON.stringify({
   zh: `${n} 个帮手仍在工作，可在“帮手”看板中暂停或停止。`,
   en: n === 1 ? "A helper is still working. Pause or stop it from the Helpers board." : `${n} helpers are still working. Pause or stop them from the Helpers board.`,
 });
+
+/**
+ * The call pi-subagents makes before a workflow, `parallel` among them, starts one helper (`docs/workflows.md`): it carries that helper's
+ * task, and the workflow's run and the helper's key in it, which the helper's start names too.
+ */
+export const LAUNCH = "subagent_launch";
+const launchOf = (workflow: unknown, key: unknown): string => `${String(workflow)} ${String(key)}`;
 
 /** The package's own tab on the person's board, declared in `package.json` (`comchatx.board`), and the folder its cards are in. */
 export const TAB = "帮手";
@@ -238,6 +245,12 @@ function cutByStop(dir: string, boot: string | undefined): boolean {
   try { status = record(JSON.parse(readFileSync(join(dir, "status.json"), "utf8"))); } catch { return !existsSync(join(dir, "status.json")); }
   const ran = text(status["bootId"]);
   return (status["state"] === "running" || status["state"] === "queued") && boot !== undefined && ran !== undefined && ran !== boot;
+}
+
+/** Whether a card is a workflow's own, `parallel`'s among them, as its `status.json` says: a call that starts helpers, and no helper. */
+function isCall(dir: string | undefined): boolean {
+  if (dir === undefined) return false;
+  try { return record(JSON.parse(readFileSync(join(dir, "status.json"), "utf8")))["mode"] === "workflow"; } catch { return false; }
 }
 
 /** A run's `status.json`, where it says the run no longer runs or waits its turn. */
@@ -571,14 +584,15 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   pi.on("agent_end", (_event, ctx) => {
     if (ctx.signal?.aborted !== true) return;
     const person = personDir(ctx.cwd);
-    const working = person === undefined ? 0 : cardsIn(person).filter((card) => card.state === "working" || card.state === "waiting").length;
+    const working = person === undefined ? 0 : cardsIn(person).filter((card) => (card.state === "working" || card.state === "waiting") && !isCall(card.dir)).length;
     if (working > 0) ctx.ui.notify(stillWorking(working), "info");
   });
   pi.on("session_shutdown", () => { for (const run of [...followers.keys()]) unfollow(run); tabWatch?.close(); tabWatch = undefined; });
   pi.on("tool_call", (event, ctx) => {
     cwd = ctx.cwd;
-    if (event.toolName !== "subagent") return;
     const input = record(event.input);
+    if (event.toolName === LAUNCH) asked.set(launchOf(input["workflowRunId"], input["key"]), taskOf(input));
+    if (event.toolName !== "subagent") return;
     const from = text(input["id"]) ?? text(input["runId"]);
     if (input["action"] === "resume" && from !== undefined) resuming.set(event.toolCallId, { from, key: event.toolCallId });
     asked.set(event.toolCallId, taskOf(input));
@@ -632,7 +646,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       if (dir !== undefined) follow(person, run, dir);
       return;
     }
-    const own = toolCallId === undefined ? undefined : asked.get(toolCallId);
+    const own = asked.get(launchOf(event["parentWorkflowRunId"], event["workflowKey"])) ?? (toolCallId === undefined ? undefined : asked.get(toolCallId));
     const task = own ?? (running.size === 1 ? asked.get([...running][0]!) : undefined) ?? "";
     const before = found(person, run);
     write(person, {

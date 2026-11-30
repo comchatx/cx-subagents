@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.7
+
+- A helper started by a `parallel` call, or by any other workflow, is named on its card by its own task's first line, and the card holds the task. It was named `helper`, with no words.
+- The line after a Stop counts the helpers still working. It counted a workflow's own card as one more.
+
 ## 0.11.6
 
 - What cx is told of a hand-out gives the call that starts a helper, with its whole task, and says a `label` tells the helper nothing. pi-subagents starts a helper whose call has no task.
