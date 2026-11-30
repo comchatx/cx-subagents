@@ -14,4 +14,4 @@ If cx's computer stops before a helper is done, its card reads "Interrupted when
 
 ## What it costs
 
-Helpers use the same model as cx and are paid from the same balance. cx's computer stays on while a helper works, and that time is billed.
+Helpers use the same model as cx and are paid the same way. cx's computer stays on while a helper works, and that time is billed.
