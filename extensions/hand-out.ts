@@ -12,7 +12,7 @@ export const SUBAGENT_TOOL = "subagent";
 export const HAND_OUT =
   "The seller installed helpers for you: whether to hand a piece of work to one is your own judgement, and the seller need not ask for it. " +
   "`subagent({\"agent\": \"helper\", \"task\": \"Three titles\\nWrite three titles for this power bank: 20,000 mAh, 65 W.\"})` starts one. The work a helper is given is its `task`, whole: " +
-  "its first line is the helper's name on the seller's card and in the chat, so it is a few words naming the work, and the work itself follows; a `label` tells the helper nothing. Several helpers are one such call each. " +
+  "its first line is the helper's name on the seller's card and in the chat, so it is a few words naming the work, and the work itself follows; a `label` tells the helper nothing. Each such call starts one helper, and `subagent({\"workflow\": \"parallel\", \"args\": {\"tasks\": [{\"agent\": \"helper\", \"task\": \"Titles\\nWrite three titles.\"}, {\"agent\": \"helper\", \"task\": \"Bullets\\nWrite five bullets.\"}]}})` starts one for each item. " +
   "A helper runs in the background and its result wakes you, and waiting on it within the same turn holds the seller's chat until it ends.";
 
 /**

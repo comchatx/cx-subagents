@@ -67,9 +67,28 @@ it("gives one true call: the fields it names are the tool's own, and the helper 
   } finally { await box.stop(); await model.close(); }
 }, 120_000);
 
-it("says beside the call that a label is no task, and that several helpers are one such call each", () => {
+it("gives one true call for several: the parallel workflow's, and each item's helper is told its whole task", async () => {
+  const example = [...HAND_OUT.matchAll(/`subagent\((\{.*?\})\)`/g)][1]?.[1];
+  expect(example).toBeDefined();
+  const given = JSON.parse(example!) as { readonly args: { readonly tasks: readonly { readonly task: string }[] } };
+  const model = await scriptedModel((body) => {
+    if (!firstUser(body).includes("HAND-IT-OUT")) return { role: "helper", answer: { parts: [{ text: "done" }] } };
+    if (model.asked.some((one) => one.role === "parent")) return { role: "parent", answer: { parts: [{ text: "ok" }] } };
+    return { role: "parent", answer: { parts: [{ functionCall: { name: SUBAGENT_TOOL, args: given } }] } };
+  });
+  const box = new Box(model.url);
+  try {
+    box.prompt("HAND-IT-OUT");
+    const told = () => model.asked.filter((one) => one.role === "helper").map((one) => one.last);
+    await vi.waitFor(() => expect(told()).toHaveLength(given.args.tasks.length), { timeout: 60_000, interval: 50 });
+    for (const { task } of given.args.tasks) expect(told().filter((last) => last.includes(task))).toHaveLength(1);
+  } finally { await box.stop(); await model.close(); }
+}, 120_000);
+
+it("says beside the call that a label is no task, and that each such call starts one helper", () => {
   expect(HAND_OUT).toContain("a `label` tells the helper nothing");
-  expect(HAND_OUT).toContain("Several helpers are one such call each.");
+  expect(HAND_OUT).toContain("Each such call starts one helper, and `subagent(");
+  expect(HAND_OUT).toContain(")` starts one for each item. ");
 });
 
 /** cx's `subagent` call as pi's runner hands it to the package before upstream reads it. */
