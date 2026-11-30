@@ -2,7 +2,7 @@
 
 ## 0.11.6
 
-- What cx is told of a hand-out gives the call that starts a helper, with its whole task, and the one that starts several, and says a `label` tells the helper nothing. pi-subagents starts a helper whose call has no task.
+- What cx is told of a hand-out gives the call that starts a helper, with its whole task, and says a `label` tells the helper nothing. pi-subagents starts a helper whose call has no task.
 
 ## 0.11.5
 
