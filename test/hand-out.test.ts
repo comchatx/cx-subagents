@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import handOutDefault, { FORK, GO_ON, HAND_OUT, NO_CLOCK_MS, SUBAGENT_TOOL, TO_HELPER } from "../extensions/hand-out.js";
+import { Box, firstUser, scriptedModel } from "./world.js";
 
 type Options = { toolGuidelines?: Record<string, string[]> };
 
@@ -24,7 +25,7 @@ it("tells cx how a seller's message reaches a helper and that a helper that ende
 });
 
 it("tells cx with a hand-out that the task's first line is the card's name and that waiting on a helper holds the chat", () => {
-  expect(HAND_OUT).toContain("The first line of a helper's task is its name on the seller's card and in the chat, so it is a few words naming the work.");
+  expect(HAND_OUT).toContain("its first line is the helper's name on the seller's card and in the chat, so it is a few words naming the work");
   expect(HAND_OUT).toContain("waiting on it within the same turn holds the seller's chat until it ends.");
 });
 
@@ -41,6 +42,34 @@ it("tells cx the ruling of 2026-11-17 whole, as a fact: the same work goes on wi
 it("tells cx as a fact that a forked helper carries its conversation and is told no folder of its own; no rule", () => {
   expect(FORK).toBe("A helper started with `context: \"fork\"` carries your conversation and is told no folder of its own.");
   expect(FORK).not.toMatch(/must|always|never|do not|don't|avoid/i);
+});
+
+it("gives one true call: the fields it names are the tool's own, and the helper it starts is told its whole task", async () => {
+  const example = /`subagent\((\{.*?\})\)`/.exec(HAND_OUT)?.[1];
+  expect(example).toBeDefined();
+  const given = JSON.parse(example!) as Record<string, string>;
+  expect(Object.keys(given)).toEqual(["agent", "task"]);
+  expect(given["task"]).toMatch(/^.{1,40}\n.+/s);
+  let declared: readonly string[] = [];
+  const model = await scriptedModel((body, last) => {
+    if (!firstUser(body).includes("HAND-IT-OUT")) return { role: "helper", answer: { parts: [{ text: "done" }] } };
+    if (last.startsWith("[subagent]") || last.includes("Background task")) return { role: "parent", answer: { parts: [{ text: "ok" }] } };
+    const tools = (body.tools ?? []).flatMap((one) => (one.functionDeclarations ?? []) as unknown as { readonly name: string; readonly parametersJsonSchema: { readonly properties: object } }[]);
+    declared = Object.keys(tools.find((one) => one.name === SUBAGENT_TOOL)!.parametersJsonSchema.properties);
+    return { role: "parent", answer: { parts: [{ functionCall: { name: SUBAGENT_TOOL, args: given } }] } };
+  });
+  const box = new Box(model.url);
+  try {
+    box.prompt("HAND-IT-OUT");
+    await vi.waitFor(() => expect(model.asked.some((one) => one.role === "helper")).toBe(true), { timeout: 60_000, interval: 50 });
+    for (const field of Object.keys(given)) expect(declared).toContain(field);
+    expect(model.asked.find((one) => one.role === "helper")!.last).toContain(given["task"]!);
+  } finally { await box.stop(); await model.close(); }
+}, 120_000);
+
+it("says beside the call that a label is no task, and that each such call starts one helper", () => {
+  expect(HAND_OUT).toContain("a `label` tells the helper nothing");
+  expect(HAND_OUT).toContain("Each such call starts one helper.");
 });
 
 /** cx's `subagent` call as pi's runner hands it to the package before upstream reads it. */

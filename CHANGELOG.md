@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6
+
+- What cx is told of a hand-out gives the call that starts a helper, with its whole task, and says a `label` tells the helper nothing. pi-subagents starts a helper whose call has no task.
+
 ## 0.11.5
 
 - The README says a helper is paid the same way as cx, in both languages, in place of from the same balance.
