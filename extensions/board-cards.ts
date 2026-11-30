@@ -15,7 +15,7 @@ export const CONTINUE_PAUSED = "Go on with your task from where you paused.";
 
 /**
  * The line beside pi-subagents' own notice after a Stop that leaves helpers working, in both languages: the page draws the seller's
- * (`comchatx.notice/1`). The count is the cards still working or waiting, those the board offers to pause or stop.
+ * (`comchatx.notice/1`). The count is the helpers' cards still working or waiting; a workflow's own card is no helper.
  */
 export const NOTICE_FORM = "comchatx.notice/1";
 export const stillWorking = (n: number): string => JSON.stringify({
@@ -245,6 +245,12 @@ function cutByStop(dir: string, boot: string | undefined): boolean {
   try { status = record(JSON.parse(readFileSync(join(dir, "status.json"), "utf8"))); } catch { return !existsSync(join(dir, "status.json")); }
   const ran = text(status["bootId"]);
   return (status["state"] === "running" || status["state"] === "queued") && boot !== undefined && ran !== undefined && ran !== boot;
+}
+
+/** Whether a card is a workflow's own, `parallel`'s among them, as its `status.json` says: a call that starts helpers, and no helper. */
+function isCall(dir: string | undefined): boolean {
+  if (dir === undefined) return false;
+  try { return record(JSON.parse(readFileSync(join(dir, "status.json"), "utf8")))["mode"] === "workflow"; } catch { return false; }
 }
 
 /** A run's `status.json`, where it says the run no longer runs or waits its turn. */
@@ -578,7 +584,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   pi.on("agent_end", (_event, ctx) => {
     if (ctx.signal?.aborted !== true) return;
     const person = personDir(ctx.cwd);
-    const working = person === undefined ? 0 : cardsIn(person).filter((card) => card.state === "working" || card.state === "waiting").length;
+    const working = person === undefined ? 0 : cardsIn(person).filter((card) => (card.state === "working" || card.state === "waiting") && !isCall(card.dir)).length;
     if (working > 0) ctx.ui.notify(stillWorking(working), "info");
   });
   pi.on("session_shutdown", () => { for (const run of [...followers.keys()]) unfollow(run); tabWatch?.close(); tabWatch = undefined; });

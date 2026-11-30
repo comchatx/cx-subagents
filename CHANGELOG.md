@@ -3,6 +3,7 @@
 ## 0.11.7
 
 - A helper started by a `parallel` call, or by any other workflow, is named on its card by its own task's first line, and the card holds the task. It was named `helper`, with no words.
+- The line after a Stop counts the helpers still working. It counted a workflow's own card as one more.
 
 ## 0.11.6
 
