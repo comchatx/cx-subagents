@@ -104,6 +104,17 @@ it("leaves cx's call as asked, the card keeping the task: a helper's folder is s
   expect(readdirSync(s.cwd)).toEqual(["board"]);
 });
 
+it("names each helper of one parallel call by its own task, whatever order they start in, and leaves the call's own card pi-subagents' name", () => {
+  const s = session();
+  const tasks = ["Price A.\nIn the US.", "Price B.", "Price C."].map((task) => ({ agent: "helper", task }));
+  s.call("c1", { workflow: "parallel", args: { tasks } });
+  s.started({ id: "run-w", mode: "workflow", agent: "workflow" });
+  tasks.forEach((one, at) => s.call(`c1/${at + 1}`, { workflowRunId: "run-w", key: `task-${at + 1}`, ...one }, "subagent_launch"));
+  for (const n of [3, 1, 2]) s.started({ id: `run-${n}`, toolCallId: `own-${n}`, mode: "single", agent: "helper", parentWorkflowRunId: "run-w", workflowKey: `task-${n}` });
+  const cards = s.files().map((name) => s.card(name)!);
+  expect(cards.map(({ run, name, task }) => [run, name, task])).toEqual([["run-1", "Price A.", "Price A.\nIn the US."], ["run-2", "Price B.", "Price B."], ["run-3", "Price C.", "Price C."], ["run-w", "workflow", ""]]);
+});
+
 it("gives each new helper the next face, one after the highest a card holds", () => {
   const s = session();
   for (const [n, run] of ["run-a", "run-b", "run-c"].entries()) {

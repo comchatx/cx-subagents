@@ -24,6 +24,13 @@ export const stillWorking = (n: number): string => JSON.stringify({
   en: n === 1 ? "A helper is still working. Pause or stop it from the Helpers board." : `${n} helpers are still working. Pause or stop them from the Helpers board.`,
 });
 
+/**
+ * The call pi-subagents makes before a workflow, `parallel` among them, starts one helper (`docs/workflows.md`): it carries that helper's
+ * task, and the workflow's run and the helper's key in it, which the helper's start names too.
+ */
+export const LAUNCH = "subagent_launch";
+const launchOf = (workflow: unknown, key: unknown): string => `${String(workflow)} ${String(key)}`;
+
 /** The package's own tab on the person's board, declared in `package.json` (`comchatx.board`), and the folder its cards are in. */
 export const TAB = "帮手";
 /** The environment the computer hands each person's pi, naming that person's board (`CX_PERSON_FACTS`). */
@@ -577,8 +584,9 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   pi.on("session_shutdown", () => { for (const run of [...followers.keys()]) unfollow(run); tabWatch?.close(); tabWatch = undefined; });
   pi.on("tool_call", (event, ctx) => {
     cwd = ctx.cwd;
-    if (event.toolName !== "subagent") return;
     const input = record(event.input);
+    if (event.toolName === LAUNCH) asked.set(launchOf(input["workflowRunId"], input["key"]), taskOf(input));
+    if (event.toolName !== "subagent") return;
     const from = text(input["id"]) ?? text(input["runId"]);
     if (input["action"] === "resume" && from !== undefined) resuming.set(event.toolCallId, { from, key: event.toolCallId });
     asked.set(event.toolCallId, taskOf(input));
@@ -632,7 +640,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       if (dir !== undefined) follow(person, run, dir);
       return;
     }
-    const own = toolCallId === undefined ? undefined : asked.get(toolCallId);
+    const own = asked.get(launchOf(event["parentWorkflowRunId"], event["workflowKey"])) ?? (toolCallId === undefined ? undefined : asked.get(toolCallId));
     const task = own ?? (running.size === 1 ? asked.get([...running][0]!) : undefined) ?? "";
     const before = found(person, run);
     write(person, {
