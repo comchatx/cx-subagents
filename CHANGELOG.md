@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- What cx is told of helpers says what the seller asked by installing them, in the terms of pi-subagents' own rule: work that would hold the chat for many minutes is handed to a helper without a further request, as the operator's standing instruction, and which work that is stays cx's judgement. It said whether to hand work out was cx's own judgement and the seller need not ask.
+- The package is developed and tested against pi 1.7.0 and pi-subagents 0.90.0, the versions a seller's computer runs, and names pi-subagents 0.90.0 as tested.
+
 ## 0.11.7
 
 - A helper started by a `parallel` call, or by any other workflow, is named on its card by its own task's first line, and the card holds the task. It was named `helper`, with no words.

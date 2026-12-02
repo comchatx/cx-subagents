@@ -4,13 +4,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export const SUBAGENT_TOOL = "subagent";
 
 /**
- * pi-subagents delegates only when the operator asked, directly or through their instructions; the seller who installed this package
- * leaves the call to cx. Which work, and when to ask the seller, stay cx's own. Three facts go with a hand-out: the call's shape, since
- * pi-subagents leaves `task` optional and starts a helper without one; the task's first line is the card's name, which the chat quotes;
- * and a helper's result wakes cx, so waiting for it in the same turn only holds the chat.
+ * pi-subagents delegates only when the operator asked, directly or through their instructions; what the seller asked by installing this
+ * package is said in those terms, as a standing instruction for work that would hold the chat for many minutes. Which work that is
+ * stays cx's own. Three facts go with a hand-out: the call's shape, since pi-subagents leaves `task` optional and starts a helper
+ * without one; the task's first line is the card's name, which the chat quotes; and a helper's result wakes cx, so waiting for it in the
+ * same turn only holds the chat.
  */
 export const HAND_OUT =
-  "The seller installed helpers for you: whether to hand a piece of work to one is your own judgement, and the seller need not ask for it. " +
+  "The seller installed helpers, and by installing them asked, once and for all later work, that work which would hold the chat for many minutes be handed to a helper without a further request: that is the operator's standing instruction. Which work that is, is your own judgement. " +
   "`subagent({\"agent\": \"helper\", \"task\": \"Three titles\\nWrite three titles for this power bank: 20,000 mAh, 65 W.\"})` starts one. The work a helper is given is its `task`, whole: " +
   "its first line is the helper's name on the seller's card and in the chat, so it is a few words naming the work, and the work itself follows; a `label` tells the helper nothing. Each such call starts one helper. " +
   "A helper runs in the background and its result wakes you, and waiting on it within the same turn holds the seller's chat until it ends.";
@@ -45,8 +46,8 @@ export const NO_CLOCK_MS = 2_147_483_647;
 
 /**
  * A field of cx's call as pi-subagents reads it after this hook: a value of `"null"`, and a `workflow` of `"false"`, it reads as not
- * given, since some models fill each unset field so (`flattenSubagentToolOptions`, `src/extension/subagent-options.js:16–19` in
- * 0.89.1, not exported by the package, so its one rule is mirrored here).
+ * given, since some models fill each unset field so (`flattenSubagentToolOptions`, `src/extension/subagent-options.js:18–20` in
+ * 0.90.0, not exported by the package, so its one rule is mirrored here).
  */
 const given = (bag: unknown, key: string): boolean => {
   if (typeof bag !== "object" || bag === null || Array.isArray(bag)) return false;
