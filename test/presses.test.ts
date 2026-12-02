@@ -66,7 +66,11 @@ it("pauses a helper at the card's press, lets it go on on the same card, its fil
   // Pressed once the helper is in its long command, so the package's own write of the file list cannot take the press (a fact of DEVELOPING.md).
   await eventually(() => { try { return readFileSync(join(first!.dir!, "events.jsonl"), "utf8"); } catch { return ""; } }, (log) => /"tool_execution_start"[^\n]*"bash"/.test(log), 30_000);
   press(tab, first!.file, "pause");
-  const paused = (await eventually(() => cards(tab), (list) => list[0]?.state === "paused", 20_000))[0]!;
+  const paused = (await eventually(() => cards(tab), (list) => list[0]?.state === "paused", 20_000).catch((error: Error) => {
+    // A pause not taken is told with what the run's folder said at that moment, read before the box stops and takes the folder.
+    const read = (name: string): string => { try { return readFileSync(join(first!.dir!, name), "utf8"); } catch (missing) { return String(missing); } };
+    throw new Error(`${error.message}\nstatus.json: ${read("status.json")}\nlast events:\n${read("events.jsonl").trimEnd().split("\n").slice(-12).join("\n")}`);
+  }))[0]!;
   expect(paused).toMatchObject({ file: first!.file, run: first!.run, files: ["notes.md"] });
   expect(pressed(tab, first!.file)).toBe(false);
   press(tab, first!.file, "resume");
