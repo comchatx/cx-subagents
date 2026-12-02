@@ -29,8 +29,8 @@ it("tells cx with a hand-out that the task's first line is the card's name and t
   expect(HAND_OUT).toContain("waiting on it within the same turn holds the seller's chat until it ends.");
 });
 
-it("leaves to cx which work to hand out and when to ask the seller: the sentences say whose call it is and two facts, no rule", () => {
-  expect(HAND_OUT).toMatch(/own judgement/);
+it("says what the seller asked in pi-subagents' own terms, a standing instruction, and leaves to cx which work that is: no rule", () => {
+  expect(HAND_OUT.startsWith("The seller installed helpers, and by installing them asked, once and for all later work, that work which would hold the chat for many minutes be handed to a helper without a further request: that is the operator's standing instruction. Which work that is, is your own judgement. ")).toBe(true);
   expect(HAND_OUT).not.toMatch(/listing|research|long|when you|always|never/i);
 });
 
