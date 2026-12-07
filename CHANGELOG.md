@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- The package ships 3 Try it templates, `rival-batch`, `listing-sweep`, `review-report`, each in English with its Chinese in `comchatx.prompts`.
+
 ## 0.12.0
 
 - What cx is told of helpers says what the seller asked by installing them, in the terms of pi-subagents' own rule: work that would hold the chat for many minutes is handed to a helper without a further request, as the operator's standing instruction, and which work that is stays cx's judgement. It said whether to hand work out was cx's own judgement and the seller need not ask.
