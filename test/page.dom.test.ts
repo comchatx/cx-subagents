@@ -565,3 +565,15 @@ it("marks on the organisation's board whose cx started each helper, by their let
     expect(marks(own.document)).toEqual([null, null, null, null]);
   }
 });
+
+it("names by their letter a member the board gives no name, in both languages, never undefined", async () => {
+  const files = [card("a-subagent-1.md", { name: "Restock", startedBy: "acct-sam", at: T0 })];
+  const people = [...PEOPLE, { person: "acct-sam", letter: "S" }];
+  const mark = (document: Window["document"]) => { const one = document.querySelector(".hc-now > .hc-who")!; return [one.textContent, one.getAttribute("title"), one.getAttribute("aria-label")]; };
+  const zh = page(files, "zh", true, { board: "organization", person: "acct-ada", people });
+  await settle();
+  expect(mark(zh.document)).toEqual(["S", "由 S 发起", "由 S 发起"]);
+  const en = page(files, "en", true, { board: "organization", person: "acct-ada", people });
+  await settle();
+  expect(mark(en.document)).toEqual(["S", "Started by S", "Started by S"]);
+});

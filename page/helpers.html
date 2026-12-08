@@ -217,7 +217,9 @@
   const startedMark = (one) => {
     const who = board?.context?.board === "organization" && typeof one.startedBy === "string" ? (board.context.people ?? []).find((person) => person.person === one.startedBy) : undefined;
     if (who === undefined) return null;
-    const words = zh() ? (/^[\u4e00-\u9fff]/.test(who.name) ? `由${who.name}发起` : `由 ${who.name} 发起`) : `Started by ${who.name}`;
+    // A member the board gives no name is named by their letter.
+    const name = who.name ?? who.letter;
+    const words = zh() ? (/^[\u4e00-\u9fff]/.test(name) ? `由${name}发起` : `由 ${name} 发起`) : `Started by ${name}`;
     return h("span", { class: "hc-who", role: "img", title: words, "aria-label": words }, who.letter);
   };
   const h = (tag, attrs, ...children) => {
