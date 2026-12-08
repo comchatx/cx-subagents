@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- Each helper's card names whose pi started it, `startedBy`, the id of the person whose board holds it. On the organisation's board the helpers page draws that person's round letter before the line that says how the helper stands, named 「由{name}发起」 / "Started by {name}" from the people the board names; one's own board draws none.
+
 ## 0.12.1
 
 - The package ships 3 Try it templates, `rival-batch`, `listing-sweep`, `review-report`, each in English with its Chinese in `comchatx.prompts`.

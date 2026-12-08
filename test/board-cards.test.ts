@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
@@ -85,7 +85,7 @@ it("puts a helper in its own tab at its start: at work, the task's first line it
   s.started({ id: "run-1", toolCallId: "c1", agent: "helper", asyncDir: "/nowhere/run-1" });
   expect(s.files()).toEqual(["20261105-093000-subagent-run-1.md"]);
   expect(s.card("20261105-093000-subagent-run-1.md")).toEqual({
-    file: "20261105-093000-subagent-run-1.md", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", task: "\n  Check   the US titles  \nthen the UK.",
+    file: "20261105-093000-subagent-run-1.md", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
   });
   // Nothing goes to the person's to-do places any more.
   expect(readdirSync(s.person)).toEqual([TAB]);

@@ -18,7 +18,7 @@ const card = (file: string, more: Partial<Card>): Card => ({ file, name: file, f
  * The package's page as the board loads it, with the board's bridge stood in for: the tab's files, read and written, and what it hears.
  * The board hands the figure, the app's own, which draws a picture: here it is stood in for, or not handed at all.
  */
-function page(files: Card[], locale: "zh" | "en" = "zh", figure = true) {
+function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Record<string, unknown> = {}) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
@@ -31,7 +31,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true) {
   const asked: string[] = [];
   const refuse = { write: false, send: false };
   const cxBoard = {
-    context: { locale },
+    context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => { asked.push("list"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
     read: async (file: string) => { asked.push(`read ${file}`); const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
@@ -538,4 +538,30 @@ it("keeps the words typed in a card's box when the board's language changes, the
   p.document.documentElement.dataset["locale"] = "zh";
   await p.hear("context");
   expect(seen(open())).toEqual(["给帮手发消息", "交给 cx", ""]);
+});
+
+// Who shares the board, as the platform tells a page (`cxBoard.context`): an organisation of three.
+const PEOPLE = [{ person: "acct-ada", name: "Ada Lovelace", letter: "A" }, { person: "acct-wang", name: "王伟", letter: "王" }, { person: "acct-li", name: "李娜", letter: "李" }];
+
+it("marks on the organisation's board whose cx started each helper, by their letter and name before how it stands, and on one's own board no one", async () => {
+  const files = [
+    card("a-subagent-1.md", { name: "竞品对比", startedBy: "acct-wang", at: T0 + 2000 }),
+    card("b-subagent-2.md", { name: "Buy Box", startedBy: "acct-ada", at: T0 + 1000 }),
+    card("c-subagent-3.md", { name: "Before 0.13", at: T0 }),
+    card("d-subagent-4.md", { name: "One who left", startedBy: "acct-gone", at: T0 - 1000 }),
+  ];
+  const marks = (document: Window["document"]) => [...document.querySelectorAll(".hc-card")].map((one) => { const mark = one.querySelector(".hc-now > .hc-who"); return mark === null ? null : [mark.textContent, mark.getAttribute("title"), mark.getAttribute("aria-label")]; });
+  const zh = page(files, "zh", true, { board: "organization", person: "acct-ada", people: PEOPLE });
+  await settle();
+  expect(marks(zh.document)).toEqual([["王", "由王伟发起", "由王伟发起"], ["A", "由 Ada Lovelace 发起", "由 Ada Lovelace 发起"], null, null]);
+  // It stands before the line that says how the helper stands.
+  expect(zh.document.querySelector(".hc-now > .hc-who + .hc-line")).not.toBeNull();
+  const en = page(files, "en", true, { board: "organization", person: "acct-ada", people: PEOPLE });
+  await settle();
+  expect(marks(en.document)[0]).toEqual(["王", "Started by 王伟", "Started by 王伟"]);
+  for (const who of [{ board: "own", person: "acct-ada", people: PEOPLE }, {}]) {
+    const own = page(files, "zh", true, who);
+    await settle();
+    expect(marks(own.document)).toEqual([null, null, null, null]);
+  }
 });
