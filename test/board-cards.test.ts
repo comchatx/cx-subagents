@@ -554,3 +554,17 @@ it("reads a card with no state as done, as the page does: a press it cannot do w
   expect(s.card(file)).toMatchObject({ state: "done" });
   expect(readFileSync(join(s.tab, file), "utf8")).not.toMatch(/^press: /m);
 });
+
+it("names as starter the person whose pi writes a helper's card, on every write, whatever id the card held", () => {
+  const s = session(["acct-ann"]);
+  s.call("c1", { task: "lost" });
+  s.started({ id: "run-lost", toolCallId: "c1", asyncDir: join(s.cwd, "runs", "run-lost") });
+  s.result("c1");
+  const [name] = s.files();
+  // The card as an import or a hand left it, naming another member.
+  const file = join(s.tab, name!);
+  writeFileSync(file, readFileSync(file, "utf8").replace('startedBy: "acct-ann"', 'startedBy: "acct-bob"'));
+  expect(s.card(name!)?.startedBy).toBe("acct-bob");
+  s.start();
+  expect([s.card(name!)?.state, s.card(name!)?.startedBy]).toEqual(["off", "acct-ann"]);
+});

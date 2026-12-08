@@ -212,8 +212,8 @@ function write(person: string, card: Card): void {
   const dir = tabDir(person);
   mkdirSync(dir, { recursive: true });
   const temp = join(dir, `.${card.file}.${process.pid}.tmp`);
-  // A card is written only on the board of the person whose pi runs its helper, so that person started it.
-  writeFileSync(temp, cardText({ ...card, startedBy: card.startedBy ?? basename(resolve(person)) }));
+  // A card is written only on the board of the person whose pi runs its helper, so that person started it, whatever the card held.
+  writeFileSync(temp, cardText({ ...card, startedBy: basename(resolve(person)) }));
   renameSync(temp, join(dir, card.file));
 }
 
