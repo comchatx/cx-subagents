@@ -1,6 +1,7 @@
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { takeIn } from "./take-in.js";
 
 /** pi-subagents' events for a background run, on the session's bus (`pi-subagents` `src/shared/types.js`). */
 export const STARTED = "subagent:async-started";
@@ -32,7 +33,9 @@ export const LAUNCH = "subagent_launch";
 const launchOf = (workflow: unknown, key: unknown): string => `${String(workflow)} ${String(key)}`;
 
 /** The package's own tab on the person's board, declared in `package.json` (`comchatx.board`), and the folder its cards are in. */
-export const TAB = "帮手";
+export const TAB = "helpers";
+/** The name the tab and the helpers' folders had before 0.14.0, taken in at each session start while a folder of it is there. */
+export const OLD_TAB = "帮手";
 /** The environment the computer hands each person's pi, naming that person's board (`CX_PERSON_FACTS`). */
 export const PERSON_FACTS = "CX_PERSON_FACTS";
 const BOARD = "board";
@@ -215,6 +218,27 @@ function write(person: string, card: Card): void {
   // A card is written only on the board of the person whose pi runs its helper, so that person started it, whatever the card held.
   writeFileSync(temp, cardText({ ...card, startedBy: basename(resolve(person)) }));
   renameSync(temp, join(dir, card.file));
+}
+
+/** A card read back, as it is written again: the press it was asked is not kept, and an earlier version's card is a done one. */
+const whole = (card: ReadCard): Card => { const { press: _press, ...rest } = card; return { ...rest, face: card.face ?? 0, state: card.state ?? "done" }; };
+
+/**
+ * What the name before 0.14.0 left, taken in: the person's old tab into the tab, their old helpers' folders into `helpers/<person>/` in
+ * cx's folder (`tree`), and on each card a file's path in the old folder named in the new. It runs at each session start and finds what
+ * is there; a helper continued across the update writes in the folder its session names, the old one, which the next start takes in.
+ */
+export function takeInOld(tree: string, person: string): void {
+  const me = basename(person);
+  takeIn(join(person, OLD_TAB), tabDir(person));
+  takeIn(join(tree, OLD_TAB, me), join(tree, TAB, me));
+  try { rmdirSync(join(tree, OLD_TAB)); } catch { /* another person's helpers' folders are in it, or it is gone */ }
+  const old = `${OLD_TAB}/`;
+  const renamed = (paths: readonly string[]): readonly string[] => paths.map((path) => (path.startsWith(old) ? `${TAB}/${path.slice(old.length)}` : path));
+  for (const card of cardsIn(person)) {
+    if (![...(card.files ?? []), ...(card.reads ?? [])].some((path) => path.startsWith(old))) continue;
+    write(person, { ...whole(card), ...(card.files === undefined ? {} : { files: renamed(card.files) }), ...(card.reads === undefined ? {} : { reads: renamed(card.reads) }) });
+  }
 }
 
 /**
@@ -489,7 +513,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   let requests = 0;
   let cwd = process.cwd();
 
-  const whole = (card: ReadCard): Card => { const { press: _press, ...rest } = card; return { ...rest, face: card.face ?? 0, state: card.state ?? "done" }; };
   /** Rewrites a run's card with what changed, the name and face its file holds kept. */
   const update = (person: string, run: string, change: (card: Card) => Card): void => {
     const card = found(person, run);
@@ -572,6 +595,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     cwd = ctx.cwd;
     const person = personDir(cwd);
     if (person === undefined) return;
+    try { takeInOld(cwd, person); } catch { /* what is left is taken in at the next start */ }
     markOff(person, boot());
     for (const card of cardsIn(person)) {
       if (card.state === undefined || !AT_WORK.has(card.state) || card.dir === undefined) continue;

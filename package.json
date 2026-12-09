@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -70,7 +70,7 @@
       "PI_SUBAGENTS_TEMP_ROOT": "{data}/pi-subagents"
     },
     "board": {
-      "tab": "帮手",
+      "tab": "helpers",
       "page": "page/helpers.html",
       "name": {
         "zh": "帮手",
