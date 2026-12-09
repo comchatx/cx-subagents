@@ -27,14 +27,14 @@ it("takes an old folder in whole, each file under its name with its time and byt
   const at = Date.UTC(2026, 10, 3, 9, 15);
   put(join(root, "old", "a.md"), "A", at);
   put(join(root, "old", "deep", "b.csv"), "B", at);
-  expect(takeIn(join(root, "old"), join(root, "new"))).toBe(2);
+  expect(takeIn(join(root, "old"), join(root, "new"))).toEqual(new Map([[join(root, "old", "a.md"), join(root, "new", "a.md")], [join(root, "old", "deep", "b.csv"), join(root, "new", "deep", "b.csv")]]));
   expect([tree(join(root, "new")), existsSync(join(root, "old"))]).toEqual([["a.md", join("deep", "b.csv")], false]);
   expect([readFileSync(join(root, "new", "a.md"), "utf8"), statSync(join(root, "new", "deep", "b.csv")).mtimeMs]).toEqual(["A", at]);
 });
 
 it("finds nothing to do where there is no old folder, and makes nothing", () => {
   const root = fresh();
-  expect(takeIn(join(root, "old"), join(root, "new"))).toBe(0);
+  expect(takeIn(join(root, "old"), join(root, "new")).size).toBe(0);
   expect(existsSync(join(root, "new"))).toBe(false);
 });
 
@@ -69,7 +69,7 @@ it("takes in at the next call a file written under the old name after the move",
   put(join(root, "old", "a.md"), "A");
   takeIn(join(root, "old"), join(root, "new"));
   put(join(root, "old", "late.md"), "L");
-  expect(takeIn(join(root, "old"), join(root, "new"))).toBe(1);
+  expect(takeIn(join(root, "old"), join(root, "new"))).toEqual(new Map([[join(root, "old", "late.md"), join(root, "new", "late.md")]]));
   expect(tree(join(root, "new"))).toEqual(["a.md", "late.md"]);
 });
 
@@ -90,6 +90,20 @@ it("takes in the person's old tab and old helpers' folders, names the cards' fil
   expect(tree(join(tenant, OLD_TAB))).toEqual([join("acct_other", "20261102-080000", "theirs.md")]);
   const read = readCard("20261103-091500-subagent-r1.md", readFileSync(join(person, TAB, "20261103-091500-subagent-r1.md"), "utf8"));
   expect(read).toMatchObject({ files: [`${moved}/rivals.md`, "report.md"], reads: [`${moved}/notes.md`, "https://a.example/1"], state: "done", name: "Rivals" });
+});
+
+it("names on a card the file a continued helper wrote again in the old folder as the move named it: the earlier and the later, each its own", () => {
+  const tenant = fresh();
+  const person = join(tenant, "board", PERSON);
+  const start = `${PERSON}/20261103-091500`;
+  // The first start on this version took report.md in; the helper, continued, wrote report.md again where its session names it.
+  put(join(tenant, TAB, start, "report.md"), "v1");
+  put(join(tenant, OLD_TAB, start, "report.md"), "v2");
+  put(join(person, TAB, "20261103-091500-subagent-r1.md"), cardText(card({ files: [`${TAB}/${start}/report.md`, `${OLD_TAB}/${start}/report.md`] })));
+  takeInOld(tenant, person);
+  const read = readCard("20261103-091500-subagent-r1.md", readFileSync(join(person, TAB, "20261103-091500-subagent-r1.md"), "utf8"));
+  expect(read?.files).toEqual([`${TAB}/${start}/report.md`, `${TAB}/${start}/report-2.md`]);
+  expect(read?.files?.map((path) => readFileSync(join(tenant, path), "utf8"))).toEqual(["v1", "v2"]);
 });
 
 it("leaves a card that names no file of the old folder as it is", () => {
