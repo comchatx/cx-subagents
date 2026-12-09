@@ -225,16 +225,23 @@ const whole = (card: ReadCard): Card => { const { press: _press, ...rest } = car
 
 /**
  * What the name before 0.14.0 left, taken in: the person's old tab into the tab, their old helpers' folders into `helpers/<person>/` in
- * cx's folder (`tree`), and on each card a file's path in the old folder named in the new. It runs at each session start and finds what
+ * cx's folder (`tree`), and on each card a file's path in the old folder named as the move named the file. It runs at each session start and finds what
  * is there; a helper continued across the update writes in the folder its session names, the old one, which the next start takes in.
  */
 export function takeInOld(tree: string, person: string): void {
   const me = basename(person);
   takeIn(join(person, OLD_TAB), tabDir(person));
-  takeIn(join(tree, OLD_TAB, me), join(tree, TAB, me));
+  const moved = takeIn(join(tree, OLD_TAB, me), join(tree, TAB, me));
   try { rmdirSync(join(tree, OLD_TAB)); } catch { /* another person's helpers' folders are in it, or it is gone */ }
   const old = `${OLD_TAB}/`;
-  const renamed = (paths: readonly string[]): readonly string[] => paths.map((path) => (path.startsWith(old) ? `${TAB}/${path.slice(old.length)}` : path));
+  // A path is named as the move named its file, `-2` where the name was held. One the move did not take this time names a file a step
+  // stopped half way took under its own name before the card was written.
+  const now = (path: string): string => {
+    if (!path.startsWith(old)) return path;
+    const came = moved.get(join(tree, path));
+    return came === undefined ? `${TAB}/${path.slice(old.length)}` : relative(tree, came);
+  };
+  const renamed = (paths: readonly string[]): readonly string[] => [...new Set(paths.map(now))];
   for (const card of cardsIn(person)) {
     if (![...(card.files ?? []), ...(card.reads ?? [])].some((path) => path.startsWith(old))) continue;
     write(person, { ...whole(card), ...(card.files === undefined ? {} : { files: renamed(card.files) }), ...(card.reads === undefined ? {} : { reads: renamed(card.reads) }) });

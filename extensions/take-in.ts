@@ -23,16 +23,17 @@ function same(a: string, b: string): boolean {
  * at every moment, with its name, its time and its bytes. A name the new folder holds is never written over: the same file or the same
  * bytes drop the old copy, other bytes come in under the next free `-2`, `-3`. Folders are walked, and an old folder left empty is
  * removed; one still holding anything, a link to elsewhere or a file another process holds, stays. A step stopped half way is taken up at
- * the next call, which finds what is left; nothing records that it ran. Answers how many files came in.
+ * the next call, which finds what is left; nothing records that it ran. Answers each file that came in: its old path, and the path it
+ * stands under now.
  */
-export function takeIn(from: string, to: string): number {
+export function takeIn(from: string, to: string): ReadonlyMap<string, string> {
+  const moved = new Map<string, string>();
   let entries;
-  try { entries = readdirSync(from, { withFileTypes: true }); } catch { return 0; }
+  try { entries = readdirSync(from, { withFileTypes: true }); } catch { return moved; }
   mkdirSync(to, { recursive: true });
-  let moved = 0;
   for (const entry of entries) {
     const old = join(from, entry.name);
-    if (entry.isDirectory()) { moved += takeIn(old, join(to, entry.name)); continue; }
+    if (entry.isDirectory()) { for (const [was, now] of takeIn(old, join(to, entry.name))) moved.set(was, now); continue; }
     if (!entry.isFile()) continue;
     for (let n = 1; ; n++) {
       const target = join(to, n === 1 ? entry.name : nth(entry.name, n));
@@ -45,7 +46,7 @@ export function takeIn(from: string, to: string): number {
         if (!same(old, target)) continue;
       }
       try { unlinkSync(old); } catch (error) { if (code(error) !== "ENOENT") throw error; }
-      moved++;
+      moved.set(old, target);
       break;
     }
   }
