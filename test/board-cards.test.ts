@@ -115,6 +115,35 @@ it("names each helper of one parallel call by its own task, whatever order they 
   expect(cards.map(({ run, name, task }) => [run, name, task])).toEqual([["run-1", "Price A.", "Price A.\nIn the US."], ["run-2", "Price B.", "Price B."], ["run-3", "Price C.", "Price C."], ["run-w", "workflow", ""]]);
 });
 
+/** A run's folder as pi-subagents keeps a workflow a schedule fired: its status names the schedule. */
+function scheduledDir(cwd: string, run: string, origin: Record<string, unknown>) {
+  const { dir } = runDir(cwd, run, T0);
+  writeFileSync(join(dir, "status.json"), JSON.stringify({ runId: run, mode: "workflow", state: "running", startedAt: T0, scheduleOrigin: origin }));
+  return dir;
+}
+
+it("draws a scheduled fire as one card, named by its schedule, from its start to its end; the workflow the schedule fired has none", () => {
+  const s = session();
+  s.start();
+  const workflow = scheduledDir(s.cwd, "run-w", { id: "c494f14d", name: "Buy Box check", quiet: true });
+  const child = runDir(s.cwd, "run-1", T0).dir;
+  s.started({ id: "run-w", mode: "workflow", agent: "workflow", asyncDir: workflow });
+  s.started({ id: "run-1", mode: "single", agent: "buy-box", parentWorkflowRunId: "run-w", asyncDir: child });
+  expect(s.files().map((name) => s.card(name)).map((card) => [card?.run, card?.name, card?.state, card?.task])).toEqual([["run-1", "Buy Box check", "working", ""]]);
+  s.complete({ id: "run-1", state: "complete", success: true, timestamp: T0 + 2_000, asyncDir: child });
+  s.complete({ id: "run-w", mode: "workflow", agent: "workflow", state: "complete", success: true, timestamp: T0 + 2_100, asyncDir: workflow, scheduleOrigin: { id: "c494f14d", name: "Buy Box check", quiet: true } });
+  expect(s.files().map((name) => s.card(name)).map((card) => [card?.run, card?.name, card?.state])).toEqual([["run-1", "Buy Box check", "done"]]);
+});
+
+it("names a scheduled fire's card by the schedule's id where the schedule has no name", () => {
+  const s = session();
+  s.start();
+  const workflow = scheduledDir(s.cwd, "run-w", { id: "c494f14d" });
+  s.started({ id: "run-w", mode: "workflow", agent: "workflow", asyncDir: workflow });
+  s.started({ id: "run-1", mode: "single", agent: "buy-box", parentWorkflowRunId: "run-w", asyncDir: runDir(s.cwd, "run-1", T0).dir });
+  expect(s.files().map((name) => s.card(name)?.name)).toEqual(["c494f14d"]);
+});
+
 it("gives each new helper the next face, one after the highest a card holds", () => {
   const s = session();
   for (const [n, run] of ["run-a", "run-b", "run-c"].entries()) {

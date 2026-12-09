@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /** pi-subagents' events for a background run, on the session's bus (`pi-subagents` `src/shared/types.js`). */
@@ -243,6 +243,18 @@ const nextFace = (person: string): number => cardsIn(person).reduce((most, card)
 function startOf(dir: string | undefined): number | undefined {
   if (dir === undefined) return undefined;
   try { const at = record(JSON.parse(readFileSync(join(dir, "status.json"), "utf8")))["startedAt"]; return typeof at === "number" ? at : undefined; } catch { return undefined; }
+}
+
+/**
+ * The schedule a workflow's run was fired by, by its name, else its id: pi-subagents keeps `scheduleOrigin` in the `status.json` of a
+ * workflow a schedule fires, and nothing of it in the helpers the workflow starts, whose folders stand beside the workflow's.
+ */
+export function scheduleOf(dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined;
+  try {
+    const origin = record(record(JSON.parse(readFileSync(join(dir, "status.json"), "utf8")))["scheduleOrigin"]);
+    return text(origin["name"])?.trim() || text(origin["id"]);
+  } catch { return undefined; }
 }
 
 function cutByStop(dir: string, boot: string | undefined): boolean {
@@ -641,6 +653,10 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     if (run === undefined || person === undefined) return;
     const toolCallId = text(event["toolCallId"]);
     const dir = text(event["asyncDir"]);
+    // A scheduled fire is one card, its helper's, named by the schedule the seller knows; the workflow the schedule fired is drawn on none.
+    if (scheduleOf(dir) !== undefined) return;
+    const parent = text(event["parentWorkflowRunId"]);
+    const scheduled = parent === undefined || dir === undefined ? undefined : scheduleOf(join(dirname(dir), parent));
     const at = startOf(dir) ?? now();
     // A run continued from another starts with no call of its own; while one resume alone is asked, the run is that one's, on its card.
     const continued = toolCallId === undefined && resuming.size === 1 ? found(person, [...resuming.values()][0]!.from) : undefined;
@@ -656,7 +672,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const before = found(person, run);
     write(person, {
       file: before?.file ?? `${stamp(at)}${suffix(run)}`,
-      name: before?.name || firstLine(task) || (text(event["agent"]) ?? "subagent"),
+      name: before?.name || scheduled || firstLine(task) || (text(event["agent"]) ?? "subagent"),
       face: before?.face ?? nextFace(person), state: "working", at, ran: 0, since: at, run, task, ...(dir === undefined ? {} : { dir }),
     });
     if (dir !== undefined) follow(person, run, dir);
@@ -666,7 +682,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const event = record(data);
     const run = text(event["id"]) ?? text(event["runId"]);
     const person = personDir(cwd);
-    if (run === undefined || person === undefined) return;
+    if (run === undefined || person === undefined || scheduleOf(text(event["asyncDir"])) !== undefined) return;
     // The run's end reads its log once more, for the lines written since the last look; where the log stopped at its bound, what the
     // helper wrote and read after it is taken from its session file.
     followers.get(run)?.read();
