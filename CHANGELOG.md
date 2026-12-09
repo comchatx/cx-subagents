@@ -2,7 +2,7 @@
 
 ## 0.13.1
 
-- A fire of a pi-subagents schedule is one card, its helper's, named by the schedule's name, else its id. It was two cards, named `workflow` and by the helper's agent, with no task.
+- A fire of a pi-subagents schedule whose workflow starts one helper is one card, that helper's, named by the schedule's name, else its id. It was two cards, named `workflow` and by the helper's agent, with no task. A workflow that starts more helpers draws one card for each, all named by the schedule, and none of its own.
 
 ## 0.13.0
 
