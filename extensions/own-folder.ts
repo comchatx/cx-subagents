@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { personDir, stamp, TAB } from "./board-cards.js";
 
 /**
- * The folder beside the seller's own that holds each person's helpers' folders, one a helper, by the tab's name: `帮手/<person>/<start>/`
+ * The folder beside the seller's own that holds each person's helpers' folders, one a helper, by the tab's name: `helpers/<person>/<start>/`
  * in cx's folder. A helper's runs share it, since a continued run reads the task that named it.
  */
 export const FOLDERS = TAB;
