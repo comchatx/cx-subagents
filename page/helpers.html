@@ -131,6 +131,9 @@
   /* The message for the helper is written in the chat's own message box, which the board hands the page as it is. */
   .hc-card > .cx-box { margin: 0; }
   .hc-note { margin: 0; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
+  /* Whose cx started a helper, on the organisation's board: the round account mark, the line's size, their name on hover. */
+  .hc-who { flex: none; display: inline-grid; place-items: center; width: calc(var(--size-small) + var(--space-3)); height: calc(var(--size-small) + var(--space-3)); border-radius: var(--radius-round); background: var(--ink); color: var(--raised); font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; vertical-align: middle; }
+  .hc-now > .hc-who { margin-inline-end: var(--space-2); }
 </style>
 </head>
 <body class="kit">
@@ -209,6 +212,16 @@
   const token = (name) => (OWN.has(name) ? `var(--cx-${name})` : `var(--helper-${name})`);
   const pair = (n) => PAIRS[((n % PAIRS.length) + PAIRS.length) % PAIRS.length];
 
+  /** Whose cx started a helper, on the organisation's board only: their round letter, 「由{name}发起」 / "Started by {name}", a name not in
+   *  Chinese characters spaced off (Claude's "Started by Claude", the member's name for Claude's), from the people the board names. */
+  const startedMark = (one) => {
+    const who = board?.context?.board === "organization" && typeof one.startedBy === "string" ? (board.context.people ?? []).find((person) => person.person === one.startedBy) : undefined;
+    if (who === undefined) return null;
+    // A member the board gives no name is named by their letter.
+    const name = who.name ?? who.letter;
+    const words = zh() ? (/^[\u4e00-\u9fff]/.test(name) ? `由${name}发起` : `由 ${name} 发起`) : `Started by ${name}`;
+    return h("span", { class: "hc-who", role: "img", title: words, "aria-label": words }, who.letter);
+  };
   const h = (tag, attrs, ...children) => {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs ?? {})) {
@@ -241,7 +254,7 @@
     if (facts.kind !== "helper" || !Number.isFinite(at)) return undefined;
     const steps = Array.isArray(facts.steps) ? facts.steps.filter((one) => typeof one?.words === "string" && one.words !== "" && ["done", "now", "todo"].includes(one.state)) : [];
     const list = (value) => (Array.isArray(value) ? value.filter((one) => typeof one === "string" && one !== "") : []);
-    return pressedAs({ file, raw, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), steps, press: typeof facts.press === "string" ? facts.press : undefined });
+    return pressedAs({ file, raw, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
   }
 
   // The time a helper ran is its runs' own: what its earlier runs took, and its present run from the start pi-subagents gave it; paused, it stands.
@@ -436,7 +449,7 @@
       h("h3", { id: `whole-${key}`, tabindex: "-1", hidden: key === "files" && one.reads.length === 0 }, words(items.length)), h("ul", { class: "hc-files" }, items.map(row)));
     return h("div", { class: "hc-all", id: `${one.file}-whole`, "data-state": one.state, onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); leave(); } } },
       h("div", { class: "hc-back" }, h("button", { type: "button", class: "hc-quiet", "data-act": "back", onclick: leave }, w().back(w().page))),
-      h("div", { class: "hc-head" }, face(one), h("div", { class: "hc-id" }, h("h2", { class: "hc-name", id: "whole-name", tabindex: "-1", dir: "auto" }, one.name), h("p", { class: "hc-now" }, h("span", { class: "hc-line" }, nowLine(one))))),
+      h("div", { class: "hc-head" }, face(one), h("div", { class: "hc-id" }, h("h2", { class: "hc-name", id: "whole-name", tabindex: "-1", dir: "auto" }, one.name), h("p", { class: "hc-now" }, startedMark(one), h("span", { class: "hc-line" }, nowLine(one))))),
       part("files", w().createdFiles, one.files), part("reads", w().references, [...pages, ...opened]));
   }
   /** The keyboard lands on the part the seller asked for, brought into view by the board's own scroll; the files are at the page's top. */
@@ -498,7 +511,7 @@
       }),
     ];
     const head = h("div", { class: "hc-head" }, face(one),
-      h("div", { class: "hc-id" }, h("div", { class: "hc-top" }, name, h("div", { class: "hc-acts" }, acts)), h("p", { class: "hc-now" }, h("span", { class: "hc-line" }, nowLine(one)), age)));
+      h("div", { class: "hc-id" }, h("div", { class: "hc-top" }, name, h("div", { class: "hc-acts" }, acts)), h("p", { class: "hc-now" }, startedMark(one), h("span", { class: "hc-line" }, nowLine(one)), age)));
     const ask = asks && h("div", { class: "hc-ask", role: "group", "aria-label": w().stopAsk(one.name), onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } } },
       h("p", {}, w().stopAsk(one.name)), h("div", {},
         h("button", { type: "button", "data-act": "keep", onclick: () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } }, w().cancel),

@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /** pi-subagents' events for a background run, on the session's bus (`pi-subagents` `src/shared/types.js`). */
@@ -88,6 +88,8 @@ export type Card = {
   readonly reads?: readonly string[];
   /** The helper's own list of steps, the latest it gave. */
   readonly steps?: readonly Step[];
+  /** Whose pi started it: the id of the person whose board holds the card, the last part of its directory. */
+  readonly startedBy?: string;
   readonly task: string;
 };
 /** A card as read back: one of the package's earlier versions (`kind: finding`) has no state and no face. */
@@ -131,6 +133,7 @@ export function cardText(card: Card): string {
   if (card.files !== undefined && card.files.length > 0) facts.push(["files", card.files]);
   if (card.reads !== undefined && card.reads.length > 0) facts.push(["reads", card.reads]);
   if (card.steps !== undefined && card.steps.length > 0) facts.push(["steps", card.steps]);
+  if (card.startedBy !== undefined) facts.push(["startedBy", card.startedBy]);
   const head = `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n`;
   const room = CARD_MAX_BYTES - Buffer.byteLength(head) - 1;
   const body = Buffer.byteLength(card.task) <= room ? card.task : `${Buffer.from(card.task).subarray(0, room - 3).toString().replace(/�+$/, "")}…`;
@@ -163,6 +166,7 @@ export function readCard(file: string, raw: string): ReadCard | undefined {
   const reads = list("reads");
   const run = text(facts.get("run")) ?? (/-subagent-([A-Za-z0-9_-]+)\.md$/.exec(file)?.[1] ?? "");
   const press = text(facts.get("press"));
+  const startedBy = text(facts.get("startedBy"));
   const given = facts.get("steps");
   const steps = Array.isArray(given) ? given.map(record).filter((one) => typeof one["words"] === "string" && ["done", "now", "todo"].includes(String(one["state"]))).map((one) => ({ words: one["words"] as string, state: one["state"] as Step["state"] })) : undefined;
   return {
@@ -171,7 +175,7 @@ export function readCard(file: string, raw: string): ReadCard | undefined {
     ...(ended === undefined ? {} : { ended }), ...(typeof took === "number" ? { took } : {}), ...(dir === undefined ? {} : { dir }),
     ...(typeof ran === "number" ? { ran } : {}), ...(since === undefined ? {} : { since }),
     ...(files === undefined ? {} : { files }), ...(reads === undefined ? {} : { reads }), ...(steps === undefined ? {} : { steps }),
-    ...(press !== undefined && PRESSES.has(press) ? { press: press as Press } : {}),
+    ...(press !== undefined && PRESSES.has(press) ? { press: press as Press } : {}), ...(startedBy === undefined ? {} : { startedBy }),
   };
 }
 
@@ -208,7 +212,8 @@ function write(person: string, card: Card): void {
   const dir = tabDir(person);
   mkdirSync(dir, { recursive: true });
   const temp = join(dir, `.${card.file}.${process.pid}.tmp`);
-  writeFileSync(temp, cardText(card));
+  // A card is written only on the board of the person whose pi runs its helper, so that person started it, whatever the card held.
+  writeFileSync(temp, cardText({ ...card, startedBy: basename(resolve(person)) }));
   renameSync(temp, join(dir, card.file));
 }
 
