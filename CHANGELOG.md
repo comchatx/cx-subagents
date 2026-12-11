@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- One helper, one job: a `subagent` call that starts a job for a named helper, every agent but `helper`, is refused while that helper has a run at work, queued or paused, with words cx reads (which helper, that it is free when that job ends). The second of two such calls in one message is refused too. Each call of `helper` still starts a new helper.
+- Another package starts a named helper's job by sending `cx-subagents:run:v1`, `{ version: 1, agent, task }`, on the session's bus; the request comes back `taken`. The job starts by pi-subagents' RPC `spawn` with no turn of cx's, on a card named by its task. A job that meets its helper busy is not started and nothing keeps it; one pi-subagents refuses, both slots taken among the reasons, is told to cx once.
+- The job's end wakes cx once, as any helper's does; nothing here silences it.
+- The tests run on pi 1.8.0.
+
 ## 0.13.0
 
 - Each helper's card names whose pi started it, `startedBy`, the id of the person whose board holds it, written from that person's pi at every write of the card, whatever id the card held. On the organisation's board the helpers page draws that person's round letter before the line that says how the helper stands, named 「由{name}发起」 / "Started by {name}" from the people the board names, the letter in the name's place where the board gives no name; one's own board draws none.

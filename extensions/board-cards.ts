@@ -1,6 +1,7 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { JOB } from "./one-job.js";
 
 /** pi-subagents' events for a background run, on the session's bus (`pi-subagents` `src/shared/types.js`). */
 export const STARTED = "subagent:async-started";
@@ -605,6 +606,12 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     for (const old of asked.keys()) if (asked.size > ASKED_KEPT) asked.delete(old);
   });
   pi.on("tool_result", (event) => { running.delete(event.toolCallId); resuming.delete(event.toolCallId); });
+  // A job another package asked this one to start has no call of cx's: its card's task comes with the run's call id.
+  pi.events.on(JOB, (data) => {
+    const job = record(data);
+    const id = text(job["toolCallId"]);
+    if (id !== undefined && typeof job["task"] === "string") asked.set(id, job["task"]);
+  });
 
   /**
    * What cx's model reads, with the card's name where cx cannot know it: a helper's question says which card asks, and the seller's

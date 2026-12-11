@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.13.0",
+  "version": "0.15.0",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -17,7 +17,8 @@
   "pi": {
     "extensions": [
       "./extensions/board-cards.ts",
-      "./extensions/hand-out.ts"
+      "./extensions/hand-out.ts",
+      "./extensions/one-job.ts"
     ],
     "prompts": [
       "./prompts"
@@ -107,7 +108,7 @@
     }
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.2.0",
     "@vitest/coverage-v8": "4.1.11",
     "happy-dom": "21.0.4",
