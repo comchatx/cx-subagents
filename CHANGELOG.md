@@ -2,8 +2,8 @@
 
 ## 0.15.0
 
-- One helper, one job: a `subagent` call that starts a job for a named helper, every agent but `helper`, is refused while that helper has a run at work, queued or paused, with words cx reads (which helper, that it is free when that job ends). The second of two such calls in one message is refused too. Each call of `helper` still starts a new helper.
-- Another package starts a named helper's job by sending `cx-subagents:run:v1`, `{ version: 1, agent, task }`, on the session's bus; the request comes back `taken`. The job starts by pi-subagents' RPC `spawn` with no turn of cx's, on a card named by its task. A job that meets its helper busy is not started and nothing keeps it; one pi-subagents refuses, both slots taken among the reasons, is told to cx once.
+- One helper, one job: a named helper, every agent but `helper`, is held from the moment a job for it is let through until that job's run ends, and pi-subagents' status holds it too. cx's call for a held helper, or one with jobs waiting, is refused with words cx reads (which helper, that it is free when that job ends); a status that cannot be read refuses too. A resume that brings back an ended run is a new job and is checked. Names are pi-subagents' canonical ones, an alias learned once a job asked by it starts. Each call of `helper` still starts a new helper.
+- Another package starts a named helper's job by sending `cx-subagents:run:v1`, `{ version: 1, agent, task, key }`, on the session's bus; the request comes back `taken`. Jobs wait in their helper's line in the order they came due, a key already waiting added once, and each starts when the helper is free and a slot open, by pi-subagents' RPC `spawn` with no turn of cx's, on a card named by its task. What waits is gone at a reload. A job pi-subagents refuses is told to cx once. How each such job stands, waiting, running, its run's end or not started, is sent on `cx-subagents:run:v1:state` under its key.
 - The job's end wakes cx once, as any helper's does; nothing here silences it.
 - The tests run on pi 1.8.0.
 

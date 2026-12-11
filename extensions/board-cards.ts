@@ -1,7 +1,9 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { JOB } from "./one-job.js";
+import { endState, JOB } from "./one-job.js";
+
+export { endState };
 
 /** pi-subagents' events for a background run, on the session's bus (`pi-subagents` `src/shared/types.js`). */
 export const STARTED = "subagent:async-started";
@@ -279,15 +281,6 @@ export function markOff(person: string, boot: string | undefined = linuxBoot()):
 }
 
 /** How a run ended, from pi-subagents' result: done, paused, stopped by the seller, at its time limit, or with an error. */
-export function endState(event: Record<string, unknown>): State {
-  const state = text(event["state"]);
-  if (event["timedOut"] === true) return "timeout";
-  if (state === "paused") return "paused";
-  if (event["stopped"] === true || state === "stopped") return "stopped";
-  if (state === "complete" || (state === undefined && event["success"] === true)) return "done";
-  return "failed";
-}
-
 /** A tool a helper calls to ask cx, which waits for cx's answer (`isBlockingSupervisorTool`, pi-subagents `supervisor-wait-timer.js`). */
 const asksCx = (name: unknown, args: unknown): boolean => {
   const call = record(args);
@@ -611,6 +604,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const job = record(data);
     const id = text(job["toolCallId"]);
     if (id !== undefined && typeof job["task"] === "string") asked.set(id, job["task"]);
+    for (const old of asked.keys()) if (asked.size > ASKED_KEPT) asked.delete(old);
   });
 
   /**
