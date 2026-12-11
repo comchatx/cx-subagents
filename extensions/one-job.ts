@@ -113,37 +113,43 @@ export function readStatus(reply: unknown): Status | undefined {
 
 type Waiting = { readonly key: string; readonly agent: string; readonly task: string; readonly since: number };
 
+/** How long a question to pi-subagents waits for its answer, and how old a start not yet seen running must be before it is asked about. */
+export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
+
 /**
  * One helper, one job. A helper is held from the moment a job for it is let through, before anything is awaited, until pi-subagents
  * says that job's run ended; pi-subagents' own status, read after, holds it too for a run this package did not let through. cx's call
  * for a held helper, or one with jobs waiting, is refused with `busy`, and cx judges what to do (decision D233); an unreadable status
  * refuses with `unread`. A job another package asks for on `RUN` waits in that helper's line, keyed by its task, a task already waiting
- * added once; at each run's end the first in line starts, by pi-subagents' own `spawn`, with no turn of cx's. Each call of `GENERAL`
- * starts a new helper, so its jobs are never held, only started one after another. Names are pi-subagents' canonical ones, learned as
- * each run starts.
+ * added once; when the helper is free the first in line starts, by pi-subagents' own `spawn`, with no turn of cx's. Each call of
+ * `GENERAL` starts a new helper, so its jobs are never held, only started one after another. A job is admitted by the name it was
+ * given. Where a start or a run's end meets a hold, pi-subagents is asked once whether anything runs behind it, and a hold it says
+ * nothing runs behind is let go: an end that never came, or a start that never began, frees its helper at the next start or end.
  */
-export function oneJob(pi: ExtensionAPI): void {
-  /** The helper each job let through holds, by who asked: a `subagent` call's id or `rpc-spawn-<requestId>`; its run once it starts. */
-  const holding = new Map<string, { by: string; run?: string }>();
+export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
+  const askMs = bounds.askMs ?? 5_000;
+  const staleMs = bounds.staleMs ?? 30_000;
+  /** The helper each job let through holds, by who asked: a `subagent` call's id or `rpc-spawn-<requestId>`; since when; its run once it starts. */
+  const holding = new Map<string, { by: string; since: number; run?: string }>();
   const holder = new Map<string, string>();
   const line = new Map<string, Waiting[]>();
-  /** The canonical name pi-subagents gave each name a job was asked by, learned when its run starts. */
-  const canonical = new Map<string, string>();
-  const asked = new Map<string, string>();
   const agentOfRun = new Map<string, string>();
   /** The key each job another package asked for runs under, by who asked, then by its run, with its start. */
   const keyOf = new Map<string, Waiting>();
   const jobOfRun = new Map<string, { readonly job: Waiting; readonly started: number }>();
   let requests = 0;
 
-  const identity = (name: string): string => canonical.get(name) ?? name;
   const nextId = (): string => `cx-subagents-job-${process.pid}-${requests++}`;
-  const ask = (requestId: string, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => new Promise((done) => {
-    const off = pi.events.on(`${RPC_REPLY}${requestId}`, (reply) => { if (typeof off === "function") off(); done(record(reply)); });
+  /** One question to pi-subagents' control: its answer, or none where none comes within `askMs`. */
+  const ask = (requestId: string, method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | undefined> => new Promise((done) => {
+    let off: (() => void) | undefined;
+    const late = setTimeout(() => { off?.(); done(undefined); }, askMs);
+    const unsubscribe = pi.events.on(`${RPC_REPLY}${requestId}`, (reply) => { clearTimeout(late); off?.(); done(record(reply)); });
+    off = typeof unsubscribe === "function" ? unsubscribe : undefined;
     pi.events.emit(RPC_REQUEST, { version: 1, requestId, method, params, source: { extension: "cx-subagents" } });
   });
   const status = async (): Promise<Status | undefined> => readStatus(await ask(nextId(), "status", {}));
-  const hold = (agent: string, by: string): void => { holding.set(agent, { by }); holder.set(by, agent); kept(holder); };
+  const hold = (agent: string, by: string): void => { holding.set(agent, { by, since: Date.now() }); holder.set(by, agent); kept(holder); };
   const letGo = (by: string): string | undefined => {
     const agent = holder.get(by);
     holder.delete(by);
@@ -157,6 +163,31 @@ export function oneJob(pi: ExtensionAPI): void {
   const tell = (agent: string, reason: string): void => {
     pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(agent, reason), display: false }, { triggerTurn: true, deliverAs: "followUp" });
   };
+  /** A run that ended, as this package then tells it: its end, from pi-subagents' event or its status. */
+  const ended = (run: string, state: EndState, at: number): void => {
+    const ran = jobOfRun.get(run);
+    jobOfRun.delete(run);
+    if (ran !== undefined) report(ran.job, state, at, ran.started);
+  };
+
+  /**
+   * Whether the helper is free once pi-subagents is asked: a hold with nothing at work behind it, by pi-subagents' status, is let go.
+   * A start not yet seen running is left alone until `staleMs`, as its run may still be on its way; no answer leaves the hold.
+   */
+  const unstick = async (agent: string): Promise<boolean> => {
+    const held = holding.get(agent);
+    if (held === undefined) return true;
+    if (held.run === undefined && Date.now() - held.since < staleMs) return false;
+    const now = await status();
+    if (now === undefined || holding.get(agent) !== held) return !holding.has(agent);
+    if (now.held.has(agent)) return false;
+    letGo(held.by);
+    if (held.run !== undefined) {
+      const state = now.runs.get(held.run)?.state;
+      ended(held.run, state === "complete" ? "done" : state === "stopped" ? "stopped" : "failed", Date.now());
+    }
+    return true;
+  };
 
   /** The first job in the helper's line, started where the helper is free and a slot is open; otherwise it stays first. */
   const drain = (agent: string): void => {
@@ -167,22 +198,15 @@ export function oneJob(pi: ExtensionAPI): void {
     hold(agent, by);
     void (async () => {
       const now = await status();
-      if (now === undefined) {
-        letGo(by);
-        waiting(agent).shift();
-        report(next, "not-started", Date.now());
-        tell(next.agent, "whether the helper was on a job could not be read.");
-        drain(agent);
-        return;
-      }
-      if ((agent !== GENERAL && now.held.has(agent)) || now.full) { letGo(by); return; }
+      // No answer: the job stays first and is asked about again at the next start or end.
+      if (now === undefined || (agent !== GENERAL && now.held.has(agent)) || now.full) { letGo(by); return; }
       waiting(agent).shift();
-      asked.set(by, next.agent);
-      kept(asked);
       keyOf.set(by, next);
       kept(keyOf);
       pi.events.emit(JOB, { toolCallId: by, task: next.task });
       const reply = await ask(requestId, "spawn", { agent: next.agent, task: next.task, context: "fresh", timeoutMs: NO_CLOCK_MS });
+      // No answer to the start: its run may still begin, so the helper stays held until it is seen, or found not to have begun.
+      if (reply === undefined) return;
       if (reply["success"] !== true) {
         letGo(by);
         keyOf.delete(by);
@@ -195,18 +219,24 @@ export function oneJob(pi: ExtensionAPI): void {
       }
     })();
   };
+  /** A start or an end met the helper's line: a hold nothing runs behind is let go, then the first job is tried. */
+  const kick = async (agent: string): Promise<void> => {
+    if (waiting(agent).length === 0) return;
+    if (holding.has(agent) && !(await unstick(agent))) return;
+    drain(agent);
+  };
 
   pi.on("tool_call", async (event) => {
     if (event.toolName !== SUBAGENT_TOOL) return undefined;
     const fresh = agentOf(event.input);
     if (fresh !== undefined) {
-      const agent = identity(fresh);
+      const agent = fresh;
       if (agent === GENERAL) return undefined;
-      // Held before anything is awaited, so a second start for the helper meanwhile, a call or a due job, finds it held.
+      if (waiting(agent).length > 0) return { block: true, reason: busy(fresh) };
+      if (holding.has(agent) && !(await unstick(agent))) return { block: true, reason: busy(fresh) };
+      // Held before anything more is awaited, so a second start for the helper meanwhile, a call or a due job, finds it held.
       if (holding.has(agent) || waiting(agent).length > 0) return { block: true, reason: busy(fresh) };
       hold(agent, event.toolCallId);
-      asked.set(event.toolCallId, fresh);
-      kept(asked);
       const now = await status();
       if (now === undefined) { letGo(event.toolCallId); return { block: true, reason: unread(fresh) }; }
       if (now.held.has(agent)) { letGo(event.toolCallId); return { block: true, reason: busy(fresh) }; }
@@ -215,15 +245,15 @@ export function oneJob(pi: ExtensionAPI): void {
     const back = resumed(event.input);
     if (back === undefined) return undefined;
     const known = agentOfRun.get(back);
-    if (known !== undefined && identity(known) === GENERAL) return undefined;
+    if (known === GENERAL) return undefined;
     // The same job going on: a resume of the run that holds the helper.
-    if (known !== undefined && holding.get(identity(known))?.run === back) return undefined;
+    if (known !== undefined && holding.get(known)?.run === back) return undefined;
     const now = await status();
     if (now === undefined) return { block: true, reason: unread(known ?? "the helper") };
     const run = now.runs.get(back);
     if (run !== undefined && HOLDING.has(run.state)) return undefined;
     // A run that ended, brought back, is a new job for its helper: checked and held with nothing awaited between.
-    const agents = [...(run?.agents ?? (known === undefined ? [] : [known]))].map(identity).filter((agent) => agent !== GENERAL);
+    const agents = [...(run?.agents ?? (known === undefined ? [] : [known]))].filter((agent) => agent !== GENERAL);
     const taken = agents.find((agent) => holding.has(agent) || now.held.has(agent) || waiting(agent).length > 0);
     if (taken !== undefined) return { block: true, reason: busy(taken) };
     for (const agent of agents) hold(agent, event.toolCallId);
@@ -232,7 +262,7 @@ export function oneJob(pi: ExtensionAPI): void {
 
   pi.on("tool_result", (event) => {
     const agent = holder.get(event.toolCallId);
-    if (agent !== undefined && holding.get(agent)?.run === undefined) { letGo(event.toolCallId); drain(agent); }
+    if (agent !== undefined && holding.get(agent)?.run === undefined) { letGo(event.toolCallId); void kick(agent); }
   });
 
   pi.events.on(STARTED, (data) => {
@@ -251,40 +281,35 @@ export function oneJob(pi: ExtensionAPI): void {
       kept(jobOfRun);
       report(job, "running", started);
     }
-    const named = asked.get(by);
-    if (named !== undefined && named !== agent) { canonical.set(named, agent); kept(canonical); }
     const was = holder.get(by);
-    if (was === undefined) return;
-    // The helper is held under its canonical name from here on.
-    if (holding.get(was)?.by === by) holding.delete(was);
-    if (agent !== GENERAL) { holding.set(agent, { by, run }); holder.set(by, agent); } else holder.delete(by);
+    const held = was === undefined ? undefined : holding.get(was);
+    if (held?.by === by) held.run = run;
+    else if (was !== undefined) holder.delete(by);
   });
 
   pi.events.on(COMPLETE, (data) => {
     const event = record(data);
     const run = text(event["id"]) ?? text(event["runId"]);
     for (const held of [...holding.values()]) if (held.run !== undefined && held.run === run) letGo(held.by);
-    const ran = run === undefined ? undefined : jobOfRun.get(run);
-    if (ran !== undefined) report(ran.job, endState(event), typeof event["timestamp"] === "number" ? event["timestamp"] : Date.now(), ran.started);
+    if (run !== undefined) ended(run, endState(event), typeof event["timestamp"] === "number" ? event["timestamp"] : Date.now());
     // A run's end frees its helper, or a slot: every line tries its first job, once pi-subagents' own handlers of the end have run.
     // Meanwhile a call for a helper with jobs waiting is refused, so none goes before them.
-    setTimeout(() => { for (const agent of [...line.keys()]) drain(agent); }, 0);
+    setTimeout(() => { for (const agent of [...line.keys()]) void kick(agent); }, 0);
   });
 
   pi.events.on(RUN, (data) => {
     const request = data as RunRequest;
-    const named = text(request?.agent);
-    if (request?.version !== 1 || named === undefined || typeof request.task !== "string") return;
+    const agent = text(request?.agent);
+    if (request?.version !== 1 || agent === undefined || typeof request.task !== "string") return;
     request.taken = true;
-    const agent = identity(named);
     const key = text(request.key) ?? request.task;
     const jobs = waiting(agent);
     const already = jobs.find((one) => one.key === key);
-    const job = already ?? { key, agent: named, task: request.task, since: Date.now() };
+    const job = already ?? { key, agent, task: request.task, since: Date.now() };
     if (already === undefined) jobs.push(job);
     line.set(agent, jobs);
     report(job, "waiting", job.since);
-    drain(agent);
+    void kick(agent);
   });
 
   pi.on("session_shutdown", () => { holding.clear(); holder.clear(); line.clear(); keyOf.clear(); jobOfRun.clear(); });

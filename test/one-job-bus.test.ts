@@ -1,0 +1,98 @@
+import { EventEmitter } from "node:events";
+import { expect, it } from "vitest";
+import { oneJob, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+
+/**
+ * pi as the extension meets it, on a bus whose listeners run before `emit` returns, and a stand-in for pi-subagents' control: its runs
+ * as `status` reports them, each `spawn` a run that starts at once, and, where the test says so, no answer at all.
+ */
+function world(options: { readonly announce?: boolean } = {}) {
+  const bus = new EventEmitter();
+  const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  const runs = new Map<string, { agent: string; state: string }>();
+  const spawns: string[] = [];
+  const states: RunState[] = [];
+  const told: string[] = [];
+  let answering = true;
+  let n = 0;
+  const events = { emit: (name: string, data: unknown) => { bus.emit(name, data); }, on: (name: string, handler: (data: unknown) => void) => { bus.on(name, handler); return () => { bus.off(name, handler); }; } };
+  bus.on("subagents:rpc:v1:request", (request: { requestId: string; method: string; params: { agent?: string; task?: string } }) => {
+    if (!answering) return;
+    const reply = (data: unknown): void => { setTimeout(() => bus.emit(`subagents:rpc:v1:reply:${request.requestId}`, { version: 1, requestId: request.requestId, success: true, data }), 1); };
+    if (request.method === "status") {
+      const live = [...runs].filter(([, one]) => one.state === "running");
+      reply({ fleet: { version: 1, entries: live.map(([, one]) => ({ agent: one.agent })), topLevelAsyncCapacity: { used: live.length, limit: 2 } },
+        asyncSnapshot: { runs: [...runs].map(([id, one]) => ({ id, kind: "subagent", label: one.agent, state: one.state, children: [{ id: "step:0", kind: "step", agent: one.agent, state: one.state }] })) } });
+    }
+    if (request.method === "spawn") {
+      const id = `run-${++n}`;
+      spawns.push(String(request.params.task));
+      runs.set(id, { agent: String(request.params.agent), state: "running" });
+      reply({});
+      if (options.announce !== false) setTimeout(() => bus.emit("subagent:async-started", { id, agent: request.params.agent, toolCallId: `rpc-spawn-${request.requestId}` }), 2);
+    }
+  });
+  bus.on(RUN_STATE, (state: RunState) => { states.push(state); });
+  const pi = { events, on: (name: string, hook: (event: unknown, ctx: unknown) => unknown) => { hooks.set(name, hook); }, sendMessage: (message: { content: string }) => { told.push(message.content); } };
+  oneJob(pi as never, { askMs: 50, staleMs: 100 });
+  const fire = (key: string, task: string): void => { events.emit(RUN, { version: 1, agent: "buy-box", key, task }); };
+  const end = (id: string, announce: boolean): void => { runs.get(id)!.state = "complete"; if (announce) bus.emit("subagent:async-complete", { id, state: "complete", timestamp: Date.now() }); };
+  return { runs, spawns, states, told, fire, end, answer: (on: boolean) => { answering = on; } };
+}
+const settle = (ms = 30): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+it("a run whose end never came is let go at the next due time, once pi-subagents says nothing runs behind it, and the line runs", async () => {
+  const w = world();
+  w.fire("k1", "Check A");
+  await settle();
+  expect(w.spawns).toEqual(["Check A"]);
+  // The run ends; its end is never heard. The next due time asks pi-subagents, which says nothing runs: the hold goes, and it starts.
+  w.end("run-1", false);
+  w.fire("k2", "Check B");
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B"]);
+  expect(w.states.filter((one) => one.key === "k1").map((one) => one.state)).toEqual(["waiting", "running", "done"]);
+  // While that one runs, the next waits; its end, heard, starts it.
+  w.fire("k3", "Check C");
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B"]);
+  w.end("run-2", true);
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B", "Check C"]);
+});
+
+it("a start whose run was never seen holds its helper only until it is older than the bound and pi-subagents says nothing runs", async () => {
+  const w = world({ announce: false });
+  w.fire("k1", "Check A");
+  await settle();
+  expect(w.spawns).toEqual(["Check A"]);
+  // Its run is never announced, and pi-subagents' status holds none.
+  w.runs.clear();
+  w.fire("k2", "Check B");
+  await settle(20);
+  // Within the bound the start may still be on its way: nothing more starts.
+  expect(w.spawns).toEqual(["Check A"]);
+  await settle(120);
+  w.fire("k3", "Check C");
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B"]);
+});
+
+it("with no status answer nothing starts, nothing is lost and nothing starts twice; the next due time asks again", async () => {
+  const w = world();
+  w.answer(false);
+  w.fire("k1", "Check A");
+  w.fire("k2", "Check B");
+  await settle(120);
+  expect(w.spawns).toEqual([]);
+  expect(w.told).toEqual([]);
+  // k1 due again while it waits: still once. pi-subagents answers again from here.
+  w.answer(true);
+  w.fire("k1", "Check A");
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A"]);
+  w.end("run-1", true);
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B"]);
+  expect(w.states.filter((one) => one.key === "k1" && one.state === "waiting")).toHaveLength(2);
+});

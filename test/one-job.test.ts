@@ -219,18 +219,6 @@ it("refuses cx's own call for a helper with jobs in line, and the line goes on a
   expect(ran(model, "JOB-M")).toBe(0);
 }, 180_000);
 
-it("holds a helper by its canonical name: a job asked by an alias it was started by waits for the same helper by its own name", async () => {
-  const checker = "---\nname: checker\naliases: guard-check\ndescription: Checks a listing\nsystemPromptMode: append\n---\n\nYou check a listing.\n";
-  const { box, model, tab } = await boxWith((body) => helpers({ "JOB-A1": 1, "JOB-C1": 8, "JOB-A2": 2 })(body) ?? { role: "parent", answer: text("NOTED") }, { agents: { checker } });
-  box.prompt("/fire guard-check ka1 JOB-A1: check B0A");
-  await eventually(() => card(tab, "JOB-A1")?.state, (state) => state === "done", 60_000);
-  box.prompt("/fire checker kc1 JOB-C1: check B0C");
-  await eventually(() => ran(model, "JOB-C1"), (n) => n === 1, 30_000);
-  box.prompt("/fire guard-check ka2 JOB-A2: check B0A");
-  const done = await eventually(() => order(tab, ["JOB-C1", "JOB-A2"]), (all) => all.length === 2 && all.every((one) => one.state === "done"), 60_000);
-  expect(done[1]!.at!).toBeGreaterThanOrEqual(done[0]!.ended!);
-}, 180_000);
-
 it("refuses to bring back an ended job of a helper that is on another job", async () => {
   let turn = 0;
   let first = "";
