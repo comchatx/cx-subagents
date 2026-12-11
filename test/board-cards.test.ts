@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
+import { JOB } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, COMPLETE, endState, LISTS_MAX_BYTES, personDir, readCard, STARTED, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 
 const scratches: string[] = [];
@@ -426,7 +427,7 @@ it("keeps a card's lists through its file and within their bound, the earliest k
 it("loads as pi loads it: the default export takes pi's events", () => {
   const seen: string[] = [];
   boardCardsDefault({ on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI);
-  expect(seen.sort()).toEqual([COMPLETE, STARTED, "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
+  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
 });
 
 const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
