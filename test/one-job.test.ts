@@ -111,7 +111,8 @@ it("refuses a second job for a named helper while it works, and starts another h
     if (helper !== undefined) return helper;
     turn += 1;
     if (turn === 1) return { role: "parent-1", answer: { parts: [start("delegate", "JOB-A: check B0A")] } };
-    if (turn === 2) return { role: "parent-2", answer: { parts: [start("delegate", "JOB-B: check B0B")] } };
+    // The name as cx may write it, padded: pi-subagents trims it and runs the same helper.
+    if (turn === 2) return { role: "parent-2", answer: { parts: [start(" delegate ", "JOB-B: check B0B")] } };
     if (turn === 3) return { role: "parent-3", answer: { parts: [start(GENERAL, "JOB-C: titles of B0C")] } };
     return { role: "parent-4", answer: text("PARENT-DONE") };
   });
@@ -159,9 +160,8 @@ it("runs two jobs due together one after the other, a third due while two wait a
   // Each job's states as the taker hears them: waiting from when it came due, running at its run's start, done at its end.
   const said = states(box);
   for (const key of ["k1", "k2", "k3"]) expect(said.filter((one) => one.key === key && one.state !== "waiting").map((one) => one.state)).toEqual(["running", "done"]);
-  const waits = said.filter((one) => one.key === "k2" && one.state === "waiting");
-  expect(waits).toHaveLength(2);
-  expect(waits[1]!.at).toBe(waits[0]!.at);
+  // k2 due again while it waited is the same occurrence: said once.
+  expect(said.filter((one) => one.key === "k2" && one.state === "waiting")).toHaveLength(1);
   const k2 = said.filter((one) => one.key === "k2");
   expect(k2.at(-1)!.started).toBe(k2.find((one) => one.state === "running")!.at);
   expect(k2.find((one) => one.state === "running")!.at).toBeGreaterThanOrEqual(said.find((one) => one.key === "k1" && one.state === "done")!.at - 1000);

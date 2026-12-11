@@ -94,5 +94,26 @@ it("with no status answer nothing starts, nothing is lost and nothing starts twi
   w.end("run-1", true);
   await settle(60);
   expect(w.spawns).toEqual(["Check A", "Check B"]);
-  expect(w.states.filter((one) => one.key === "k1" && one.state === "waiting")).toHaveLength(2);
+  expect(w.states.filter((one) => one.key === "k1" && one.state === "waiting")).toHaveLength(1);
+});
+
+it("a task due again while its earlier run waits or works is not started again and says nothing new; another task for the helper still waits its turn", async () => {
+  const w = world();
+  w.fire("k1", "Check A");
+  await settle();
+  expect(w.spawns).toEqual(["Check A"]);
+  // The next interval comes before the first check ends.
+  w.fire("k1", "Check A");
+  w.fire("k2", "Check B");
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A"]);
+  expect(w.states.filter((one) => one.key === "k1").map((one) => one.state)).toEqual(["waiting", "running"]);
+  w.end("run-1", true);
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B"]);
+  // Once its run has ended, the task's next due time runs it again.
+  w.end("run-2", true);
+  w.fire("k1", "Check A");
+  await settle(60);
+  expect(w.spawns).toEqual(["Check A", "Check B", "Check A"]);
 });

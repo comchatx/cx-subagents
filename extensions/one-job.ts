@@ -59,6 +59,11 @@ export const notStarted = (agent: string, reason: string): string =>
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {});
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" && value !== "null" ? value : undefined);
+/**
+ * An agent's name as pi-subagents reads it before it looks the agent up: trimmed (`resolveAgentName`, `src/agents/agents.js:455` in
+ * 0.90.0, not exported by the package, so its one step is mirrored here). The gate holds and compares the name pi-subagents runs.
+ */
+const agentName = (value: unknown): string | undefined => text(value)?.trim();
 const kept = <K, V>(map: Map<K, V>): void => { for (const old of map.keys()) { if (map.size <= KEPT) return; map.delete(old); } };
 
 /**
@@ -68,7 +73,7 @@ const kept = <K, V>(map: Map<K, V>): void => { for (const old of map.keys()) { i
 export function agentOf(input: unknown): string | undefined {
   const call = record(input);
   if (text(call["action"]) !== undefined || text(call["workflow"]) !== undefined || text(call["script"]) !== undefined) return undefined;
-  return text(call["agent"]);
+  return agentName(call["agent"]);
 }
 
 /** The run a `subagent` call's `resume` continues; none for any other call. */
@@ -157,6 +162,9 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     return agent;
   };
   const waiting = (agent: string): Waiting[] => line.get(agent) ?? [];
+  /** Whether a task's earlier occurrence is still on its way: in a line, being started, or at work. */
+  const onItsWay = (key: string): boolean =>
+    [...line.values()].some((jobs) => jobs.some((one) => one.key === key)) || [...keyOf.values()].some((one) => one.key === key) || [...jobOfRun.values()].some((one) => one.job.key === key);
   const report = (job: Waiting, state: RunState["state"], at: number, started?: number): void => {
     pi.events.emit(RUN_STATE, { version: 1, key: job.key, agent: job.agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState);
   };
@@ -182,6 +190,8 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     if (now === undefined || holding.get(agent) !== held) return !holding.has(agent);
     if (now.held.has(agent)) return false;
     letGo(held.by);
+    // A start that got neither an answer nor a run is not sent again: it may have been taken. Its task's next due time runs it.
+    keyOf.delete(held.by);
     if (held.run !== undefined) {
       const state = now.runs.get(held.run)?.state;
       ended(held.run, state === "complete" ? "done" : state === "stopped" ? "stopped" : "failed", Date.now());
@@ -276,6 +286,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     if (by === undefined) return;
     const job = keyOf.get(by);
     if (job !== undefined) {
+      keyOf.delete(by);
       const started = Date.now();
       jobOfRun.set(run, { job, started });
       kept(jobOfRun);
@@ -299,15 +310,14 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
 
   pi.events.on(RUN, (data) => {
     const request = data as RunRequest;
-    const agent = text(request?.agent);
+    const agent = agentName(request?.agent);
     if (request?.version !== 1 || agent === undefined || typeof request.task !== "string") return;
     request.taken = true;
     const key = text(request.key) ?? request.task;
-    const jobs = waiting(agent);
-    const already = jobs.find((one) => one.key === key);
-    const job = already ?? { key, agent, task: request.task, since: Date.now() };
-    if (already === undefined) jobs.push(job);
-    line.set(agent, jobs);
+    // A task has one occurrence at a time: one still waiting, being started or at work stands, and this one is not started.
+    if (onItsWay(key)) { void kick(agent); return; }
+    const job = { key, agent, task: request.task, since: Date.now() };
+    line.set(agent, [...waiting(agent), job]);
     report(job, "waiting", job.since);
     void kick(agent);
   });
