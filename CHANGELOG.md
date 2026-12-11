@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- One helper, one job: a named helper, every agent but `helper`, is held from the moment a job for it is let through until that job's run ends, and pi-subagents' status holds it too. cx's call for a held helper, or one with jobs waiting, is refused with words cx reads (which helper, that it is free when that job ends); a status that cannot be read refuses too. A resume that brings back an ended run is a new job and is checked. A job is admitted by the name it was given, trimmed as pi-subagents trims it. Each call of `helper` still starts a new helper.
+- Another package starts a named helper's job by sending `cx-subagents:run:v1`, `{ version: 1, agent, task, key }`, on the session's bus; the request comes back `taken`. Jobs wait in their helper's line in the order they came due, one occurrence of a task at a time (one still waiting or at work stands, and the new one is not started), and each starts when the helper is free and a slot open, by pi-subagents' RPC `spawn` with no turn of cx's, on a card named by its task. What waits is gone at a reload. Where a due job or a run's end meets a hold, pi-subagents is asked once whether that helper has a run at work, and a hold nothing runs behind is let go; a question unanswered in 5 s is read as held and asked again at the next due job or end. A job pi-subagents refuses is told to cx once. How each such job stands, waiting, running, its run's end or not started, is sent on `cx-subagents:run:v1:state` under its key.
+- The job's end wakes cx once, as any helper's does; nothing here silences it.
+- The tests run on pi 1.8.0.
+
 ## 0.13.0
 
 - Each helper's card names whose pi started it, `startedBy`, the id of the person whose board holds it, written from that person's pi at every write of the card, whatever id the card held. On the organisation's board the helpers page draws that person's round letter before the line that says how the helper stands, named 「由{name}发起」 / "Started by {name}" from the people the board names, the letter in the name's place where the board gives no name; one's own board draws none.

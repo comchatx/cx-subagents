@@ -136,7 +136,8 @@ it("writes one card a run: two helpers, two files, two faces, each ended on its 
     }
     if (last.includes("Background task")) return { role: "parent", answer: { parts: [{ text: "PARENT-RELAY" }] } };
     if (last.startsWith("[subagent]")) return { role: "parent", answer: { parts: [{ text: "PARENT-HANDED" }] } };
-    return { role: "parent", answer: { parts: [call({ task: "RUN-ONE: the US store" }), call({ task: "RUN-TWO: the UK store" })] } };
+    // Two jobs at once go to the general helper, each call a helper of its own; a named agent takes one job at a time.
+    return { role: "parent", answer: { parts: [call({ agent: "helper", task: "RUN-ONE: the US store" }), call({ agent: "helper", task: "RUN-TWO: the UK store" })] } };
   });
   box.prompt("Look at both stores.");
   await box.until(said("PARENT-HANDED"), 60_000);
