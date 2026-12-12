@@ -33,7 +33,7 @@ it("lists no skill and loads its two extensions: the helpers' cards on pi's tool
 it("ships its extensions, its one helper and its page, names pi-subagents at the version it is tested with and cx-board for the Plugins page", () => {
   const packed = Object.values(JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" })) as Record<string, { files: { path: string }[] }>);
   expect(packed).toHaveLength(1);
-  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/board-cards.ts", "extensions/hand-out.ts", "extensions/own-folder.ts", "extensions/steps.ts", "package.json", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md"]);
+  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/board-cards.ts", "extensions/hand-out.ts", "extensions/own-folder.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md"]);
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { pi: unknown; "pi-subagents": unknown; dependencies?: unknown; peerDependencies?: unknown; devDependencies: Record<string, string>; comchatx: Record<string, unknown> };
   expect(manifest.pi).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/hand-out.ts"], prompts: ["./prompts"] });
   expect(manifest["pi-subagents"]).toEqual({ agents: ["./agents"] });
@@ -77,7 +77,9 @@ it("the card's name is comchatx.name, the one signed on 2026-11-11", () => {
   expect(field.nameZh).toBe("cx 帮手");
 });
 
-it("declares its own tab on the board, 帮手 in Chinese and Helpers in English, drawn by its own page", () => {
+it("declares its own tab on the board, the folder helpers, 帮手 in Chinese and Helpers in English, drawn by its own page", () => {
   const field = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { comchatx: { board?: unknown } }).comchatx;
-  expect(field.board).toEqual({ tab: "帮手", page: "page/helpers.html", name: { zh: "帮手", en: "Helpers" } });
+  expect(field.board).toEqual({ tab: "helpers", page: "page/helpers.html", name: { zh: "帮手", en: "Helpers" } });
+  // The address part of the tab, read from the manifest: lowercase letters, digits and hyphens alone, in no interface language.
+  expect((field.board as { tab: string }).tab).toMatch(/^[a-z0-9-]+$/);
 });

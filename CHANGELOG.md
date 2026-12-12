@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- The tab's folder and the helpers' folders are `helpers`, a plain name in no interface language, in place of `帮手`: the board's tab and its address, `board/<person>/helpers/`, and a new helper's folder, `helpers/<person>/<start>/` in cx's folder. The seller still reads the tab as 帮手 / Helpers.
+- At each session start, what the old name left is taken in: the person's old tab into the new one, and their old helpers' folders into `helpers/<person>/`. Each file is linked in under its own name before it leaves the old folder, so it keeps its name, its time and its bytes; a name the new folder holds already is not written over, and other bytes come in as `-2`. A card's files in the old folder are named in the new. An old folder left empty is removed; nothing records the step, and a step stopped half way is taken up at the next start.
+
 ## 0.13.0
 
 - Each helper's card names whose pi started it, `startedBy`, the id of the person whose board holds it, written from that person's pi at every write of the card, whatever id the card held. On the organisation's board the helpers page draws that person's round letter before the line that says how the helper stands, named 「由{name}发起」 / "Started by {name}" from the people the board names, the letter in the name's place where the board gives no name; one's own board draws none.
