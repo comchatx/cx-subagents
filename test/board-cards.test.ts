@@ -210,7 +210,7 @@ it("goes on reading a run at work from where its file is when a new session star
   // The session ends; pi-subagents' runner goes on, and the next session in the same tree reads the run its card names.
   for (const end of sessions.splice(0)) end();
   const handlers = new Map<string, Handler[]>();
-  boardCards({ on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]), events: { on: () => () => {} } } as unknown as ExtensionAPI);
+  boardCards({ on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]), events: { on: () => () => {}, emit: () => true } } as unknown as ExtensionAPI);
   const fire = (name: string) => { for (const handler of handlers.get(name) ?? []) handler({ type: name }, { cwd: s.cwd }); };
   fire("session_start");
   sessions.push(() => fire("session_shutdown"));
