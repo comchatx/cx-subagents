@@ -374,6 +374,29 @@
   }
 
   window.cxTaskRow = (host) => {
+    /**
+     * A task switched off by the pointer keeps its place while the pointer stays on the rows, so the row under it does not change and a
+     * second press there acts on the same task (designer-buy-box's sheet, Fix 5). It sorts to the end once the pointer goes elsewhere on
+     * the page or leaves it, or when the page is opened again. The read the press itself brings (the scheduler's and the sync's writes)
+     * does not move it. A switch turned by the keyboard moves the row at once, the keyboard going with it.
+     */
+    const held = new Map();
+    const hold = (one, press) => {
+      const list = press.closest(".bp-rows");
+      if (list === null) return;
+      held.set(one.file, [...list.children].filter((each) => each.classList.contains("tk-row")).indexOf(press.closest(".tk-row")));
+    };
+    const letGo = () => { if (held.size === 0) return; held.clear(); host.draw(); };
+    document.addEventListener("pointerover", (event) => { if (held.size > 0 && event.target?.closest?.(".bp-rows") == null) letGo(); });
+    document.documentElement.addEventListener("pointerleave", letGo);
+    const placed = (all) => {
+      const natural = sorted(all);
+      if (held.size === 0) return natural;
+      const kept = natural.filter((one) => held.has(one.file)).sort((x, y) => held.get(x.file) - held.get(y.file));
+      const rest = natural.filter((one) => !held.has(one.file));
+      for (const one of kept) rest.splice(Math.max(0, Math.min(held.get(one.file), rest.length)), 0, one);
+      return rest;
+    };
     const { h, icon, zh, state } = host;
     const fit = host.fit === "card" ? "card" : "page";
     /** A key's name: on a helper's card each carries `tk-`, so none is taken for a key of the card's own of the same name. */
@@ -502,7 +525,11 @@
     };
 
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
-    const turn = (one) => { host.press(one, one.enabled ? "off" : "on"); host.focusOn(one, `[data-act="${a("switch")}"]`); };
+    const turn = (one, event) => {
+      if (one.enabled && event?.detail > 0) hold(one, event.currentTarget);
+      host.press(one, one.enabled ? "off" : "on");
+      host.focusOn(one, `[data-act="${a("switch")}"]`);
+    };
     /** `busy`: on a helper's card, the helper has a job at work, so a run pressed now waits in its line and is said so. */
     function row(one, busy = false) {
       const standsAs = standing(one);
@@ -531,7 +558,7 @@
         runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
           onclick: () => { host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
         h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
-          onclick: () => turn(one),
+          onclick: (event) => turn(one, event),
           onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
           onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
         // Delete: the question first, across the row.
@@ -569,7 +596,7 @@
         : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
     }
 
-    return { words: w, readTask, factsOf, pressedAs, standing, sorted, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
+    return { words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
   };
 })();
 /* task-row.js: end */

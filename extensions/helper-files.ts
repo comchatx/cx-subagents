@@ -13,7 +13,7 @@ export const helperFile = (agent: string): string | undefined => (/^[A-Za-z0-9_-
 /** A helper file's face: none where the file is not one. */
 export function faceOf(raw: string): number | undefined {
   const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1];
-  const face = head === undefined || !/^kind: "agent"$/m.test(head) ? undefined : /^face: (-?\d+)$/m.exec(head)?.[1];
+  const face = head === undefined || !/^kind: "agent"\r?$/m.test(head) ? undefined : /^face: (-?\d+)\r?$/m.exec(head)?.[1];
   return face === undefined ? undefined : Number(face);
 }
 
@@ -24,13 +24,22 @@ const writeWhole = (dir: string, file: string, body: string): void => {
   renameSync(temp, join(dir, file));
 };
 
-/** The helper's face, from its file; where it has none, the file is written with `face` and that is its face. */
+/**
+ * The helper's face, from its file. Where no file stands, one is written with `face`, and that is its face. A file that stands is never
+ * written, whatever it holds: its name and its 指令 are the seller's or its package's; where it gives no face that reads, the job takes
+ * `face` alone.
+ */
 export function ensureHelper(tab: string, agent: string, face: () => number, now: number): number | undefined {
   const file = helperFile(agent);
   if (file === undefined) return undefined;
-  try { const had = faceOf(readFileSync(join(tab, file), "utf8")); if (had !== undefined) return had; } catch { /* none yet */ }
+  let raw: string | undefined;
+  try { raw = readFileSync(join(tab, file), "utf8"); } catch { raw = undefined; }
+  if (raw !== undefined) return faceOf(raw) ?? face();
   const given = face();
-  writeWhole(tab, file, `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(agent)}\nface: ${given}\nsince: ${JSON.stringify(new Date(now).toISOString())}\n---\n`);
+  mkdirSync(tab, { recursive: true });
+  try {
+    writeFileSync(join(tab, file), `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(agent)}\nface: ${given}\nsince: ${JSON.stringify(new Date(now).toISOString())}\n---\n`, { flag: "wx" });
+  } catch { /* written meanwhile by its package: that one stands */ }
   return given;
 }
 

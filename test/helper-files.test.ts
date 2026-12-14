@@ -60,3 +60,13 @@ it("writes a helper's file once, keeping the one its package wrote, and reads th
   // A name pi-subagents would not take gets no file.
   expect(ensureHelper(p.tab, "../x", () => 1, 0)).toBeUndefined();
 });
+
+it("never writes over a helper's file that stands, a face it cannot read left as it is, and reads a head saved with CRLF", () => {
+  const p = person();
+  const edited = '---\nkind: agent\nagent: "buy-box"\ntitle: "Buy Box 帮手"\n---\nAsk me first.\n';
+  writeFileSync(join(p.tab, "agent-buy-box.md"), edited);
+  expect(ensureHelper(p.tab, "buy-box", () => 5, Date.UTC(2026, 11, 14))).toBe(5);
+  expect(readFileSync(join(p.tab, "agent-buy-box.md"), "utf8")).toBe(edited);
+  writeFileSync(join(p.tab, "agent-crlf.md"), '---\r\nkind: "agent"\r\nagent: "crlf"\r\nface: 6\r\n---\r\nA rule.\r\n');
+  expect(ensureHelper(p.tab, "crlf", () => 9, 0)).toBe(6);
+});
