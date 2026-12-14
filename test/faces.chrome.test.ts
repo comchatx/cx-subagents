@@ -48,7 +48,8 @@ const bridge = (tab: "helpers" | "tasks") => `<script>
     list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
     read: async (file) => files.get(file).text,
     write: async () => { throw new Error("at rest"); },
-    command: async () => ({ ok: true }),
+    // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
+    command: async (name, args) => { if (navigator.userActivation?.isActive !== true) { (window.refused ??= []).push(name + " " + args); throw new Error("no_press"); } return { ok: true }; },
   };
 })();
 </script>`;

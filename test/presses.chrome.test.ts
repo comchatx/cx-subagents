@@ -35,7 +35,9 @@ const bridge = (script: { readonly refuse: boolean; readonly late: boolean; read
     list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
     read: async (file) => files.get(file).text,
     write: async (file, text) => { files.set(file, { modified: ++stamp, text }); return { file, modified: stamp, size: text.length }; },
+    // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
     command: async (name, args) => {
+      if (navigator.userActivation?.isActive !== true) { (window.refused ??= []).push(name + " " + args); throw new Error("no_press"); }
       window.called.push(name + " " + args);
       window.out++;
       try { await new Promise((done) => setTimeout(done, ${String(HOLD)})); } finally { window.out--; }
@@ -122,12 +124,12 @@ it.skipIf(at === undefined)("turns a helper's task on again when its switch on t
   expect(await walk("", ["switch", "switch"])).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"] });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing more where a helper's task is switched off, on and off on the card before the first answer comes", async () => {
-  expect(await walk("", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A"] });
+it.skipIf(at === undefined)("sends each of off, on and off on the card at its own press before the first answer comes, the task ending off", async () => {
+  expect(await walk("", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"] });
 }, LONG);
 
-it.skipIf(at === undefined)("sends the last switch press on the card behind a press the board refuses where the task as read again does not stand so", async () => {
-  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A", "cron disable A"] });
+it.skipIf(at === undefined)("sends the presses made on the card after a press the board refuses, each at its own press, the task ending as the last asked", async () => {
+  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"] });
 }, LONG);
 
 /** Task A's switch on the card pressed off, then on four seconds later while the off is out; `meanwhile` runs between. */
@@ -154,10 +156,10 @@ it.skipIf(at === undefined)("sends the on pressed on the card while the off is o
   expect(await offThenOn("late")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing for the on pressed on the card while the off is out where the off is refused and the task stayed on", async () => {
-  expect(await offThenOn("refuse")).toEqual({ on: "true", next: true, cron: ["cron disable A"] });
+it.skipIf(at === undefined)("sends the on pressed on the card while the off is out where the off is refused and the task stayed on, the task ending on", async () => {
+  expect(await offThenOn("refuse")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing for the on pressed on the card while the off is out where the task is deleted from another place meanwhile", async () => {
-  expect(await offThenOn("", "window.drop()")).toEqual({ on: null, next: false, cron: ["cron disable A"] });
+it.skipIf(at === undefined)("leaves no row on the card where the task is deleted from another place after the on pressed while the off is out", async () => {
+  expect(await offThenOn("", "window.drop()")).toEqual({ on: null, next: false, cron: ["cron disable A", "cron enable A"] });
 }, LONG);
