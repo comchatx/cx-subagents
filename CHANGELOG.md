@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.2
+
+- A press on a helper's scheduled task answers by its scheduler command: a `/cx-schedule sync` refused or cut off after a `/cron` that pi took no longer fails it or says it did not go through. From cx-schedule 0.10.2's row module, the copy of the task is read again after every answer, granted or refused, and decides what waits: switched off, and on again a few seconds later while the off is out, the task ends on, and a refused press no longer drops what waits behind it.
+
 ## 0.16.1
 
 - The scheduled tasks on a helper's card keep a press made while an earlier one of the same task is still being answered: each row's presses are sent in the order pressed, one at a time, from cx-schedule 0.10.1's row module, so the card and the 后台任务 page behave alike. Switched off and on and then run before the first answer, a task is turned off, on and run.

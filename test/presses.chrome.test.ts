@@ -11,17 +11,22 @@ const HOLD = 10_000;
 /**
  * The board's bridge before the page's own script: a helper with a rule, so it has a card, and one scheduled task A it runs, on, whose
  * copy stands on the card. Each command is kept in `window.called` as it is asked and answered `HOLD` ms later; `/cron disable|enable`
- * then writes the copy off or on and the board says the files changed. Where the address says `refuse`, the first `/cron` is refused.
+ * then writes the copy off or on, `/cron delete` takes it away, and the board says the files changed. How the board answers is scripted
+ * apart from the copy, by the address: `refuse`, the first `/cron` refused and not done; `late`, the first `/cron` done and answered
+ * refused; `sync`, each `/cx-schedule sync` refused. `window.drop()` deletes task A from another place: its copy goes and the board says so.
  */
-const bridge = (refuse: boolean) => `<script>
+const bridge = (script: { readonly refuse: boolean; readonly late: boolean; readonly sync: boolean }) => `<script>
 (() => {
   const heard = new Map(), files = new Map();
-  let stamp = 1000, refusing = ${String(refuse)};
+  let stamp = 1000, first = true;
+  const script = ${JSON.stringify(script)};
   const set = (file, facts, more = "") => files.set(file, { modified: ++stamp, text: "---\\n" + Object.entries(facts).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\\n") + "\\n---\\n" + more });
   const DAY = 86_400_000, T0 = Date.now() + DAY;
   const task = (enabled) => set("task-A.md", { kind: "task", type: "schedule", id: "A", name: "Task A", schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled, runner: "helper", ...(enabled ? { next: new Date(T0).toISOString() } : {}), runs: [] });
   set("agent-helper.md", { kind: "agent", agent: "helper", title: "Reviewer", face: 1, since: new Date(T0 - DAY).toISOString() }, "Keep each title under 80 characters.\\n");
   task(true);
+  const told = () => setTimeout(() => { for (const one of heard.get("files") ?? []) one(); }, 15);
+  window.drop = () => { files.delete("task-A.md"); told(); };
   window.called = [];
   window.out = 0;
   window.cxBoard = {
@@ -34,9 +39,16 @@ const bridge = (refuse: boolean) => `<script>
       window.called.push(name + " " + args);
       window.out++;
       try { await new Promise((done) => setTimeout(done, ${String(HOLD)})); } finally { window.out--; }
-      if (name === "cron" && refusing) { refusing = false; throw new Error("command_error"); }
-      if (name === "cron") { const [verb] = String(args).split(" "); if (verb === "enable" || verb === "disable") task(verb === "enable"); }
-      setTimeout(() => { for (const one of heard.get("files") ?? []) one(); }, 15);
+      const firstCron = name === "cron" && first;
+      if (name === "cron") first = false;
+      if (firstCron && script.refuse) throw new Error("command_error");
+      if (name === "cron" && files.has("task-A.md")) {
+        const [verb] = String(args).split(" ");
+        if (verb === "enable" || verb === "disable") task(verb === "enable");
+        if (verb === "delete") files.delete("task-A.md");
+      }
+      told();
+      if ((firstCron && script.late) || (name === "cx-schedule" && script.sync)) throw new Error("command_error");
       return { ok: true };
     },
   };
@@ -54,8 +66,9 @@ const theme = `<style>:root { ${Object.entries(THEME.light).map(([name, value]) 
 beforeAll(async () => {
   const html = readFileSync(new URL("../page/helpers.html", import.meta.url), "utf8");
   server = createServer((request, response) => {
-    const refuse = new URL(request.url ?? "/", "http://presses.invalid").searchParams.has("refuse");
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html.replace('<body class="kit">', `<body class="kit">${bridge(refuse)}${theme}`));
+    const asked = new URL(request.url ?? "/", "http://presses.invalid").searchParams;
+    const script = { refuse: asked.has("refuse"), late: asked.has("late"), sync: asked.has("sync") };
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html.replace('<body class="kit">', `<body class="kit">${bridge(script)}${theme}`));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const where = server.address();
@@ -113,6 +126,38 @@ it.skipIf(at === undefined)("sends nothing more where a helper's task is switche
   expect(await walk("", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A"] });
 }, LONG);
 
-it.skipIf(at === undefined)("drops what was pressed on the card behind a press the board refuses, the row drawn as its task stands", async () => {
-  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ on: "true", cron: ["cron disable A"] });
+it.skipIf(at === undefined)("sends the last switch press on the card behind a press the board refuses where the task as read again does not stand so", async () => {
+  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A", "cron disable A"] });
+}, LONG);
+
+/** Task A's switch on the card pressed off, then on four seconds later while the off is out; `meanwhile` runs between. */
+async function offThenOn(query: string, meanwhile = "") {
+  const browser = await chrome(at!, 384, 900);
+  try {
+    await browser.open(`${address}?${query}`);
+    await pause(800);
+    await presses(browser, ["switch"]);
+    await pause(4000);
+    await presses(browser, ["switch"]);
+    if (meanwhile !== "") await browser.evaluate(meanwhile);
+    await quiet(browser);
+    return await browser.evaluate<{ on: string | null; next: boolean; cron: string[] }>(`({ on: ${SWITCH}?.getAttribute("aria-checked") ?? null,
+      next: document.querySelector('[id="schedule-A.md"] .tk-fact[data-step="todo"]') !== null, cron: window.called.filter((one) => one.startsWith("cron ")) })`);
+  } finally { await browser.close(); }
+}
+
+it.skipIf(at === undefined)("sends the on pressed on the card while the off is out where the off's sync is refused, the task ending on with its next run", async () => {
+  expect(await offThenOn("sync")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
+}, LONG);
+
+it.skipIf(at === undefined)("sends the on pressed on the card while the off is out where the off is answered refused after it was done", async () => {
+  expect(await offThenOn("late")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
+}, LONG);
+
+it.skipIf(at === undefined)("sends nothing for the on pressed on the card while the off is out where the off is refused and the task stayed on", async () => {
+  expect(await offThenOn("refuse")).toEqual({ on: "true", next: true, cron: ["cron disable A"] });
+}, LONG);
+
+it.skipIf(at === undefined)("sends nothing for the on pressed on the card while the off is out where the task is deleted from another place meanwhile", async () => {
+  expect(await offThenOn("", "window.drop()")).toEqual({ on: null, next: false, cron: ["cron disable A"] });
 }, LONG);
