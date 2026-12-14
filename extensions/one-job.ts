@@ -51,6 +51,10 @@ const WORKFLOW_KIND = "workflow";
 export const busy = (agent: string): string =>
   `${agent} is still on a job: a helper takes one job at a time. It is free when that job ends, and its end wakes you.`;
 
+/** The words a `resume` is refused with where no run has the id as given, as a short id: whose run it is cannot be told from it. */
+export const unknownRun = (id: string): string =>
+  `No run has the id ${id}, so nothing was brought back. Ask again with the run's full id, as pi-subagents' status lists it.`;
+
 /** The words cx's call is refused with where pi-subagents' status could not be read. */
 export const unread = (agent: string): string =>
   `Whether ${agent} is on a job could not be read just now, so this job was not started.`;
@@ -297,10 +301,9 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     if (now === undefined) return refuse(unread(known ?? "the helper"));
     const run = now.runs.get(back);
     if (run !== undefined && HOLDING.has(run.state)) return undefined;
+    if (run === undefined && known === undefined) return refuse(unknownRun(back));
     // A run that ended, brought back, is a new job for its helper: checked and held with nothing awaited between.
-    // A run neither this package nor pi-subagents' status names by this id, as a short id pi-subagents resolves itself: the general helper's.
-    const named = [...(run?.agents ?? (known === undefined ? [] : [known]))];
-    const agents = named.length > 0 ? named : [GENERAL];
+    const agents = [...(run?.agents ?? (known === undefined ? [] : [known]))];
     const taken = agents.find((agent) => holding.has(agent) || now.held.has(agent) || waiting(agent).length > 0);
     if (taken !== undefined) return refuse(busy(taken));
     for (const agent of agents) hold(agent, event.toolCallId);

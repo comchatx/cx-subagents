@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readCard, TAB, type ReadCard } from "../extensions/board-cards.js";
-import { agentOf, busy, GENERAL, readStatus, resumed, RUN, RUN_STATE, STARTS, STARTS_NOTHING, type RunState } from "../extensions/one-job.js";
+import { agentOf, busy, GENERAL, readStatus, resumed, RUN, RUN_STATE, STARTS, STARTS_NOTHING, type RunState, unknownRun } from "../extensions/one-job.js";
 import { Box, firstUser, said, scriptedModel, type Answer } from "./world.js";
 
 const PERSON = "acct_7Qm2";
@@ -326,26 +326,39 @@ it("refuses to bring back an ended job of a helper that is on another job", asyn
   expect(ran(model, "JOB-R")).toBe(1);
 }, 180_000);
 
-it("refuses to bring back, by a short id its status does not list, an ended job while the general helper is on another", async () => {
-  let turn = 0;
-  let first = "";
-  const { box, model, tab } = await boxWith((body, last) => {
-    const helper = helpers({ "JOB-R": 1, "JOB-L": 30 })(body);
-    if (helper !== undefined) return helper;
-    if (last.startsWith("Bring it back")) { turn += 1; return turn === 1 ? { role: "parent-call", answer: { parts: [{ functionCall: { name: "subagent", args: { action: "resume", id: first.slice(0, 8), message: "Go on." } } }] } } : { role: "parent-told", answer: text("PARENT-TOLD") }; }
-    if (last.startsWith("[subagent]")) return { role: "parent-told", answer: text("PARENT-TOLD") };
-    return { role: "parent", answer: text("NOTED") };
-  });
-  box.prompt(`/fire ${GENERAL} kr JOB-R: check B0R`);
-  first = (await eventually(() => card(tab, "JOB-R"), (one) => one?.state === "done", 60_000))!.run!;
-  box.prompt(`/fire ${GENERAL} kl JOB-L: check B0L`);
-  await eventually(() => ran(model, "JOB-L"), (n) => n === 1, 30_000);
-  box.prompt("Bring it back.");
-  await box.until(said("PARENT-TOLD"), 30_000);
-  await pause(2_000);
-  expect(ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy(GENERAL))])).toEqual([[false, true]]);
-  expect(ran(model, "JOB-R")).toBe(1);
-}, 180_000);
+const SHORT = [
+  { busy: "delegate", full: false, title: "the named helper busy and the general one free" },
+  { busy: GENERAL, full: false, title: "the general helper busy" },
+  { busy: undefined, full: false, title: "both free" },
+  { busy: undefined, full: true, title: "both free, by the full id" },
+] as const;
+
+for (const one of SHORT) {
+  it(`${one.full ? "brings back once" : "refuses, asking for the full id, to bring back by a short id"} a named helper's ended job, ${one.title}`, async () => {
+    let turn = 0;
+    let first = "";
+    const asked = (): string => (one.full ? first : first.slice(0, 8));
+    const { box, model, tab } = await boxWith((body, last) => {
+      const helper = helpers({ "JOB-R": 1, "JOB-L": 30 })(body);
+      if (helper !== undefined) return helper;
+      if (last.startsWith("Bring it back")) { turn += 1; return turn === 1 ? { role: "parent-call", answer: { parts: [{ functionCall: { name: "subagent", args: { action: "resume", id: asked(), message: "Go on." } } }] } } : { role: "parent-told", answer: text("PARENT-TOLD") }; }
+      if (last.startsWith("[subagent]")) return { role: "parent-told", answer: text("PARENT-TOLD") };
+      return { role: "parent", answer: text("NOTED") };
+    });
+    box.prompt("/fire delegate kr JOB-R: check B0R");
+    first = (await eventually(() => card(tab, "JOB-R"), (seen) => seen?.state === "done", 60_000))!.run!;
+    if (one.busy !== undefined) {
+      box.prompt(`/fire ${one.busy} kl JOB-L: check B0L`);
+      await eventually(() => ran(model, "JOB-L"), (n) => n === 1, 30_000);
+    }
+    box.prompt("Bring it back.");
+    await box.until(said("PARENT-TOLD"), 30_000);
+    await pause(2_000);
+    const words = unknownRun(asked());
+    expect(ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(words)])).toEqual([[false, !one.full]]);
+    expect(ran(model, "JOB-R")).toBe(one.full ? 2 : 1);
+  }, 180_000);
+}
 
 it("keeps a due job in line while both slots are taken and starts it when one frees, and tells cx once of a helper that cannot start", async () => {
   const { box, model, tab } = await boxWith((body) => helpers({ "JOB-F1": 6, "JOB-F2": 30, "JOB-F3": 2 })(body) ?? { role: "parent", answer: text("NOTED") });
