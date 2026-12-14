@@ -72,7 +72,7 @@
       "PI_SUBAGENTS_TEMP_ROOT": "{data}/pi-subagents"
     },
     "board": {
-      "tab": "帮手",
+      "tab": "helpers",
       "page": "page/helpers.html",
       "name": {
         "zh": "帮手",
