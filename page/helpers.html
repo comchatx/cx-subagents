@@ -652,6 +652,7 @@
       const org = host.movable === true && context.board === "own" ? context.organization : undefined;
       const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": a("move"), "aria-label": w().named(w().move, one.name), title: w().move, "aria-disabled": waits(one, "move") && "true",
         onclick: () => {
+          if (waits(one, "move", "delete")) return;
           const place = placeOf(one);
           send(one, "move").then((done) => {
             if (!done) return;
