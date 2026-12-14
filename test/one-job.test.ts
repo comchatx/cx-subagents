@@ -93,6 +93,8 @@ it("reads the job a call starts, the run a resume continues, and what a status r
   // An action that starts nothing has no owner; one that can, or one not known, has.
   expect([agentOf({ action: "status" }), agentOf({ action: "stop", id: "r" }), agentOf({ action: "validate", workflow: true })]).toEqual([undefined, undefined, undefined]);
   expect([agentOf({ action: "refine", agent: "buy-box" }), agentOf({ action: "schedule.run", id: "s" }), agentOf({ action: "schedule.run-due" }), agentOf({ action: "a-later-action" })]).toEqual(["buy-box", GENERAL, GENERAL, GENERAL]);
+  // A schedule's run is the general helper's whatever agent the call names: pi-subagents runs the schedule's own target.
+  expect([agentOf({ action: "schedule.run", id: "s", agent: "delegate" }), agentOf({ action: "schedule.run-due", agent: "buy-box" })]).toEqual([GENERAL, GENERAL]);
   expect([resumed({ action: "resume", id: "r1" }), resumed({ action: "resume", runId: "r2" }), resumed({ agent: "buy-box" })]).toEqual(["r1", "r2", undefined]);
   // As pi-subagents 0.90.0 answers `status`: the fleet's resolved agents, each run's steps with theirs, the label not read as a name.
   const reply = { success: true, data: {
@@ -321,6 +323,27 @@ it("refuses to bring back an ended job of a helper that is on another job", asyn
   await box.until(said("PARENT-TOLD"), 30_000);
   expect(ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy("delegate"))])).toEqual([[false, true]]);
   expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(busy("delegate"));
+  expect(ran(model, "JOB-R")).toBe(1);
+}, 180_000);
+
+it("refuses to bring back, by a short id its status does not list, an ended job while the general helper is on another", async () => {
+  let turn = 0;
+  let first = "";
+  const { box, model, tab } = await boxWith((body, last) => {
+    const helper = helpers({ "JOB-R": 1, "JOB-L": 30 })(body);
+    if (helper !== undefined) return helper;
+    if (last.startsWith("Bring it back")) { turn += 1; return turn === 1 ? { role: "parent-call", answer: { parts: [{ functionCall: { name: "subagent", args: { action: "resume", id: first.slice(0, 8), message: "Go on." } } }] } } : { role: "parent-told", answer: text("PARENT-TOLD") }; }
+    if (last.startsWith("[subagent]")) return { role: "parent-told", answer: text("PARENT-TOLD") };
+    return { role: "parent", answer: text("NOTED") };
+  });
+  box.prompt(`/fire ${GENERAL} kr JOB-R: check B0R`);
+  first = (await eventually(() => card(tab, "JOB-R"), (one) => one?.state === "done", 60_000))!.run!;
+  box.prompt(`/fire ${GENERAL} kl JOB-L: check B0L`);
+  await eventually(() => ran(model, "JOB-L"), (n) => n === 1, 30_000);
+  box.prompt("Bring it back.");
+  await box.until(said("PARENT-TOLD"), 30_000);
+  await pause(2_000);
+  expect(ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy(GENERAL))])).toEqual([[false, true]]);
   expect(ran(model, "JOB-R")).toBe(1);
 }, 180_000);
 

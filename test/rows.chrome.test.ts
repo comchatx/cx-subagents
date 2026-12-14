@@ -22,6 +22,8 @@ const bridge = `<script>
   files.set("agent-helper.md", { modified: ++stamp, text: files.get("agent-helper.md").text + "Keep each title under 80 characters.\\n" });
   for (const id of ["A", "B", "C"]) task(id, true);
   window.called = [];
+  // A task that comes while the page is open, due before the rest.
+  window.arrive = (id) => { task(id, true); for (const one of heard.get("files") ?? []) one(); };
   window.cxBoard = {
     context: { locale: "en" },
     on: (name, listener) => heard.set(name, [...(heard.get(name) ?? []), listener]),
@@ -61,6 +63,24 @@ async function answered(browser: { evaluate<T>(expression: string): Promise<T> }
 }
 
 for (const width of [384, 288]) {
+  it.skipIf(at === undefined)(`puts a task that comes after the rows, so a press at the same point still reaches the task switched there, at ${String(width)} px`, async () => {
+    const browser = await chrome(at!, width, 800);
+    try {
+      await browser.open(address);
+      await settle(600);
+      const first = await browser.evaluate<{ label: string; on: string; x: number; y: number }[]>(switches);
+      await browser.press(first[0]!.x, first[0]!.y);
+      await answered(browser, 1);
+      await browser.evaluate<boolean>(`(() => { window.arrive("X"); return true; })()`);
+      await settle();
+      const after = await browser.evaluate<{ label: string; on: string; x: number; y: number }[]>(switches);
+      expect([after.length, after.slice(0, 3).map((one) => Math.round(one.y))]).toEqual([4, first.map((one) => Math.round(one.y))]);
+      await browser.press(first[0]!.x, first[0]!.y);
+      await answered(browser, 2);
+      expect(await browser.evaluate<string[]>(cron)).toEqual(["cron disable A", "cron enable A"]);
+    } finally { await browser.close(); }
+  }, 60_000);
+
   it.skipIf(at === undefined)(`turns a task off and on again by two presses at one point, no row moving, at ${String(width)} px`, async () => {
     const browser = await chrome(at!, width, 800);
     try {

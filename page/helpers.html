@@ -378,22 +378,13 @@
     /**
      * The rows keep the places they were given when the page was opened, for as long as it stays open: a task switched off or on, by
      * the pointer or the keyboard, stays where it is, so nothing moves from under a hand and a second press acts on the same task. A
-     * task that comes while the page is open takes its place by the order among the rows as they stand; one that goes leaves its place.
+     * task that comes while the page is open is put after the rows already drawn, so none of them moves; one that goes leaves its place.
      * The page opened again sorts them anew.
      */
     const rank = new Map();
     const placed = (all) => {
-      const kept = all.filter((one) => rank.has(one.file)).sort((x, y) => rank.get(x.file) - rank.get(y.file));
-      for (const one of sorted(all.filter((each) => !rank.has(each.file)))) {
-        const at = kept.findIndex((other) => before(one, other) < 0);
-        const prev = at === -1 ? kept[kept.length - 1] : kept[at - 1];
-        const next = at === -1 ? undefined : kept[at];
-        const low = prev === undefined ? (next === undefined ? rank.size : rank.get(next.file) - 1) : rank.get(prev.file);
-        const high = next === undefined ? low + 2 : rank.get(next.file);
-        rank.set(one.file, (low + high) / 2);
-        kept.splice(at === -1 ? kept.length : at, 0, one);
-      }
-      return kept;
+      for (const one of sorted(all.filter((each) => !rank.has(each.file)))) rank.set(one.file, rank.size);
+      return all.filter((one) => rank.has(one.file)).sort((x, y) => rank.get(x.file) - rank.get(y.file));
     };
     const { h, icon, zh, state } = host;
     const fit = host.fit === "card" ? "card" : "page";

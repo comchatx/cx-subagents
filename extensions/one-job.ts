@@ -88,12 +88,15 @@ export const STARTS: readonly string[] = Object.freeze(["resume", "refine", "sch
 
 /**
  * The helper that owns a `subagent` call that can start work: the helper it names in `agent`, else the general helper, whatever else
- * the call holds. A call that starts nothing has none, and a `resume` is read by `resumed`, by the run it brings back.
+ * the call holds; a schedule's run, the general helper's always. A call that starts nothing has none, and a `resume` is read by
+ * `resumed`, by the run it brings back.
  */
 export function agentOf(input: unknown): string | undefined {
   const call = record(input);
   const action = text(call["action"]);
   if (action !== undefined && (STARTS_NOTHING.has(action) || action === "resume")) return undefined;
+  // A schedule's run is the general helper's whatever `agent` the call carries: pi-subagents runs the schedule's own target.
+  if (action === "schedule.run" || action === "schedule.run-due") return GENERAL;
   return agentName(call["agent"]) ?? GENERAL;
 }
 
@@ -295,7 +298,9 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     const run = now.runs.get(back);
     if (run !== undefined && HOLDING.has(run.state)) return undefined;
     // A run that ended, brought back, is a new job for its helper: checked and held with nothing awaited between.
-    const agents = [...(run?.agents ?? (known === undefined ? [] : [known]))];
+    // A run neither this package nor pi-subagents' status names by this id, as a short id pi-subagents resolves itself: the general helper's.
+    const named = [...(run?.agents ?? (known === undefined ? [] : [known]))];
+    const agents = named.length > 0 ? named : [GENERAL];
     const taken = agents.find((agent) => holding.has(agent) || now.held.has(agent) || waiting(agent).length > 0);
     if (taken !== undefined) return refuse(busy(taken));
     for (const agent of agents) hold(agent, event.toolCallId);
