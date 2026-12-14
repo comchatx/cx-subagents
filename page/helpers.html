@@ -362,7 +362,8 @@
   }
   /** The tasks by their next run, the ones off after them. */
   const off = (one) => (standing(one) === "off" ? 1 : 0);
-  const sorted = (all) => [...all].sort((a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1));
+  const before = (a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1);
+  const sorted = (all) => [...all].sort(before);
 
   /** The page's own style, once a document. */
   function styled(doc) {
@@ -375,27 +376,24 @@
 
   window.cxTaskRow = (host) => {
     /**
-     * A task switched off by the pointer keeps its place while the pointer stays on the rows, so the row under it does not change and a
-     * second press there acts on the same task (designer-buy-box's sheet, Fix 5). It sorts to the end once the pointer goes elsewhere on
-     * the page or leaves it, or when the page is opened again. The read the press itself brings (the scheduler's and the sync's writes)
-     * does not move it. A switch turned by the keyboard moves the row at once, the keyboard going with it.
+     * The rows keep the places they were given when the page was opened, for as long as it stays open: a task switched off or on, by
+     * the pointer or the keyboard, stays where it is, so nothing moves from under a hand and a second press acts on the same task. A
+     * task that comes while the page is open takes its place by the order among the rows as they stand; one that goes leaves its place.
+     * The page opened again sorts them anew.
      */
-    const held = new Map();
-    const hold = (one, press) => {
-      const list = press.closest(".bp-rows");
-      if (list === null) return;
-      held.set(one.file, [...list.children].filter((each) => each.classList.contains("tk-row")).indexOf(press.closest(".tk-row")));
-    };
-    const letGo = () => { if (held.size === 0) return; held.clear(); host.draw(); };
-    document.addEventListener("pointerover", (event) => { if (held.size > 0 && event.target?.closest?.(".bp-rows") == null) letGo(); });
-    document.documentElement.addEventListener("pointerleave", letGo);
+    const rank = new Map();
     const placed = (all) => {
-      const natural = sorted(all);
-      if (held.size === 0) return natural;
-      const kept = natural.filter((one) => held.has(one.file)).sort((x, y) => held.get(x.file) - held.get(y.file));
-      const rest = natural.filter((one) => !held.has(one.file));
-      for (const one of kept) rest.splice(Math.max(0, Math.min(held.get(one.file), rest.length)), 0, one);
-      return rest;
+      const kept = all.filter((one) => rank.has(one.file)).sort((x, y) => rank.get(x.file) - rank.get(y.file));
+      for (const one of sorted(all.filter((each) => !rank.has(each.file)))) {
+        const at = kept.findIndex((other) => before(one, other) < 0);
+        const prev = at === -1 ? kept[kept.length - 1] : kept[at - 1];
+        const next = at === -1 ? undefined : kept[at];
+        const low = prev === undefined ? (next === undefined ? rank.size : rank.get(next.file) - 1) : rank.get(prev.file);
+        const high = next === undefined ? low + 2 : rank.get(next.file);
+        rank.set(one.file, (low + high) / 2);
+        kept.splice(at === -1 ? kept.length : at, 0, one);
+      }
+      return kept;
     };
     const { h, icon, zh, state } = host;
     const fit = host.fit === "card" ? "card" : "page";
@@ -525,8 +523,16 @@
     };
 
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
-    const turn = (one, event) => {
-      if (one.enabled && event?.detail > 0) hold(one, event.currentTarget);
+    /**
+     * A row whose switch was pressed keeps the height it had at the press while the page stays open, and so do its facts: switched off,
+     * a task drops its next run, and on a narrow page its facts would be a line shorter, its switch beside or under them and the rows under it
+     * rising from under the hand.
+     */
+    const tall = new Map();
+    const turn = (one) => {
+      const drawn = document.getElementById(one.file);
+      const facts = drawn?.querySelector(".tk-facts");
+      if (drawn && !tall.has(one.file)) tall.set(one.file, { row: drawn.getBoundingClientRect().height, facts: facts?.getBoundingClientRect().height });
       host.press(one, one.enabled ? "off" : "on");
       host.focusOn(one, `[data-act="${a("switch")}"]`);
     };
@@ -591,9 +597,17 @@
           h("span", { title: one.name }, one.name)));
       const attrs = { class: "bp-row tk-row", id: one.file, "data-state": standsAs, "data-fit": fit, "aria-labelledby": `${one.file}-name` };
       // On a card the facts follow the name for a reader and stand under the name and its keys across the row.
-      return fit === "card"
+      const drawn = fit === "card"
         ? h("li", attrs, h("div", { class: "bp-words" }, name), facts(one), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one))
         : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
+      // Held at the press, the row and its facts both: on a narrow page the keys stand beside or under the facts, so the switch stays put too.
+      const held = tall.get(one.file);
+      if (held !== undefined) {
+        Object.assign(drawn.style, { boxSizing: "border-box", minHeight: `${String(held.row)}px` });
+        const facts = drawn.querySelector(".tk-facts");
+        if (facts !== null && held.facts !== undefined) Object.assign(facts.style, { boxSizing: "border-box", minHeight: `${String(held.facts)}px` });
+      }
+      return drawn;
     }
 
     return { words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
@@ -1211,7 +1225,7 @@
     drawing = true;
     const focused = document.activeElement;
     const host = focused?.closest?.(".hc-card, .hc-helper, .hc-all");
-    const held = host && page.contains(host) ? { file: host.id, part: focused.closest(".hc-part")?.id ?? "", act: focused.dataset.act, rule: focused.dataset.rule, key: focused.dataset.cxFile ?? focused.getAttribute("href") ?? focused.id } : undefined;
+    const held = host && page.contains(host) ? { file: host.id, part: focused.closest(".hc-part")?.id ?? "", act: focused.dataset.act, rule: focused.dataset.rule, task: focused.closest(".tk-row")?.id, key: focused.dataset.cxFile ?? focused.getAttribute("href") ?? focused.id } : undefined;
     fields = new Map([...page.querySelectorAll('[data-act="name-field"]')].filter((input) => naming.has(input.closest(".hc-card")?.id) && !input.dataset.settled).map((input) => [input.closest(".hc-card").id, input]));
     const caret = held?.act === "name-field" || held?.act === "say" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : undefined;
     // With the last job removed the keyboard is on the empty line, which no card or view holds; the next draw (the board's
@@ -1237,6 +1251,8 @@
     const host = document.getElementById(held.file);
     if (!host) return undefined;
     if (held.rule !== undefined) return host.querySelector(`[data-rule="${held.rule}"]`) ?? undefined;
+    // A scheduled task's key, on the same task wherever its row stands.
+    if (held.task !== undefined && held.act) return document.getElementById(held.task)?.querySelector(`[data-act="${held.act}"]`) ?? undefined;
     const same = [...host.querySelectorAll(held.act ? `[data-act="${held.act}"]` : "[id]")].find((one) => (one.dataset.cxFile ?? one.getAttribute("href") ?? one.id) === held.key && (one.closest(".hc-part")?.id ?? "") === held.part);
     if (same) return same;
     if (held.act === "file") return host.querySelector('[data-act="all"]') ?? undefined;
