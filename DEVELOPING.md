@@ -86,7 +86,7 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`.
 
 ## Tests
 
-`page/helpers.html` carries cx-schedule's row module whole, between two marks, and `test/package.test.ts` holds it equal to the module at `CX_SCHEDULE_ROW`, else at `node_modules/@comchatx/cx-schedule/page/task-row.js`. This package has no dev dependency on cx-schedule yet: until the cx-schedule release that ships the module is its dev dependency, a clean checkout has neither, so `npm run fill`, which names the module's path in `node_modules`, cannot run, and the fill runs from a cx-schedule checkout (`node <cx-schedule>/scripts/fill-task-row.mjs page/helpers.html --from <cx-schedule>/page/task-row.js`). `CX_SCHEDULE_ROW` chooses only what the test compares with; it does not reach `npm run fill`.
+`page/helpers.html` carries cx-schedule's row module whole, between two marks, and `test/package.test.ts` holds it equal to the module of the cx-schedule this package pins as a dev dependency, `node_modules/@comchatx/cx-schedule/page/task-row.js`. `npm run fill` writes the region from that module; a new cx-schedule row is taken in by raising the pin and running it.
 
 The tests run against `pi-subagents` 0.90.0, the version a seller's install takes, on pi 1.8.0, the box's pin.
 

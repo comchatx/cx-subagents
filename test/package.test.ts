@@ -88,8 +88,8 @@ it("declares its own tab on the board, 帮手 in Chinese and Helpers in English,
 });
 
 it("draws a task's row with 定时任务's own module, taken in whole at its page's marked region", () => {
-  // 定时任务 ships the module (`page/task-row.js`); until the version this package pins is published, `CX_SCHEDULE_ROW` names its file.
-  const module = process.env["CX_SCHEDULE_ROW"] ?? join(ROOT, "node_modules", "@comchatx", "cx-schedule", "page", "task-row.js");
+  // 定时任务 ships the module (`page/task-row.js`); the dev pin is the version it is compared with.
+  const module = join(ROOT, "node_modules", "@comchatx", "cx-schedule", "page", "task-row.js");
   const page = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
   const start = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
   const end = "\n/* task-row.js: end */";
