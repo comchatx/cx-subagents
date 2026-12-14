@@ -3,6 +3,7 @@
 ## 0.16.2
 
 - A press on a helper's scheduled task answers by its scheduler command: a `/cx-schedule sync` refused or cut off after a `/cron` that pi took no longer fails it or says it did not go through. From cx-schedule 0.10.2's row module, the copy of the task is read again after every answer, granted or refused, and decides what waits: switched off, and on again a few seconds later while the off is out, the task ends on, and a refused press no longer drops what waits behind it.
+- The dev pin follows cx-schedule 0.10.2.
 
 ## 0.16.1
 
