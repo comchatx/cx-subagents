@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- The scheduled tasks on a helper's card keep a press made while an earlier one of the same task is still being answered: the latest is sent once the answer lands, from cx-schedule 0.10.1's row module, so the card and the 后台任务 page behave alike.
+
 ## 0.16.0
 
 - Each helper's title and face are said on the session's bus, `cx-subagents:run:v1:state` with no task (`{ version: 1, agent, helper: { title: { zh, en }, face } }`), at each session start and when a helper's file is made or changed, so cx-schedule draws a helper's face on its tasks' rows before the helper has run.

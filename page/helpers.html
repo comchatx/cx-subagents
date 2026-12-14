@@ -582,6 +582,36 @@
       (next?.querySelector(`[data-act="${a(act)}"]`) ?? next?.querySelector(".tk-keys [data-act]") ?? next?.querySelector("[data-act]") ?? host.none?.(one) ?? host.page.querySelector(".board-empty"))?.focus({ preventScroll: true });
     };
 
+    /**
+     * A press while another of the row's is out is remembered, one a row, the latest winning, and sent once the answer lands: a seller who
+     * turns a task off and on again before the first answer comes ends with it on. A remembered on or off the task already stands at is not
+     * sent; a press refused drops what was remembered behind it, the row drawn as its card is. The promise is the remembered press's own
+     * answer, false where it was dropped or another took its place.
+     */
+    const next = new Map();
+    const send = (one, press) => {
+      if (state.calling.has(one.file)) {
+        next.get(one.file)?.done(false);
+        return new Promise((done) => { next.set(one.file, { press, done }); host.draw(); });
+      }
+      return host.press(one, press).then((done) => {
+        const after = next.get(one.file);
+        if (after === undefined) return done;
+        next.delete(one.file);
+        const stands = press === "on" || press === "off" ? press : one.enabled ? "on" : "off";
+        // A task deleted or moved off this board is no task to send a press for.
+        if (!done || press === "delete" || press === "move" || after.press === stands) { after.done(false); host.draw(); return done; }
+        void send(one, after.press).then(after.done);
+        return done;
+      });
+    };
+    /** A row as the page draws it: pressed while its press is out, and as the press remembered behind it asks. */
+    const shown = (one, busy = false) => {
+      const out = state.calling.get(one.file), after = next.get(one.file)?.press;
+      const drawn = out === undefined ? one : pressedAs(one, out, busy);
+      return after === undefined ? drawn : pressedAs(drawn, after, busy);
+    };
+
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
     /**
      * A row whose switch was pressed keeps the height it had at the press while the page stays open, and so do its facts: switched off,
@@ -593,7 +623,7 @@
       const drawn = document.getElementById(one.file);
       const facts = drawn?.querySelector(".tk-facts");
       if (drawn && !tall.has(one.file)) tall.set(one.file, { row: drawn.getBoundingClientRect().height, facts: facts?.getBoundingClientRect().height });
-      host.press(one, one.enabled ? "off" : "on");
+      void send(one, one.enabled ? "off" : "on");
       host.focusOn(one, `[data-act="${a("switch")}"]`);
     };
     /** `busy`: on a helper's card, the helper has a job at work, so a run pressed now waits in its line and is said so. */
@@ -613,7 +643,7 @@
       const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": a("move"), "aria-label": w().named(w().move, one.name), title: w().move, "aria-disabled": waits(one, "move") && "true",
         onclick: () => {
           const place = placeOf(one);
-          host.press(one, "move").then((done) => {
+          send(one, "move").then((done) => {
             if (!done) return;
             state.open.delete(one.file); state.every.delete(one.file);
             host.say(w().moved);
@@ -622,14 +652,14 @@
         } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
       const keys = !host.keyed() || !one.agrees ? (made ? [made] : []) : [made, move,
         runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
-          onclick: () => { host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
+          onclick: () => { void send(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
         h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
           onclick: (event) => turn(one, event),
           onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
           onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
         // Delete: the question first, across the row.
         h("button", { type: "button", class: "hc-mark", "data-act": a("delete"), "aria-label": w().named(w().del, one.name), title: w().del, "aria-disabled": waits(one, "delete") && "true",
-          onclick: () => { if (busyWith(one)) return; state.asking.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("keep")}"]`); } }, waits(one, "delete") ? ring() : icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
+          onclick: () => { if (waits(one, "delete", "move") || state.settling?.has(one.file) === true) return; state.asking.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("keep")}"]`); } }, waits(one, "delete") ? ring() : icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
       ];
       const keep = () => { state.asking.delete(one.file); host.draw(); host.focusOn(one, `[data-act="${a("delete")}"]`); };
       const ask = host.keyed() && one.agrees && state.asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
@@ -643,7 +673,7 @@
             state.asking.delete(one.file);
             host.draw();
             host.focusOn(one, `[data-act="${a("delete")}"]`);
-            host.press(one, "delete").then((done) => {
+            send(one, "delete").then((done) => {
               if (!done) return;
               state.open.delete(one.file); state.every.delete(one.file);
               host.say(w().deleted);
@@ -673,7 +703,7 @@
     }
 
     // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
-    return { pair, token, words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
+    return { pair, token, words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, shown, row };
   };
 })();
 /* task-row.js: end */
@@ -1175,7 +1205,7 @@
   /** A helper's 「定时任务」: the tasks whose `runner` is this helper, as the 后台任务 page lists them, under the card's own heading. */
   const tasksOf = (agent) => [...tkTasks.values()].filter((one) => one.runner === agent && !tkGone.has(one.file));
   function tkBlock(helper, busy) {
-    const shown = tasksOf(helper.agent).map((one) => (tkCalling.has(one.file) ? rows.pressedAs(one, tkCalling.get(one.file), busy) : one));
+    const shown = tasksOf(helper.agent).map((one) => rows.shown(one, busy));
     if (shown.length === 0) return null;
     const id = `tasks-${helper.agent}`;
     return h("section", { class: "hc-tasks", "aria-labelledby": id },
