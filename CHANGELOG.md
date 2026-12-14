@@ -3,6 +3,7 @@
 ## 0.16.1
 
 - The scheduled tasks on a helper's card keep a press made while an earlier one of the same task is still being answered: each row's presses are sent in the order pressed, one at a time, from cx-schedule 0.10.1's row module, so the card and the 后台任务 page behave alike. Switched off and on and then run before the first answer, a task is turned off, on and run.
+- The dev pin follows cx-schedule 0.10.1.
 
 ## 0.16.0
 
