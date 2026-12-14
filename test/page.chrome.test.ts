@@ -138,12 +138,12 @@ it.skipIf(at === undefined)("shows a file on the board from its box, and leads t
     await settle();
     await press('#a-subagent-1\\.md [data-cx-file="reports/prices.csv"]');
     expect(await browser.evaluate<string[]>("window.opened")).toEqual(["reports/prices.csv"]);
-    // From the box the keyboard goes on to the press to all four, and Enter leads to the list, the keyboard on the helper's name.
+    // From the box the keyboard goes on to the press to all four, and Enter opens the job whole, the keyboard on its files' heading.
     await browser.key("Tab");
     expect(await browser.evaluate<string>("document.activeElement.textContent")).toBe("Show all 4 files");
     await browser.key("Enter");
     await settle();
-    expect([await browser.evaluate<number>('document.querySelectorAll(".hc-all [data-cx-file]").length'), await browser.evaluate<string | null>(FOCUS)]).toEqual([4, "whole-name"]);
+    expect([await browser.evaluate<number>('document.querySelectorAll(".hc-all [data-cx-file]").length'), await browser.evaluate<string | null>(FOCUS)]).toEqual([4, "whole-files"]);
     await browser.key("Tab");
     expect(await browser.evaluate<string | null>(FOCUS)).toBe("reports/rivals.md");
     await browser.key("Enter");

@@ -17,7 +17,8 @@ export const SELLER_PLUGIN = join(ROOT, "test", "fixtures", "seller-plugin");
 type Part = { readonly text?: string; readonly functionCall?: { readonly name: string; readonly args: Record<string, unknown> } };
 type Request = { readonly contents?: readonly { readonly role: string; readonly parts?: readonly Record<string, unknown>[] }[]; readonly tools?: readonly { readonly functionDeclarations?: readonly { readonly name: string }[] }[]; readonly systemInstruction?: unknown };
 export type Asked = { readonly at: number; readonly role: string; readonly tools: readonly string[]; readonly system: string; readonly last: string };
-export type Answer = { readonly parts: readonly Part[]; readonly holdMs?: number };
+/** A scripted answer: its parts, sent after `holdMs`; with `status`, that HTTP error in their place. */
+export type Answer = { readonly parts: readonly Part[]; readonly holdMs?: number; readonly status?: number };
 
 /** What the request's first user message says, which tells a helper's conversation from the parent's. */
 export const firstUser = (body: Request): string => ((body.contents ?? []).find((one) => one.role === "user")?.parts ?? []).map((part) => String(part["text"] ?? "")).join("");
@@ -41,6 +42,7 @@ export async function scriptedModel(script: (body: Request, last: string) => { r
       asked.push({ at: Date.now() - started, role, last, system: JSON.stringify(body.systemInstruction ?? ""), tools: (body.tools ?? []).flatMap((one) => (one.functionDeclarations ?? []).map((declared) => declared.name)) });
       const event = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
       const send = (): void => {
+        if (answer.status !== undefined) { response.writeHead(answer.status, { "content-type": "application/json" }); response.end(JSON.stringify({ error: { code: answer.status, message: "scripted failure" } })); return; }
         response.writeHead(200, { "content-type": "text/event-stream" });
         for (const part of answer.parts) response.write(event({ candidates: [{ content: { role: "model", parts: [part] } }] }));
         response.end(event({ candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 10, totalTokenCount: 30 } }));
@@ -81,7 +83,7 @@ export class Box {
   stderr = "";
   #next = 0;
 
-  constructor(modelUrl: string, options: { readonly config?: boolean; readonly subagent?: Record<string, unknown>; readonly replay?: boolean; readonly packages?: readonly string[]; readonly extension?: string } = {}) {
+  constructor(modelUrl: string, options: { readonly config?: boolean; readonly subagent?: Record<string, unknown>; readonly replay?: boolean; readonly packages?: readonly string[]; readonly extension?: string; readonly agents?: Readonly<Record<string, string>> } = {}) {
     this.home = realpathSync(mkdtempSync(join(tmpdir(), "cx-subagents-")));
     const agent = join(this.home, "agent");
     const tenant = join(this.home, "tenant");
@@ -101,6 +103,11 @@ export class Box {
     if (options.replay === true) {
       mkdirSync(join(agent, "extensions"), { recursive: true });
       writeFileSync(join(agent, "extensions", "replay-start.ts"), REPLAY);
+    }
+    // A seller's own agents, as pi-subagents finds them in the agent directory's `agents/`.
+    for (const [name, text] of Object.entries(options.agents ?? {})) {
+      mkdirSync(join(agent, "agents"), { recursive: true });
+      writeFileSync(join(agent, "agents", `${name}.md`), text);
     }
     if (options.extension !== undefined) {
       mkdirSync(join(agent, "extensions"), { recursive: true });
