@@ -199,7 +199,7 @@
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
  * file (`asking`, `open`, `every`, `calling`, `settling`); `keyed()`, whether the board lets the page call a command; `press(one, press)`,
- * the page's press, answering true once done; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
+ * the page's press, answering true once answered and the row read again; `card(file)`, the task as last read, undefined once gone; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
  * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under
  * the name and its keys, the name in two lines, designer correction 8). On a card: `prefix`, put before each key's `data-act`; `level`,
  * the name's heading; `within(one)`, the element the row's block stands in, and `none(one)`, where the keyboard goes once the block's
@@ -570,7 +570,8 @@
     }
 
     /** A key whose command is out, or whose card is waited on, shows the ring in place of its mark and takes no second press. */
-    const waits = (one, ...presses) => presses.includes(state.calling.get(one.file)) || presses.includes(state.settling?.get(one.file)?.press);
+    const waits = (one, ...presses) => presses.includes(state.calling.get(one.file)) || presses.includes(state.settling?.get(one.file)?.press)
+      || (queues.get(one.file)?.list ?? []).some((each) => presses.includes(each.press));
     const busyWith = (one) => state.calling.has(one.file) || state.settling?.has(one.file) === true;
     /** Answered, a row that left hands the keyboard on as main's board does when a card leaves: the row after it as they stood, else the one before; there `act`, else its first key; with none left, the empty line. */
     const block = (one) => host.within?.(one) ?? host.page;
@@ -583,33 +584,50 @@
     };
 
     /**
-     * A press while another of the row's is out is remembered, one a row, the latest winning, and sent once the answer lands: a seller who
-     * turns a task off and on again before the first answer comes ends with it on. A remembered on or off the task already stands at is not
-     * sent; a press refused drops what was remembered behind it, the row drawn as its card is. The promise is the remembered press's own
-     * answer, false where it was dropped or another took its place.
+     * A row's presses, kept in the order pressed and sent one at a time: the next once the answer to the one before has landed and the
+     * row has been read again (`host.press` answers then). The page does not choose which press matters. Two reductions only: switch
+     * presses waiting side by side fold into the last of them, which is not sent where the task, as read, already stands so (off, on and
+     * off before the first answer sends the off alone); and a press refused, or a read that no longer has the task (deleted, moved, or
+     * gone from another place), drops the rest of that row's presses, nothing sent for them. Each row's presses are its own. The promise is
+     * the press's own answer, false where it was folded, dropped or not sent.
      */
-    const next = new Map();
-    const send = (one, press) => {
-      if (state.calling.has(one.file)) {
-        next.get(one.file)?.done(false);
-        return new Promise((done) => { next.set(one.file, { press, done }); host.draw(); });
+    const queues = new Map();
+    const SWITCH = new Set(["on", "off"]);
+    const send = (one, press) => new Promise((done) => {
+      const queue = queues.get(one.file) ?? { list: [], out: false };
+      queues.set(one.file, queue);
+      const last = queue.list.at(-1);
+      if (SWITCH.has(press) && last !== undefined && SWITCH.has(last.press)) { last.done(false); queue.list[queue.list.length - 1] = { press, done }; }
+      else queue.list.push({ press, done });
+      if (queue.out) { host.draw(); return; }
+      void pump(one.file, queue);
+    });
+    const pump = async (file, queue) => {
+      queue.out = true;
+      // What the task stands at: as read at the first press, then as each switch press answered left it. A copy of the task read again may
+      // lag its answer (the 帮手 card's copy is written by another package after the scheduler's), so the read says only whether it is there.
+      let stands;
+      while (queue.list.length > 0) {
+        const next = queue.list.shift();
+        const task = host.card(file);
+        if (task === undefined) { next.done(false); for (const left of queue.list.splice(0)) left.done(false); break; }
+        stands ??= task.enabled ? "on" : "off";
+        if (SWITCH.has(next.press) && stands === next.press) { next.done(false); continue; }
+        const answered = await host.press(task, next.press);
+        next.done(answered);
+        if (answered && SWITCH.has(next.press)) stands = next.press;
+        // A task deleted or moved off this board is no task to send the rest for.
+        if (!answered || next.press === "delete" || next.press === "move") { for (const left of queue.list.splice(0)) left.done(false); break; }
       }
-      return host.press(one, press).then((done) => {
-        const after = next.get(one.file);
-        if (after === undefined) return done;
-        next.delete(one.file);
-        const stands = press === "on" || press === "off" ? press : one.enabled ? "on" : "off";
-        // A task deleted or moved off this board is no task to send a press for.
-        if (!done || press === "delete" || press === "move" || after.press === stands) { after.done(false); host.draw(); return done; }
-        void send(one, after.press).then(after.done);
-        return done;
-      });
+      queue.out = false;
+      queues.delete(file);
+      host.draw();
     };
-    /** A row as the page draws it: pressed while its press is out, and as the press remembered behind it asks. */
+    /** A row as the page draws it: pressed by the press out, then by each press waiting, in order. */
     const shown = (one, busy = false) => {
-      const out = state.calling.get(one.file), after = next.get(one.file)?.press;
+      const out = state.calling.get(one.file);
       const drawn = out === undefined ? one : pressedAs(one, out, busy);
-      return after === undefined ? drawn : pressedAs(drawn, after, busy);
+      return (queues.get(one.file)?.list ?? []).reduce((row, each) => pressedAs(row, each.press, busy), drawn);
     };
 
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
@@ -1199,7 +1217,7 @@
     return synced;
   }
   const rows = window.cxTaskRow({ h, icon, zh, state: { asking: tkAsking, open: tkOpen, every: tkEvery, calling: tkCalling }, keyed: () => tkKeyed,
-    press: (one, press) => tkPress(one, press), draw: () => draw(), focusOn: tkFocus, say, page: document.getElementById("page"), context: () => board?.context,
+    press: (one, press) => tkPress(one, press), card: (file) => (tkGone.has(file) ? undefined : tkTasks.get(file)), draw: () => draw(), focusOn: tkFocus, say, page: document.getElementById("page"), context: () => board?.context,
     fit: "card", prefix: "tk-", level: "h5", within: (one) => document.getElementById(`tasks-${one.runner}`)?.closest("section") ?? null,
     none: (one) => document.getElementById(`helper-${one.runner}`)?.querySelector("[data-act]") ?? null });
   /** A helper's 「定时任务」: the tasks whose `runner` is this helper, as the 后台任务 page lists them, under the card's own heading. */

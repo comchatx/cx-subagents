@@ -59,38 +59,53 @@ afterAll(async () => { await new Promise((done) => server.close(done)); });
 type Browser = Awaited<ReturnType<typeof chrome>>;
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const SWITCH = `document.querySelector('[id="schedule-A.md"] [data-act="tk-switch"]')`;
-/** The switch of task A's row on the helper's card pressed three times at most by the pointer, as the browser's own input, at one point. */
-async function presses(browser: Browser, n: number): Promise<void> {
-  const point = await browser.evaluate<{ x: number; y: number } | null>(`(() => { const box = ${SWITCH}?.getBoundingClientRect(); return box === undefined ? null : { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-  if (point === null) throw new Error("no switch on the card");
-  for (let one = 0; one < n; one++) { await browser.press(point.x, point.y); await pause(300); }
+/**
+ * Task A's keys on the helper's card pressed by the pointer, as the browser's own input, in order: `switch` at the point the switch was
+ * first found, so a second press lands where the first did; `run` at ▶ as it stands then.
+ */
+async function presses(browser: Browser, acts: readonly ("switch" | "run")[]): Promise<void> {
+  const find = (act: string) => browser.evaluate<{ x: number; y: number } | null>(`(() => { const box = document.querySelector('[id="schedule-A.md"] [data-act="tk-${act}"]')?.getBoundingClientRect(); return box === undefined ? null : { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  let toggle: { x: number; y: number } | null = null;
+  for (const act of acts) {
+    const point = act === "switch" ? (toggle ??= await find("switch")) : await find(act);
+    if (point === null) throw new Error(`no ${act} on the card`);
+    await browser.press(point.x, point.y);
+    await pause(300);
+  }
 }
-/** Until no command has been out for two seconds: a press remembered behind the last answer is sent within that. */
+/** Until no command has been out for two seconds: a press waiting behind the last answer is sent within that. */
 async function quiet(browser: Browser): Promise<void> {
   for (let still = 0; still < 4; ) {
     await pause(500);
     still = await browser.evaluate<number>("window.out") === 0 ? still + 1 : 0;
   }
 }
-async function walk(query: string, n: number) {
-  const browser = await chrome(at!, 384, 900);
+async function walk(query: string, acts: readonly ("switch" | "run")[], width = 384) {
+  const browser = await chrome(at!, width, 900);
   try {
     await browser.open(`${address}?${query}`);
     await pause(800);
-    await presses(browser, n);
+    await presses(browser, acts);
     await quiet(browser);
     return await browser.evaluate<{ on: string | null; cron: string[] }>(`({ on: ${SWITCH}?.getAttribute("aria-checked") ?? null, cron: window.called.filter((one) => one.startsWith("cron ")) })`);
   } finally { await browser.close(); }
 }
+const LONG = 150_000;
+
+for (const width of [384, 288]) {
+  it.skipIf(at === undefined)(`sends off, on and run in the order pressed on a helper's card, the task ending on and run, where ▶ is pressed after its switch is pressed off and on before the first answer comes, at ${String(width)} px`, async () => {
+    expect(await walk("", ["switch", "switch", "run"], width)).toEqual({ on: "true", cron: ["cron disable A", "cron enable A", "cron run A"] });
+  }, LONG);
+}
 
 it.skipIf(at === undefined)("turns a helper's task on again when its switch on the card is pressed off and on before the first answer comes", async () => {
-  expect(await walk("", 2)).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"] });
-}, 90_000);
+  expect(await walk("", ["switch", "switch"])).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"] });
+}, LONG);
 
 it.skipIf(at === undefined)("sends nothing more where a helper's task is switched off, on and off on the card before the first answer comes", async () => {
-  expect(await walk("", 3)).toEqual({ on: "false", cron: ["cron disable A"] });
-}, 90_000);
+  expect(await walk("", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A"] });
+}, LONG);
 
 it.skipIf(at === undefined)("drops what was pressed on the card behind a press the board refuses, the row drawn as its task stands", async () => {
-  expect(await walk("refuse", 3)).toEqual({ on: "true", cron: ["cron disable A"] });
-}, 90_000);
+  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ on: "true", cron: ["cron disable A"] });
+}, LONG);
