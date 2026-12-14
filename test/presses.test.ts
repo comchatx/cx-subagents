@@ -145,7 +145,7 @@ it("goes on on a finished helper's card when cx continues it, and tells cx which
   expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(`(The card “MORE-TASK: compare rivals” on the seller's board is helper run ${last!.run}.)`);
 }, 240_000);
 
-it("names the three helpers of one parallel call by their own tasks, as pi-subagents starts them", async () => {
+it("draws one parallel call as one job of the general helper, its three runs that job's steps by their own tasks, as pi-subagents starts them", async () => {
   const tasks = ["Titles\nCheck the titles.", "Bullets\nCheck the bullets.", "Images\nCheck the images."].map((task) => ({ agent: "helper", task }));
   const { box, tab } = await boxWith((body, last) => {
     if (!firstUser(body).includes("HAND-OUT")) return { role: "helper", answer: text("HELPER-DONE") };
@@ -153,6 +153,6 @@ it("names the three helpers of one parallel call by their own tasks, as pi-subag
     return { role: "parent", answer: { parts: [{ functionCall: { name: "subagent", args: { workflow: "parallel", args: { tasks } } } }] } };
   });
   box.prompt("HAND-OUT");
-  const all = await eventually(() => cards(tab), (list) => list.length === 4 && list.every((card) => card.state === "done"), 60_000);
-  expect(all.map((card) => [card.name, card.task]).sort()).toEqual([["Bullets", tasks[1]!.task], ["Images", tasks[2]!.task], ["Titles", tasks[0]!.task], ["workflow", ""]]);
+  const all = await eventually(() => cards(tab), (list) => list.length === 1 && list[0]!.state === "done" && list[0]!.steps?.every((step) => step.state === "done") === true, 60_000);
+  expect(all.map((card) => [card.agent, card.name, card.task, card.steps?.map((step) => step.words).sort()])).toEqual([["helper", "Titles", tasks.map((one) => one.task).join("\n\n"), ["Bullets", "Images", "Titles"]]]);
 }, 120_000);

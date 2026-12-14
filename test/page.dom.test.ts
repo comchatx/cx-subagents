@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { cardText, type Card } from "../extensions/board-cards.js";
 import { ROOT } from "./world.js";
 
@@ -18,7 +18,7 @@ const card = (file: string, more: Partial<Card>): Card => ({ file, name: file, f
  * The package's page as the board loads it, with the board's bridge stood in for: the tab's files, read and written, and what it hears.
  * The board hands the figure, the app's own, which draws a picture: here it is stood in for, or not handed at all.
  */
-function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Record<string, unknown> = {}) {
+function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Record<string, unknown> = {}, extra: Record<string, string> = {}, commands = false) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
@@ -26,11 +26,13 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
   expect(scripts).toHaveLength(1);
   window.document.write(html.replace(/<script>[\s\S]*?<\/script>/g, ""));
   window.document.documentElement.dataset["locale"] = locale;
-  const store = new Map(files.map((one, n) => [one.file, { text: cardText(one), modified: 1000 + n }]));
+  const store = new Map([...files.map((one, n): [string, { text: string; modified: number }] => [one.file, { text: cardText(one), modified: 1000 + n }]),
+    ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
   const refuse = { write: false, send: false };
-  const cxBoard = {
+  const called: string[] = [];
+  const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => { asked.push("list"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
@@ -61,6 +63,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
       return box;
     },
   };
+  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); return "handled"; };
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
   const ticks: (() => void)[] = [];
@@ -68,48 +71,143 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
   const change = async (one: Card) => { store.set(one.file, { text: cardText(one), modified: (store.get(one.file)?.modified ?? 0) + 1 }); await hear("files"); };
   const tick = () => { for (const one of ticks) one(); };
-  return { document: window.document, window, store, asked, figures, hear, change, tick, refuse };
+  return { document: window.document, window, store, asked, called, figures, hear, change, tick, refuse };
 }
 
-const groups = (document: Window["document"]) => [...document.querySelectorAll(".hc-group")].map((group) => [group.querySelector("h2")?.textContent, [...group.querySelectorAll(".hc-card")].map((one) => [one.querySelector(".hc-name")?.textContent, one.getAttribute("data-state"), one.querySelector(".hc-line")?.textContent])]);
+/** A helper's own file, as the package that brings it writes it: its name, face and when it came, and its 指令 a rule a line. */
+const helperFile = (agent: string, title: unknown, face: number, since: number, rules: string[] = []): [string, string] =>
+  [`agent-${agent}.md`, `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(title)}\nface: ${face}\nsince: ${JSON.stringify(new Date(since).toISOString())}\n---\n${rules.map((one) => `${one}\n`).join("")}`];
+/** The cards as drawn: each helper's name, its jobs at work by name and line, and its folded line. */
+const helperCards = (document: Window["document"]) => [...document.querySelectorAll(".hc-helper")].map((one) => [one.querySelector(".hc-head .hc-name")?.textContent,
+  [...one.querySelectorAll(".hc-job")].map((job) => [job.querySelector(".hc-name")?.textContent ?? (job.querySelector('[data-act="name-field"]') as unknown as Field | null)?.value, job.getAttribute("data-state"), job.querySelector(".hc-line")?.textContent]),
+  one.querySelector('[data-act="jobs"]')?.textContent ?? null]);
+const time = (ms: number) => { const at = new Date(ms); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
 
-it("draws each helper in its group, at work, done and not finished, newest first, its line saying how it stands", async () => {
+it("draws one card a helper, in the order the helpers came: its name, the job at work, and the finished ones folded into one line", async () => {
   const p = page([
-    card("a-subagent-1.md", { name: "竞品对比", state: "working", at: T0 + 5000 }),
-    card("b-subagent-2.md", { name: "评论汇总", state: "waiting", at: T0 + 4000 }),
-    card("c-subagent-3.md", { name: "价格检查", state: "done", at: T0, ended: Date.UTC(2026, 10, 19, 0, 15) + new Date(T0).getTimezoneOffset() * 60_000, took: 245 }),
+    card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "working", at: T0 + 5000 }),
+    card("b-subagent-2.md", { agent: "buy-box", name: "守护 B0B", state: "done", at: T0 + 4000, ended: T0 + 4060, took: 60 }),
+    card("c-subagent-3.md", { name: "价格检查", state: "done", at: T0, ended: T0 + 245_000, took: 245 }),
     card("d-subagent-4.md", { name: "库存核对", state: "timeout", at: T0 + 1000, ended: T0 + 1_800_000 }),
-    card("e-subagent-5.md", { name: "标题改写", state: "off", at: T0 + 2000 }),
-    card("f-subagent-6.md", { name: "退货查询", state: "stopped", at: T0 + 3000, ended: T0 + 60_000 }),
-    card("g-subagent-7.md", { name: "广告报告", state: "failed", at: T0 + 2500, ended: T0 + 120_000 }),
-  ]);
+    card("e-subagent-5.md", { name: "标题改写", state: "waiting", at: T0 + 2000 }),
+  ], "zh", true, {}, Object.fromEntries([helperFile("helper", "helper", 0, T0 - 2), helperFile("buy-box", { zh: "Buy Box 帮手", en: "Buy Box helper" }, 4, T0 - 1)]));
   await settle();
-  const time = (ms: number) => { const at = new Date(ms); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
-  expect(groups(p.document)).toEqual([
-    ["进行中", [["竞品对比", "working", "正在处理"], ["评论汇总", "waiting", "等待 cx 回答"]]],
-    ["已完成", [["价格检查", "done", `${time(Date.UTC(2026, 10, 19, 0, 15) + new Date(T0).getTimezoneOffset() * 60_000)} 完成，用时 4 分钟`]]],
-    ["未完成", [["退货查询", "stopped", `${time(T0 + 60_000)} 已停止`], ["广告报告", "failed", `${time(T0 + 120_000)} 出错，已停止`], ["标题改写", "off", "cx 的电脑关机，已中断"], ["库存核对", "timeout", `${time(T0 + 1_800_000)} 达到时间上限，已停止`]]],
+  expect(helperCards(p.document)).toEqual([
+    ["通用帮手", [["标题改写", "waiting", "等待 cx 回答"]], "已完成 1 项，未完成 1 项"],
+    ["Buy Box 帮手", [["守护 B0A", "working", "正在处理"]], "已完成 1 项"],
   ]);
-  expect(p.document.querySelector(".hc-groups")?.getAttribute("data-n")).toBe("3");
-  // A helper at work says how long it has run; one that ended does not.
-  expect([...p.document.querySelectorAll(".hc-card")].map((one) => one.querySelector(".hc-age") !== null)).toEqual([true, true, false, false, false, false, false]);
-  // The figure works while the helper works, rests while it waits or once done, and sleeps where it ended with no result.
-  expect(p.figures.map((one) => one.state)).toEqual(["analysing", "ready", "ready", "sleeping", "sleeping", "sleeping", "sleeping"]);
+  // The figure works while a job of the helper works, and rests otherwise.
+  expect(p.figures.map((one) => one.state)).toEqual(["ready", "analysing"]);
+  expect([...p.document.querySelectorAll(".hc-helper .hc-face")].map((one) => one.getAttribute("data-face"))).toEqual(["lake-rust", "cobalt-olive"]);
+  p.document.documentElement.dataset["locale"] = "en";
+  await p.hear("context");
+  expect(helperCards(p.document).map(([name, , folded]) => [name, folded])).toEqual([["General-purpose helper", "1 completed · 1 not finished"], ["Buy Box helper", "1 completed"]]);
+  // No card or press takes the keyboard as the page opens.
+  expect(p.document.activeElement).toBe(p.document.body);
+});
+
+it("opens a helper's finished jobs as a list, newest first, each opening its job, and from the job removes it from the list", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(T0 + 200_000);
+  onTestFinished(() => now.mockRestore());
+  const p = page([
+    card("a-subagent-1.md", { name: "A", state: "done", at: T0 + 3, ended: T0 + 60_000, took: 60 }),
+    card("b-subagent-2.md", { name: "B", state: "failed", at: T0 + 2, ended: T0 + 120_000 }),
+    card("c-subagent-3.md", { name: "C", state: "stopped", at: T0 + 1, ended: T0 + 180_000 }),
+  ], "zh");
+  await settle();
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  const listed = () => [...p.document.querySelectorAll(".hc-all .hc-run")].map((one) => [one.id, one.querySelector(".hc-line")?.textContent]);
+  expect([p.document.querySelector(".hc-all h3")?.textContent, listed()]).toEqual(["已完成 1 项，未完成 2 项",
+    [["a-subagent-1.md", `${time(T0 + 60_000)} 完成，用时 1 分钟`], ["b-subagent-2.md", `${time(T0 + 120_000)} 出错，已停止`], ["c-subagent-3.md", `${time(T0 + 180_000)} 已停止`]]]);
+  expect((p.document.activeElement as unknown as { id: string }).id).toBe("whole-name");
+  (p.document.querySelector('#b-subagent-2\\.md [data-act="open"]') as unknown as Press).click();
+  await settle();
+  const remove = p.document.querySelector('.hc-unlist [data-act="remove"]') as unknown as Press;
+  expect([remove.getAttribute("aria-label"), p.document.querySelector(".hc-unlist")?.textContent]).toEqual(["从列表中移除“B”", "从列表中移除"]);
+  remove.click();
+  await settle();
+  // Back on the list, the keyboard on the row now in its place, and the removal said.
+  expect([listed().map(([file]) => file), (p.document.activeElement as unknown as { closest(s: string): { id: string } | null }).closest(".hc-run")?.id, pressIn(p, "b-subagent-2.md")]).toEqual([["a-subagent-1.md", "c-subagent-3.md"], "c-subagent-3.md", '"remove"']);
+  await new Promise((done) => setTimeout(done, 80));
+  expect(p.document.getElementById("said")?.textContent).toBe("已从列表中移除");
+  // The file stays until the package removes it, and the page draws no job whose file waits to be removed.
+  await p.hear("files");
+  expect(listed().map(([file]) => file)).toEqual(["a-subagent-1.md", "c-subagent-3.md"]);
+});
+
+/** A copy cx Helpers keeps of a scheduled task's card, as cx-schedule writes the card: its facts a line each, as JSON. */
+const taskCopy = (id: string, name: string, runner: string, enabled = true): [string, string] => [`task-${id}.md`, `---\n${Object.entries({
+  kind: "task", type: "schedule", id, name, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled, runner, ...(enabled ? { next: T0 + 86_400_000 } : {}), runs: [],
+}).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`];
+
+it("draws a helper's scheduled tasks on its card as the 后台任务 page draws them, from the copies alone, and presses them through /cron and the sync", async () => {
+  const p = page([
+    card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "working", at: T0 + 5 }),
+    card("b-subagent-2.md", { agent: "buy-box", name: "守护 B0B", state: "done", at: T0 + 4, ended: T0 + 60_000, took: 60 }),
+  ], "zh", true, {}, Object.fromEntries([
+    helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1),
+    taskCopy("t1", "每天守护 Buy Box", "buy-box"), taskCopy("t2", "周报", "buy-box", false), taskCopy("t9", "无人认领", "ghost"),
+  ]), true);
+  await settle();
+  const block = () => p.document.querySelector("#helper-buy-box .hc-tasks");
+  expect([block()?.querySelector("h4")?.textContent, [...block()!.querySelectorAll(".tk-row")].map((row) => [row.getAttribute("data-fit"), row.querySelector(".tk-name")?.textContent])])
+    .toEqual(["定时任务", [["card", "每天守护 Buy Box"], ["card", "周报"]]]);
+  // A copy is no job and no helper: the folded line counts the one finished job, the list holds it alone, and the task with no helper stands no card up.
+  expect(helperCards(p.document)).toEqual([["Buy Box 帮手", [["守护 B0A", "working", "正在处理"]], "已完成 1 项"]]);
+  // Its keys are the card's own, under the card's prefix; a run pressed while the helper works is said queued.
+  const run = block()!.querySelector('[data-act="tk-run"]') as unknown as Press;
+  run.click();
+  await settle();
+  expect(p.called).toEqual(["cron run t1", "cx-schedule sync"]);
+  await new Promise((done) => setTimeout(done, 80));
+  expect(p.document.getElementById("said")?.textContent).toBe("排队中");
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  expect([...p.document.querySelectorAll(".hc-all .hc-run")].map((one) => one.id)).toEqual(["b-subagent-2.md"]);
+});
+
+it("draws no 定时任务 block where no copy names the helper, as with 定时任务 not installed", async () => {
+  const p = page([card("a-subagent-1.md", { agent: "buy-box", state: "working" })], "zh", true, {}, Object.fromEntries([helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1)]), true);
+  await settle();
+  expect([p.document.querySelector(".hc-tasks"), p.document.querySelectorAll(".hc-helper").length]).toEqual([null, 1]);
+});
+
+it("names a helper by its file's title, in the board's language where the title gives both, and lists its instruction a rule a line", async () => {
+  const p = page([card("a-subagent-1.md", { agent: "buy-box", state: "working" })], "en", true, {}, Object.fromEntries([helperFile("buy-box", { zh: "Buy Box 帮手", en: "Buy Box helper" }, 0, T0 - 1, ["Check the offer first.", "Say when it moves."])]));
+  await settle();
+  expect([p.document.querySelector(".hc-helper .hc-head .hc-name")?.textContent, [...p.document.querySelectorAll(".hc-rule")].map((one) => one.textContent)]).toEqual(["Buy Box helper", ["Check the offer first.", "Say when it moves."]]);
+  p.document.documentElement.dataset["locale"] = "zh";
+  await p.hear("context");
+  expect(p.document.querySelector(".hc-helper .hc-head .hc-name")?.textContent).toBe("Buy Box 帮手");
+});
+
+it("says a job on another day with its day, as the 后台任务 page says a run's", async () => {
+  const p = page([card("a-subagent-1.md", { name: "Weekly", state: "done", at: T0 - 3 * 86_400_000, ended: T0 - 3 * 86_400_000 + 60_000, took: 60 })], "en");
+  await settle();
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  expect(p.document.querySelector(".hc-run .hc-line")?.textContent).toMatch(/^Done in 1 min · [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{2}:\d{2}$/);
 });
 
 it("says a helper stopped at its time limit so in English, naming no length of time", async () => {
-  const p = page([card("d-subagent-4.md", { name: "Stock check", state: "timeout", at: T0, ended: T0 + 1_800_000 })], "en");
-  await settle();
-  const at = new Date(T0 + 1_800_000);
-  expect(p.document.querySelector(".hc-line")?.textContent).toBe(`Stopped at the time limit · ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`);
+  const now = vi.spyOn(Date, "now").mockReturnValue(T0 + 1_900_000);
+  try {
+    const p = page([card("d-subagent-4.md", { name: "Stock check", state: "timeout", at: T0, ended: T0 + 1_800_000 })], "en");
+    await settle();
+    (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+    await settle();
+    expect(p.document.querySelector(".hc-run .hc-line")?.textContent).toBe(`Stopped at the time limit · ${time(T0 + 1_800_000)}`);
+  } finally {
+    now.mockRestore();
+  }
 });
 
-it("draws one group with no heading, and the empty line where cx has handed nothing", async () => {
+it("draws a helper with its job, and the empty line where cx has handed nothing", async () => {
   const one = page([card("a-subagent-1.md", { name: "Rival comparison" })], "en");
   await settle();
-  expect(one.document.querySelector(".hc-groups")).toBeNull();
-  expect([...one.document.querySelectorAll(".hc-list > li .hc-name")].map((name) => name.textContent)).toEqual(["Rival comparison"]);
-  expect(one.document.querySelector(".hc-line")?.textContent).toBe("Working on it");
+  expect([...one.document.querySelectorAll(".hc-job .hc-name")].map((name) => name.textContent)).toEqual(["Rival comparison"]);
+  expect(one.document.querySelector(".hc-job .hc-line")?.textContent).toBe("Working on it");
   const none = page([], "en");
   await settle();
   expect(none.document.querySelector(".board-empty")?.textContent).toBe("What cx hands to helpers will be here.");
@@ -118,10 +216,10 @@ it("draws one group with no heading, and the empty line where cx has handed noth
   expect(zh.document.querySelector(".board-empty")?.textContent).toBe("cx 交给帮手的事会显示在这里。");
 });
 
-it("gives each face the next of the 108 pairs, forest with sand never among them", async () => {
-  const p = page(Array.from({ length: 120 }, (_, n) => card(`${String(n).padStart(3, "0")}-subagent-${n}.md`, { face: n, at: T0 - n })));
+it("gives each helper the next of the 108 pairs, forest with sand never among them", async () => {
+  const p = page(Array.from({ length: 120 }, (_, n) => card(`${String(n).padStart(3, "0")}-subagent-${n}.md`, { agent: `h${String(n).padStart(3, "0")}`, face: n, at: T0 + n })));
   await settle();
-  const faces = [...p.document.querySelectorAll(".hc-face")].map((one) => one.getAttribute("data-face"));
+  const faces = [...p.document.querySelectorAll(".hc-helper .hc-face")].map((one) => one.getAttribute("data-face"));
   expect(faces.slice(0, 3)).toEqual(["lake-rust", "rust-sand", "sand-lilac"]);
   expect(new Set(faces.slice(0, 108)).size).toBe(108);
   expect(faces[108]).toBe(faces[0]);
@@ -148,7 +246,7 @@ it("renames a helper on its card: the name becomes a field, Enter writes it into
   await settle();
   expect(p.asked.filter((one) => one.startsWith("write"))).toEqual(["write a-subagent-1.md"]);
   expect(p.store.get("a-subagent-1.md")!.text).toMatch(/^title: "竞品对比"$/m);
-  expect(p.document.querySelector(".hc-name")?.textContent).toBe("竞品对比");
+  expect(p.document.querySelector(".hc-job .hc-name")?.textContent).toBe("竞品对比");
   expect(p.document.activeElement?.getAttribute("data-act")).toBe("name");
   // An empty name keeps the one it had.
   (p.document.querySelector('[data-act="name"]') as unknown as Press).click();
@@ -157,7 +255,7 @@ it("renames a helper on its card: the name becomes a field, Enter writes it into
   field.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter" }));
   await settle();
   expect(p.asked.filter((one) => one.startsWith("write"))).toHaveLength(1);
-  expect(p.document.querySelector(".hc-name")?.textContent).toBe("竞品对比");
+  expect(p.document.querySelector(".hc-job .hc-name")?.textContent).toBe("竞品对比");
 });
 
 it("reads again only the cards whose files changed when the board says it changed, and keeps an open name's field and words", async () => {
@@ -169,7 +267,8 @@ it("reads again only the cards whose files changed when the board says it change
   field.value = "typed";
   await p.change(card("a-subagent-1.md", { name: "one", state: "done", ended: T0 + 1000, took: 1 }));
   expect(p.asked).toEqual(["list", "read a-subagent-1.md"]);
-  expect(groups(p.document).map(([heading]) => heading)).toEqual(["进行中", "已完成"]);
+  // The job that ended leaves the card for its folded line.
+  expect(helperCards(p.document)).toEqual([["通用帮手", [["typed", "working", "正在处理"]], "已完成 1 项"]]);
   const still = p.document.querySelector('[data-act="name-field"]') as unknown as Field;
   expect([still.value, (p.document.activeElement as unknown) === still]).toEqual(["typed", true]);
   // A card the package rewrites while its name is open keeps the seller's field; a file gone takes its card away.
@@ -195,15 +294,15 @@ it("says its words in the board's language and changes them when the board's lan
   expect([p.document.title, p.document.documentElement.lang, p.document.querySelector(".hc-line")?.textContent]).toEqual(["Helpers", "en", "Paused"]);
 });
 
-it("draws cx's figure in each face where the board hands it, and leaves the face's place empty where it does not, the card standing as it is", async () => {
-  const cards = [card("a-subagent-1.md", { name: "竞品对比" }), card("b-subagent-2.md", { name: "评论汇总", face: 1, state: "done", ended: T0 + 60_000, took: 60 })];
-  const faces = (document: Window["document"]) => [...document.querySelectorAll(".hc-card")].map((one) => [one.querySelector(".hc-face")?.getAttribute("data-face"), one.querySelector(".hc-fig")?.childElementCount, one.querySelector(".hc-name")?.textContent]);
+it("draws cx's figure in each helper's face where the board hands it, and leaves the face's place empty where it does not, the card standing as it is", async () => {
+  const cards = [card("a-subagent-1.md", { name: "竞品对比" }), card("b-subagent-2.md", { agent: "reviews", name: "评论汇总", face: 1, state: "done", at: T0 + 1, ended: T0 + 60_000, took: 60 })];
+  const faces = (document: Window["document"]) => [...document.querySelectorAll(".hc-helper")].map((one) => [one.querySelector(".hc-face")?.getAttribute("data-face"), one.querySelector(".hc-fig")?.childElementCount, one.querySelector(".hc-head .hc-name")?.textContent]);
   const handed = page(cards);
   await settle();
-  expect(faces(handed.document)).toEqual([["lake-rust", 1, "竞品对比"], ["rust-sand", 1, "评论汇总"]]);
+  expect(faces(handed.document)).toEqual([["lake-rust", 1, "通用帮手"], ["rust-sand", 1, "reviews"]]);
   const none = page(cards, "zh", false);
   await settle();
-  expect(faces(none.document)).toEqual([["lake-rust", 0, "竞品对比"], ["rust-sand", 0, "评论汇总"]]);
+  expect(faces(none.document)).toEqual([["lake-rust", 0, "通用帮手"], ["rust-sand", 0, "reviews"]]);
   expect(none.figures).toEqual([]);
   // The page carries no figure of its own.
   expect(readFileSync(join(ROOT, "page", "helpers.html"), "utf8")).not.toMatch(/CxCharacter\s*=|function \(root, factory\)/);
@@ -220,7 +319,7 @@ it("writes a name as it was typed, `$&`, `$1`, `$$` and their kin as the charact
   await settle();
   const text = p.store.get("a-subagent-1.md")!.text;
   expect([...text.matchAll(/^title: (.*)$/gm)].map((one) => one[1])).toEqual([JSON.stringify(typed)]);
-  expect(p.document.querySelector(".hc-name")?.textContent).toBe(typed);
+  expect(p.document.querySelector(".hc-job .hc-name")?.textContent).toBe(typed);
 });
 
 it("runs a helper's time while its run runs: after a minute the one at work and the waiting one are a minute on, the paused one keeps its own", async () => {
@@ -284,8 +383,8 @@ it("opens one helper's whole list in the cards' place, and Escape or the way bac
     parts: [...p.document.querySelectorAll(".hc-all section")].map((part) => [part.querySelector("h3")?.hasAttribute("hidden") ? null : part.querySelector("h3")?.textContent, [...part.querySelectorAll("li > *")].map((one) => one.getAttribute("data-cx-file") ?? one.getAttribute("href"))]),
     focus: (p.document.activeElement as unknown as { id: string }).id,
   });
-  expect(listPage()).toEqual({ back: "← 帮手", name: "竞品对比", parts: [["生成的 4 个文件", FOUR], ["2 份参考资料", ["https://www.amazon.com/dp/B0EXAMPLE1", "data/orders.csv"]]], focus: "whole-name" });
-  expect(p.document.querySelector(".hc-card")).toBeNull();
+  expect(listPage()).toEqual({ back: "← 帮手", name: "竞品对比", parts: [["生成的 4 个文件", FOUR], ["2 份参考资料", ["https://www.amazon.com/dp/B0EXAMPLE1", "data/orders.csv"]]], focus: "whole-files" });
+  expect(p.document.querySelector(".hc-helper")).toBeNull();
   p.document.querySelector(".hc-all")!.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await settle();
   expect([p.document.querySelector(".hc-all"), (p.document.activeElement as unknown as { textContent: string }).textContent]).toEqual([null, "查看全部 4 个文件"]);
@@ -295,10 +394,10 @@ it("opens one helper's whole list in the cards' place, and Escape or the way bac
   at('.hc-all [data-act="back"]').click();
   await settle();
   expect((p.document.activeElement as unknown as { textContent: string }).textContent).toBe("2 份参考资料");
-  // A list of files alone needs no heading: the press said what it is.
+  // The job opened whole: its files keep their heading where it read nothing.
   at('#b-subagent-2\\.md [data-act="all"]').click();
   await settle();
-  expect(listPage().parts).toEqual([[null, FOUR]]);
+  expect(listPage().parts).toEqual([["生成的 4 个文件", FOUR]]);
 });
 
 it("takes what arrives while the page is open: the new file in its place, the keyboard where it was, and the press to all where a fourth file folds the list", async () => {
@@ -339,15 +438,21 @@ const acts = (document: Window["document"], file: string) => [...document.getEle
 const focused = (p: ReturnType<typeof page>) => p.document.activeElement?.getAttribute("data-act");
 const pressIn = (p: ReturnType<typeof page>, file: string) => /^press: (.*)$/m.exec(p.store.get(file)!.text)?.[1];
 
-it("offers each card the presses its state takes, and writes a pause and a go-on into the card, drawn at once, the keyboard on the next", async () => {
+it("offers each job the presses its state takes, and writes a pause and a go-on into the card, drawn at once, the keyboard on the next", async () => {
   const p = page([
     card("a-subagent-1.md", { name: "竞品对比", state: "working", at: T0 + 5 }),
-    card("b-subagent-2.md", { name: "评论汇总", state: "waiting", at: T0 + 4 }),
+    card("b-subagent-2.md", { agent: "reviews", name: "评论汇总", state: "waiting", at: T0 + 4 }),
     card("c-subagent-3.md", { name: "价格检查", state: "done", at: T0 + 3, ended: T0 + 60_000, took: 60 }),
     card("d-subagent-4.md", { name: "库存核对", state: "stopped", at: T0 + 2, ended: T0 + 60_000 }),
   ]);
   await settle();
-  expect(["a-subagent-1.md", "b-subagent-2.md", "c-subagent-3.md", "d-subagent-4.md"].map((file) => acts(p.document, file))).toEqual([["tell", "pause", "stop"], ["stop"], ["tell", "remove"], ["remove"]]);
+  expect(["a-subagent-1.md", "b-subagent-2.md"].map((file) => acts(p.document, file))).toEqual([["tell", "pause", "stop"], ["stop"]]);
+  // A finished job's row in its helper's list: one that can be written to keeps its tell; its removal is in the job, opened.
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  expect(["c-subagent-3.md", "d-subagent-4.md"].map((file) => acts(p.document, file))).toEqual([["tell"], []]);
+  (p.document.querySelector('[data-act="back"]') as unknown as Press).click();
+  await settle();
   expect(p.document.querySelector('#a-subagent-1\\.md [data-act="pause"]')?.getAttribute("aria-label")).toBe("暂停“竞品对比”");
   (p.document.querySelector('#a-subagent-1\\.md [data-act="pause"]') as unknown as Press).click();
   expect(p.document.getElementById("a-subagent-1.md")?.querySelector(".hc-line")?.textContent).toBe("已暂停");
@@ -365,7 +470,7 @@ it("offers each card the presses its state takes, and writes a pause and a go-on
   expect(p.store.get("a-subagent-1.md")!.text.match(/^press: /gm)).toHaveLength(1);
 });
 
-it("asks before a stop, goes back on Escape or Cancel, and on Stop writes it and draws the card stopped, the keyboard on Remove", async () => {
+it("asks before a stop, goes back on Escape or Cancel, and on Stop writes it, the job leaving the card, the keyboard on the folded line", async () => {
   const p = page([card("a-subagent-1.md", { name: "Rival comparison", state: "working" })], "en");
   await settle();
   (p.document.querySelector('[data-act="stop"]') as unknown as Press).click();
@@ -377,26 +482,12 @@ it("asks before a stop, goes back on Escape or Cancel, and on Stop writes it and
   expect([p.document.querySelector(".hc-ask"), focused(p)]).toEqual([null, "stop"]);
   (p.document.querySelector('[data-act="stop"]') as unknown as Press).click();
   (p.document.querySelector('[data-act="stop-yes"]') as unknown as Press).click();
-  expect([p.document.querySelector(".hc-card")?.getAttribute("data-state"), focused(p)]).toEqual(["stopped", "remove"]);
+  // The job leaves the card for its folded line, and the keyboard goes there.
+  expect([p.document.getElementById("a-subagent-1.md"), focused(p), p.document.querySelector('[data-act="jobs"]')?.textContent]).toEqual([null, "jobs", "1 not finished"]);
   await settle();
   expect(pressIn(p, "a-subagent-1.md")).toBe('"stop"');
 });
 
-it("removes an ended card at once, the keyboard on the next card's name, and draws no card whose file waits to be removed", async () => {
-  const p = page([
-    card("a-subagent-1.md", { name: "A", state: "done", at: T0 + 2, ended: T0 + 9, took: 1 }),
-    card("b-subagent-2.md", { name: "B", state: "failed", at: T0 + 1, ended: T0 + 9 }),
-  ]);
-  await settle();
-  (p.document.querySelector('#a-subagent-1\\.md [data-act="remove"]') as unknown as Press).click();
-  expect([[...p.document.querySelectorAll(".hc-card")].map((one) => one.id), (p.document.activeElement as unknown as { closest(s: string): { id: string } | null }).closest(".hc-card")?.id, focused(p)]).toEqual([["b-subagent-2.md"], "b-subagent-2.md", "name"]);
-  await settle();
-  expect(pressIn(p, "a-subagent-1.md")).toBe('"remove"');
-  await p.hear("files");
-  expect([...p.document.querySelectorAll(".hc-card")].map((one) => one.id)).toEqual(["b-subagent-2.md"]);
-  (p.document.querySelector('[data-act="remove"]') as unknown as Press).click();
-  expect([p.document.querySelector(".board-empty")?.textContent, (p.document.activeElement as unknown) === p.document.querySelector(".board-empty")]).toEqual(["cx 交给帮手的事会显示在这里。", true]);
-});
 
 it("draws the card as its file stands where the board does not take the press", async () => {
   const p = page([card("a-subagent-1.md", { name: "A", state: "working" })]);
@@ -439,26 +530,28 @@ it("writes to a helper in the board's own message box, sends the words to cx wit
 const stepsOn = (document: Window["document"], file: string) => [...document.getElementById(file)!.querySelectorAll(".hc-steps > li")].map((one) => [one.getAttribute("data-step"), one.querySelector("span[dir]")?.textContent, one.querySelector(".hc-step-mark")?.firstElementChild?.tagName.toLowerCase()]);
 const STEPS = [{ words: "读取评论", state: "done" }, { words: "对比价格", state: "now" }, { words: "写报告", state: "todo" }] as const;
 
-it("draws a helper's steps under its head as its card stands: the one in work held while paused or waiting, cut off once it ended", async () => {
+it("draws a job's steps under its line as it stands: the one in work held while paused or waiting, cut off once it ended", async () => {
   const p = page([
-    card("a-subagent-1.md", { state: "working", at: T0 + 6, steps: STEPS }),
-    card("b-subagent-2.md", { state: "paused", at: T0 + 5, steps: STEPS }),
-    card("c-subagent-3.md", { state: "waiting", at: T0 + 4, steps: STEPS }),
-    card("d-subagent-4.md", { state: "stopped", at: T0 + 3, ended: T0 + 60_000, steps: STEPS }),
-    card("e-subagent-5.md", { state: "done", at: T0 + 2, ended: T0 + 60_000, took: 60, steps: STEPS }),
-    card("f-subagent-6.md", { state: "working", at: T0 + 1 }),
+    card("a-subagent-1.md", { agent: "a", state: "working", at: T0 + 6, steps: STEPS }),
+    card("b-subagent-2.md", { agent: "b", state: "paused", at: T0 + 5, steps: STEPS }),
+    card("c-subagent-3.md", { agent: "c", state: "waiting", at: T0 + 4, steps: STEPS }),
+    card("d-subagent-4.md", { agent: "d", state: "stopped", at: T0 + 3, ended: T0 + 60_000, steps: STEPS }),
+    card("f-subagent-6.md", { agent: "f", state: "working", at: T0 + 1 }),
   ]);
   await settle();
   const marks = (now: string, tag: string) => [["done", "读取评论（已完成）", "svg"], [now, `对比价格（${{ now: "进行中", held: "已暂停", cut: "未完成" }[now]}）`, tag], ["todo", "写报告（未开始）", "svg"]];
   expect(stepsOn(p.document, "a-subagent-1.md")).toEqual(marks("now", "span"));
   expect(stepsOn(p.document, "b-subagent-2.md")).toEqual(marks("held", "svg"));
   expect(stepsOn(p.document, "c-subagent-3.md")).toEqual(marks("held", "svg"));
-  expect(stepsOn(p.document, "d-subagent-4.md")).toEqual(marks("cut", "svg"));
-  expect(stepsOn(p.document, "e-subagent-5.md")).toEqual(marks("cut", "svg"));
   expect(p.document.getElementById("f-subagent-6.md")!.querySelector(".hc-steps")).toBeNull();
-  // Under the head and the question before a stop, before what it wrote.
-  const one = p.document.getElementById("a-subagent-1.md")!;
-  expect([...one.children].map((child) => child.className)).toEqual(["hc-head", "hc-steps"]);
+  // Under its name and line, and the question before a stop, before what it wrote.
+  expect([...p.document.getElementById("a-subagent-1.md")!.children].map((child) => child.className)).toEqual(["hc-top", "hc-now", "hc-steps"]);
+  // A job that ended shows its steps where it is opened.
+  (p.document.querySelector('#helper-d [data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  (p.document.querySelector('#d-subagent-4\\.md [data-act="open"]') as unknown as Press).click();
+  await settle();
+  expect(stepsOn(p.document, "d-subagent-4.md")).toEqual(marks("cut", "svg"));
 });
 
 it("draws the steps at once as a press leaves them, and in the board's language", async () => {
@@ -471,8 +564,12 @@ it("draws the steps at once as a press leaves them, and in the board's language"
   (p.document.querySelector('[data-act="resume"]') as unknown as Press).click();
   expect(stepsOn(p.document, "a-subagent-1.md")[1]![0]).toBe("now");
   (p.document.querySelector('[data-act="stop"]') as unknown as Press).click();
-  expect([...p.document.getElementById("a-subagent-1.md")!.children].map((child) => child.className)).toEqual(["hc-head", "hc-ask", "hc-steps", "hc-files"]);
+  expect([...p.document.getElementById("a-subagent-1.md")!.children].map((child) => child.className)).toEqual(["hc-top", "hc-now", "hc-ask", "hc-steps", "hc-files"]);
   (p.document.querySelector('[data-act="stop-yes"]') as unknown as Press).click();
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  (p.document.querySelector('[data-act="open"]') as unknown as Press).click();
+  await settle();
   expect(stepsOn(p.document, "a-subagent-1.md")[1]![0]).toBe("cut");
 });
 

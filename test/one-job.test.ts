@@ -86,7 +86,9 @@ const order = (tab: string, markers: readonly string[]) => markers.map((marker) 
 
 it("reads the job a call starts, the run a resume continues, and what a status reply says, by pi-subagents' canonical names", () => {
   expect(agentOf({ agent: "buy-box", task: "Check" })).toBe("buy-box");
-  expect([agentOf({ action: "resume", id: "r1", agent: "buy-box" }), agentOf({ workflow: "./sweep.js" }), agentOf({ agent: "null" }), agentOf(undefined)]).toEqual([undefined, undefined, undefined, undefined]);
+  expect([agentOf({ action: "resume", id: "r1", agent: "buy-box" }), agentOf({ agent: "null" }), agentOf(undefined)]).toEqual([undefined, undefined, undefined]);
+  // A call that runs several helpers at once is one job of the general helper.
+  expect([agentOf({ workflow: "./sweep.js" }), agentOf({ tasks: [{ agent: "buy-box", task: "a" }] }), agentOf({ chain: [{ agent: "helper", task: "b" }] })]).toEqual([GENERAL, GENERAL, GENERAL]);
   expect([resumed({ action: "resume", id: "r1" }), resumed({ action: "resume", runId: "r2" }), resumed({ agent: "buy-box" })]).toEqual(["r1", "r2", undefined]);
   // As pi-subagents 0.90.0 answers `status`: the fleet's resolved agents, each run's steps with theirs, the label not read as a name.
   const reply = { success: true, data: {
@@ -118,13 +120,17 @@ it("refuses a second job for a named helper while it works, and starts another h
   });
   box.prompt("Check B0A and B0B, and write titles for B0C.");
   await box.until(said("PARENT-DONE"), 90_000);
-  expect(ended(box, "subagent").map((frame) => frame["isError"] === true)).toEqual([false, true, false]);
+  // The refusal is no failed step: the call ran as pi-subagents' read-only `status`, and its result is the refusal's words.
+  const calls = ended(box, "subagent");
+  expect(calls.map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy("delegate"))])).toEqual([[false, false], [false, true], [false, false]]);
   expect(model.asked.find((one) => one.role === "parent-3")!.last).toContain(busy("delegate"));
+  // Quiet: the status it ran is not what cx reads; cx reads the refusal alone.
+  expect((calls[1]!["result"] as { content?: unknown } | undefined)?.content).toEqual([{ type: "text", text: busy("delegate") }]);
   await eventually(() => cards(tab), (all) => all.length === 2, 30_000);
   expect(ran(model, "JOB-B")).toBe(0);
 }, 180_000);
 
-it("lets one of two calls for a named helper in one message through, and starts two of the general helper", async () => {
+it("lets one of two calls for a helper in one message through, the general helper as a named one", async () => {
   let turn = 0;
   const { box, tab } = await boxWith((body) => {
     const helper = helpers({ "JOB-D": 60, "JOB-E": 60, "JOB-G": 60, "JOB-H": 60 })(body);
@@ -136,9 +142,10 @@ it("lets one of two calls for a named helper in one message through, and starts 
   box.prompt("Check B0D and B0E, and write titles for B0G and B0H.");
   await box.until(said("PARENT-DONE"), 90_000);
   const calls = ended(box, "subagent");
-  expect(calls.filter((frame) => frame["isError"] === true).map((frame) => JSON.stringify(frame).includes(busy("delegate")))).toEqual([true]);
-  const now = await eventually(() => cards(tab), (all) => all.length === 3, 30_000);
-  expect(now.map((one) => one.name.slice(0, 5)).filter((name) => name === "JOB-G" || name === "JOB-H").sort()).toEqual(["JOB-G", "JOB-H"]);
+  expect(calls.filter((frame) => frame["isError"] === true)).toEqual([]);
+  expect([busy("delegate"), busy(GENERAL)].map((words) => calls.filter((frame) => JSON.stringify(frame).includes(words)).length)).toEqual([1, 1]);
+  const now = await eventually(() => cards(tab), (all) => all.length === 2, 30_000);
+  expect(now.map((one) => one.agent).sort()).toEqual(["delegate", GENERAL]);
 }, 180_000);
 
 it("runs two jobs due together one after the other, a third due while two wait after them, and a task due again while it waits once", async () => {
@@ -212,7 +219,7 @@ it("refuses cx's own call for a helper with jobs in line, and the line goes on a
   box.prompt("/fire delegate k2 JOB-2: check B02");
   box.prompt("Check B0M now.");
   await box.until(said("PARENT-TOLD"), 30_000);
-  expect(ended(box, "subagent").map((frame) => frame["isError"] === true)).toEqual([true]);
+  expect(ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy("delegate"))])).toEqual([[false, true]]);
   expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(busy("delegate"));
   const done = await eventually(() => order(tab, ["JOB-1", "JOB-2"]), (all) => all.length === 2 && all.every((one) => one.state === "done"), 60_000);
   expect(done.map((one) => one.name.slice(0, 5))).toEqual(["JOB-1", "JOB-2"]);
@@ -235,7 +242,7 @@ it("refuses to bring back an ended job of a helper that is on another job", asyn
   await eventually(() => ran(model, "JOB-L"), (n) => n === 1, 30_000);
   box.prompt("Bring it back.");
   await box.until(said("PARENT-TOLD"), 30_000);
-  expect(ended(box, "subagent").map((frame) => frame["isError"] === true)).toEqual([true]);
+  expect(ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy("delegate"))])).toEqual([[false, true]]);
   expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(busy("delegate"));
   expect(ran(model, "JOB-R")).toBe(1);
 }, 180_000);

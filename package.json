@@ -38,6 +38,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "fill": "node node_modules/@comchatx/cx-schedule/scripts/fill-task-row.mjs page/helpers.html --from node_modules/@comchatx/cx-schedule/page/task-row.js",
     "test": "vitest run"
   },
   "comchatx": {
@@ -76,7 +77,8 @@
       "name": {
         "zh": "帮手",
         "en": "Helpers"
-      }
+      },
+      "commands": ["cron", "cx-schedule"]
     },
     "builds": [
       {
@@ -93,8 +95,18 @@
           "en": "Puts helpers' cards on the board.",
           "zh": "用于在看板上放帮手的卡片。"
         }
+      },
+      {
+        "on": "@comchatx/cx-schedule",
+        "need": "optional"
       }
     ],
+    "notices": {
+      "subagent-notify": {
+        "zh": "帮手的消息",
+        "en": "Message from a helper"
+      }
+    },
     "prompts": {
       "rival-batch": {
         "zh": "把【ASIN 列表】和各自主要竞品的对比交给帮手，我们先聊别的"

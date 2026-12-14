@@ -40,8 +40,8 @@ const HOLDING = new Set(["queued", "running", "paused"]);
 const KEPT = 200;
 
 /**
- * The package's own agent, `agents/helper.md`: each call of it starts a new helper with a card of its own, so a job for it never meets
- * one already at work. Every other agent, a plugin's named helper such as `buy-box`, is one helper and takes one job at a time.
+ * The package's own agent, `agents/helper.md`: cx's general helper. Like every other agent, a plugin's named helper such as `buy-box`,
+ * it is one helper and takes one job at a time; a call that runs several helpers at once (`tasks`, `chain`, a workflow) is one job of it.
  */
 export const GENERAL = "helper";
 
@@ -67,14 +67,26 @@ const agentName = (value: unknown): string | undefined => text(value)?.trim();
 const kept = <K, V>(map: Map<K, V>): void => { for (const old of map.keys()) { if (map.size <= KEPT) return; map.delete(old); } };
 
 /**
- * The agent a `subagent` call starts a new job for: a single run's `agent`. A call with an `action` manages runs (a `resume` is read by
- * `resumed`); a workflow starts its children from its script, which the call does not name.
+ * The helper a `subagent` call starts a new job for: a single run's `agent`; the general helper for a call that runs several at once
+ * (`tasks`, `chain`) or a workflow, the whole call one job. A call with an `action` manages runs (a `resume` is read by `resumed`).
  */
 export function agentOf(input: unknown): string | undefined {
   const call = record(input);
-  if (text(call["action"]) !== undefined || text(call["workflow"]) !== undefined || text(call["script"]) !== undefined) return undefined;
+  if (text(call["action"]) !== undefined) return undefined;
+  if (text(call["workflow"]) !== undefined || text(call["script"]) !== undefined || Array.isArray(call["tasks"]) || Array.isArray(call["chain"])) return GENERAL;
   return agentName(call["agent"]);
 }
+
+/**
+ * A refused call, made a harmless one: its input becomes pi-subagents' read-only `status`, so pi runs no job and reports no error, and
+ * its result is then the refusal's words (`refusedResult`). A blocked call would reach cx's chat as a failed step; this is a step done.
+ */
+export function asStatus(input: Record<string, unknown>): void {
+  for (const key of Object.keys(input)) delete input[key];
+  input["action"] = "status";
+}
+export const refusedResult = (reason: string): { content: { type: "text"; text: string }[]; isError: false; details: { mode: "management"; refused: true; results: [] } } =>
+  ({ content: [{ type: "text", text: reason }], isError: false, details: { mode: "management", refused: true, results: [] } });
 
 /** The run a `subagent` call's `resume` continues; none for any other call. */
 export function resumed(input: unknown): string | undefined {
@@ -125,15 +137,17 @@ export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
  * One helper, one job. A helper is held from the moment a job for it is let through, before anything is awaited, until pi-subagents
  * says that job's run ended; pi-subagents' own status, read after, holds it too for a run this package did not let through. cx's call
  * for a held helper, or one with jobs waiting, is refused with `busy`, and cx judges what to do (decision D233); an unreadable status
- * refuses with `unread`. A job another package asks for on `RUN` waits in that helper's line, keyed by its task, a task already waiting
- * added once; when the helper is free the first in line starts, by pi-subagents' own `spawn`, with no turn of cx's. Each call of
- * `GENERAL` starts a new helper, so its jobs are never held, only started one after another. A job is admitted by the name it was
+ * refuses with `unread`. A refusal is no failed step: the call runs as pi-subagents' read-only `status` and its result is the words. A job another package asks for on `RUN` waits in that helper's line, keyed by its task, a task already waiting
+ * added once; when the helper is free the first in line starts, by pi-subagents' own `spawn`, with no turn of cx's. `GENERAL` is held as
+ * any helper is; a call that runs several helpers at once is one job of it. A job is admitted by the name it was
  * given. Where a start or a run's end meets a hold, pi-subagents is asked once whether anything runs behind it, and a hold it says
  * nothing runs behind is let go: an end that never came, or a start that never began, frees its helper at the next start or end.
  */
 export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const askMs = bounds.askMs ?? 5_000;
   const staleMs = bounds.staleMs ?? 30_000;
+  /** The calls refused, by id, with the words their result is given. */
+  const refusals = new Map<string, string>();
   /** The helper each job let through holds, by who asked: a `subagent` call's id or `rpc-spawn-<requestId>`; since when; its run once it starts. */
   const holding = new Map<string, { by: string; since: number; run?: string }>();
   const holder = new Map<string, string>();
@@ -209,7 +223,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     void (async () => {
       const now = await status();
       // No answer: the job stays first and is asked about again at the next start or end.
-      if (now === undefined || (agent !== GENERAL && now.held.has(agent)) || now.full) { letGo(by); return; }
+      if (now === undefined || now.held.has(agent) || now.full) { letGo(by); return; }
       waiting(agent).shift();
       keyOf.set(by, next);
       kept(keyOf);
@@ -223,9 +237,6 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
         report(next, "not-started", Date.now());
         tell(next.agent, text(record(reply["error"])["message"]) ?? "pi-subagents gave no reason.");
         drain(agent);
-      } else if (agent === GENERAL) {
-        letGo(by);
-        drain(agent);
       }
     })();
   };
@@ -238,39 +249,41 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
 
   pi.on("tool_call", async (event) => {
     if (event.toolName !== SUBAGENT_TOOL) return undefined;
-    const fresh = agentOf(event.input);
+    const input = event.input as Record<string, unknown>;
+    const refuse = (reason: string): undefined => { refusals.set(event.toolCallId, reason); kept(refusals); asStatus(input); return undefined; };
+    const fresh = agentOf(input);
     if (fresh !== undefined) {
       const agent = fresh;
-      if (agent === GENERAL) return undefined;
-      if (waiting(agent).length > 0) return { block: true, reason: busy(fresh) };
-      if (holding.has(agent) && !(await unstick(agent))) return { block: true, reason: busy(fresh) };
+      if (waiting(agent).length > 0) return refuse(busy(fresh));
+      if (holding.has(agent) && !(await unstick(agent))) return refuse(busy(fresh));
       // Held before anything more is awaited, so a second start for the helper meanwhile, a call or a due job, finds it held.
-      if (holding.has(agent) || waiting(agent).length > 0) return { block: true, reason: busy(fresh) };
+      if (holding.has(agent) || waiting(agent).length > 0) return refuse(busy(fresh));
       hold(agent, event.toolCallId);
       const now = await status();
-      if (now === undefined) { letGo(event.toolCallId); return { block: true, reason: unread(fresh) }; }
-      if (now.held.has(agent)) { letGo(event.toolCallId); return { block: true, reason: busy(fresh) }; }
+      if (now === undefined) { letGo(event.toolCallId); return refuse(unread(fresh)); }
+      if (now.held.has(agent)) { letGo(event.toolCallId); return refuse(busy(fresh)); }
       return undefined;
     }
-    const back = resumed(event.input);
+    const back = resumed(input);
     if (back === undefined) return undefined;
     const known = agentOfRun.get(back);
-    if (known === GENERAL) return undefined;
     // The same job going on: a resume of the run that holds the helper.
     if (known !== undefined && holding.get(known)?.run === back) return undefined;
     const now = await status();
-    if (now === undefined) return { block: true, reason: unread(known ?? "the helper") };
+    if (now === undefined) return refuse(unread(known ?? "the helper"));
     const run = now.runs.get(back);
     if (run !== undefined && HOLDING.has(run.state)) return undefined;
     // A run that ended, brought back, is a new job for its helper: checked and held with nothing awaited between.
-    const agents = [...(run?.agents ?? (known === undefined ? [] : [known]))].filter((agent) => agent !== GENERAL);
+    const agents = [...(run?.agents ?? (known === undefined ? [] : [known]))];
     const taken = agents.find((agent) => holding.has(agent) || now.held.has(agent) || waiting(agent).length > 0);
-    if (taken !== undefined) return { block: true, reason: busy(taken) };
+    if (taken !== undefined) return refuse(busy(taken));
     for (const agent of agents) hold(agent, event.toolCallId);
     return undefined;
   });
 
   pi.on("tool_result", (event) => {
+    const refused = refusals.get(event.toolCallId);
+    if (refused !== undefined) { refusals.delete(event.toolCallId); return refusedResult(refused); }
     const agent = holder.get(event.toolCallId);
     if (agent !== undefined && holding.get(agent)?.run === undefined) { letGo(event.toolCallId); void kick(agent); }
   });
@@ -278,9 +291,10 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   pi.events.on(STARTED, (data) => {
     const event = record(data);
     const run = text(event["id"]);
-    const agent = text(event["agent"]);
     const by = text(event["toolCallId"]);
-    if (run === undefined || agent === undefined) return;
+    // A helper a workflow starts is a step of the workflow's job, which holds the general helper; it holds nothing of its own.
+    if (run === undefined || text(event["parentWorkflowRunId"]) !== undefined) return;
+    const agent = (event["mode"] === "workflow" ? undefined : text(event["agent"])) ?? GENERAL;
     agentOfRun.set(run, agent);
     kept(agentOfRun);
     if (by === undefined) return;
@@ -322,7 +336,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     void kick(agent);
   });
 
-  pi.on("session_shutdown", () => { holding.clear(); holder.clear(); line.clear(); keyOf.clear(); jobOfRun.clear(); });
+  pi.on("session_shutdown", () => { holding.clear(); holder.clear(); line.clear(); keyOf.clear(); jobOfRun.clear(); refusals.clear(); });
 }
 
 export default function (pi: ExtensionAPI): void {

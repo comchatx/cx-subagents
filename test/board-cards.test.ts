@@ -46,7 +46,9 @@ function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) =
     result: (toolCallId: string) => fire("tool_result", { type: "tool_result", toolCallId }),
     started: (data: Record<string, unknown>) => bus.emit(STARTED, data),
     complete: (data: Record<string, unknown>) => bus.emit(COMPLETE, data),
-    files: (place = tab) => (existsSync(place) ? readdirSync(place).sort() : []),
+    // The jobs' cards; a helper's own file (`agent-<name>.md`) beside them is read on its own.
+    files: (place = tab) => (existsSync(place) ? readdirSync(place).filter((name) => name.includes("-subagent-")).sort() : []),
+    helper: (agent: string, place = tab) => { const file = join(place, `agent-${agent}.md`); return existsSync(file) ? readFileSync(file, "utf8") : undefined; },
     card: (name: string, place = tab) => readCard(name, readFileSync(join(place, name), "utf8")),
     /** What cx's model reads of these messages, after the extension's `context` hook. */
     context: (messages: Record<string, unknown>[]): Record<string, unknown>[] => {
@@ -86,10 +88,12 @@ it("puts a helper in its own tab at its start: at work, the task's first line it
   s.started({ id: "run-1", toolCallId: "c1", agent: "helper", asyncDir: "/nowhere/run-1" });
   expect(s.files()).toEqual(["20261105-093000-subagent-run-1.md"]);
   expect(s.card("20261105-093000-subagent-run-1.md")).toEqual({
-    file: "20261105-093000-subagent-run-1.md", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
+    file: "20261105-093000-subagent-run-1.md", agent: "helper", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
   });
   // Nothing goes to the person's to-do places any more.
   expect(readdirSync(s.person)).toEqual([TAB]);
+  // Its helper has a file of its own where none stood: its name as pi-subagents knows it, its face, when it came, and no instruction.
+  expect(s.helper("helper")).toBe(`---\nkind: "agent"\nagent: "helper"\ntitle: "helper"\nface: 0\nsince: "${new Date(T0).toISOString()}"\n---\n`);
 });
 
 it("leaves cx's call as asked, the card keeping the task: a helper's folder is said in the helper", () => {
@@ -105,25 +109,37 @@ it("leaves cx's call as asked, the card keeping the task: a helper's folder is s
   expect(readdirSync(s.cwd)).toEqual(["board"]);
 });
 
-it("names each helper of one parallel call by its own task, whatever order they start in, and leaves the call's own card pi-subagents' name", () => {
+it("draws one parallel call as one job of the general helper, its helpers that job's steps by their own tasks, done as each ends well", () => {
   const s = session();
   const tasks = ["Price A.\nIn the US.", "Price B.", "Price C."].map((task) => ({ agent: "helper", task }));
   s.call("c1", { workflow: "parallel", args: { tasks } });
   s.started({ id: "run-w", mode: "workflow", agent: "workflow" });
   tasks.forEach((one, at) => s.call(`c1/${at + 1}`, { workflowRunId: "run-w", key: `task-${at + 1}`, ...one }, "subagent_launch"));
   for (const n of [3, 1, 2]) s.started({ id: `run-${n}`, toolCallId: `own-${n}`, mode: "single", agent: "helper", parentWorkflowRunId: "run-w", workflowKey: `task-${n}` });
-  const cards = s.files().map((name) => s.card(name)!);
-  expect(cards.map(({ run, name, task }) => [run, name, task])).toEqual([["run-1", "Price A.", "Price A.\nIn the US."], ["run-2", "Price B.", "Price B."], ["run-3", "Price C.", "Price C."], ["run-w", "workflow", ""]]);
+  expect(s.files()).toEqual(["20261105-093000-subagent-run-w.md"]);
+  const job = () => s.card("20261105-093000-subagent-run-w.md")!;
+  expect([job().agent, job().name, job().steps]).toEqual(["helper", "Price A.", [{ words: "Price C.", state: "now" }, { words: "Price A.", state: "now" }, { words: "Price B.", state: "now" }]]);
+  s.complete({ id: "run-1", state: "complete", success: true });
+  s.complete({ id: "run-3", state: "failed", success: false });
+  expect(job().steps).toEqual([{ words: "Price C.", state: "now" }, { words: "Price A.", state: "done" }, { words: "Price B.", state: "now" }]);
+  expect(job().state).toBe("working");
 });
 
-it("gives each new helper the next face, one after the highest a card holds", () => {
+it("gives each new helper the next face, one after the highest a card or a helper holds, and each job its helper's", () => {
   const s = session();
-  for (const [n, run] of ["run-a", "run-b", "run-c"].entries()) {
+  for (const [n, [run, agent]] of [["run-a", "a"], ["run-b", "b"], ["run-c", "c"], ["run-d", "a"]].entries()) {
     s.clock.at = T0 + n * 1000;
-    s.call(`c${n}`, { task: run });
-    s.started({ id: run, toolCallId: `c${n}` });
+    s.call(`c${n}`, { agent, task: run });
+    s.started({ id: run, toolCallId: `c${n}`, agent });
   }
-  expect(s.files().map((name) => s.card(name)?.face)).toEqual([0, 1, 2]);
+  expect(s.files().map((name) => [s.card(name)?.agent, s.card(name)?.face])).toEqual([["a", 0], ["b", 1], ["c", 2], ["a", 0]]);
+  // A helper whose own package wrote its file keeps the face it was given there.
+  writeFileSync(join(s.tab, "agent-buy-box.md"), '---\nkind: "agent"\nagent: "buy-box"\ntitle: "Buy Box helper"\nface: 7\nsince: "2026-11-20T10:00:00.000Z"\n---\nAsk me first.\n');
+  s.clock.at = T0 + 9000;
+  s.call("c9", { agent: "buy-box", task: "guard" });
+  s.started({ id: "run-g", toolCallId: "c9", agent: "buy-box" });
+  expect(s.card("20261105-093009-subagent-run-g.md")?.face).toBe(7);
+  expect(s.helper("buy-box")).toContain("Ask me first.");
 });
 
 it("ends a card as pi-subagents' result says: done with when and how long, at its time limit, stopped, paused, or failed", () => {
@@ -308,7 +324,7 @@ it("writes on the board the computer names for the asker, where it holds several
   const named = session(["acct_1", "acct_2"], (cwd) => `The person in this session is acct_2. Their board directory is ${join(cwd, "board", "acct_2")}/.`);
   named.call("c1", { task: "the asker's" });
   named.started({ id: "run-1", toolCallId: "c1" });
-  expect(readdirSync(join(named.cwd, "board", "acct_2", TAB))).toEqual(["20261105-093000-subagent-run-1.md"]);
+  expect(readdirSync(join(named.cwd, "board", "acct_2", TAB))).toEqual(["20261105-093000-subagent-run-1.md", "agent-helper.md"]);
   expect(readdirSync(join(named.cwd, "board", "acct_1"))).toEqual([]);
   expect(personDir("/tenant", "The person in this session is acct_9. Their board directory is /tenant/board/acct_9/.")).toBe("/tenant/board/acct_9");
 });

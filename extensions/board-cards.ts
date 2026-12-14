@@ -1,7 +1,8 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { endState, JOB } from "./one-job.js";
+import { copyTasks, ensureHelper, helperFaces, SCHEDULE_TAB, type TaskReader } from "./helper-files.js";
+import { endState, GENERAL, JOB } from "./one-job.js";
 
 export { endState };
 
@@ -69,6 +70,8 @@ const STEP_STATES: Readonly<Record<string, Step["state"]>> = { completed: "done"
 /** A card's facts: the front matter the page reads, the task under it. */
 export type Card = {
   readonly file: string;
+  /** The helper the job was handed to, by pi-subagents' name for it: a plugin's named helper, else cx's general helper (`GENERAL`). */
+  readonly agent?: string;
   readonly name: string;
   readonly face: number;
   readonly state: State;
@@ -104,11 +107,12 @@ type Options = { readonly now?: () => number; readonly boot?: () => string | und
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 
-/** What a `subagent` call asked: its task, or each step's of a chain or a parallel run, as given. */
+/** What a `subagent` call asked: its task, or each step's of a chain or a parallel run, as given, a workflow's in its `args`. */
 function taskOf(input: Record<string, unknown>): string {
   const own = text(input["task"]);
   if (own !== undefined && own.trim() !== "") return own;
-  const steps = [input["tasks"], input["chain"]].flatMap((list) => (Array.isArray(list) ? list : [])).map((step) => text(record(step)["task"]) ?? "").filter((one) => one.trim() !== "");
+  const args = record(input["args"]);
+  const steps = [input["tasks"], input["chain"], args["tasks"], args["chain"]].flatMap((list) => (Array.isArray(list) ? list : [])).map((step) => text(record(step)["task"]) ?? "").filter((one) => one.trim() !== "");
   return steps.join("\n\n");
 }
 
@@ -126,7 +130,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 
 /** A card as its file holds it: front matter with one fact a line, each value as JSON, then the task, cut to what the board reads whole. */
 export function cardText(card: Card): string {
-  const facts: [string, unknown][] = [["kind", "helper"], ["title", card.name], ["face", card.face], ["state", card.state], ["at", iso(card.at)]];
+  const facts: [string, unknown][] = [["kind", "helper"], ...(card.agent === undefined ? [] : [["agent", card.agent] as [string, unknown]]), ["title", card.name], ["face", card.face], ["state", card.state], ["at", iso(card.at)]];
   if (card.ended !== undefined) facts.push(["ended", iso(card.ended)]);
   if (card.took !== undefined) facts.push(["took", card.took]);
   if (card.ran !== undefined) facts.push(["ran", card.ran]);
@@ -170,10 +174,11 @@ export function readCard(file: string, raw: string): ReadCard | undefined {
   const run = text(facts.get("run")) ?? (/-subagent-([A-Za-z0-9_-]+)\.md$/.exec(file)?.[1] ?? "");
   const press = text(facts.get("press"));
   const startedBy = text(facts.get("startedBy"));
+  const agent = text(facts.get("agent"));
   const given = facts.get("steps");
   const steps = Array.isArray(given) ? given.map(record).filter((one) => typeof one["words"] === "string" && ["done", "now", "todo"].includes(String(one["state"]))).map((one) => ({ words: one["words"] as string, state: one["state"] as Step["state"] })) : undefined;
   return {
-    file, name: text(facts.get("title")) ?? "", at, run, task: match[2]!.replace(/\n$/, ""),
+    file, ...(agent === undefined || agent === "" ? {} : { agent }), name: text(facts.get("title")) ?? "", at, run, task: match[2]!.replace(/\n$/, ""),
     ...(state === undefined ? {} : { state }), ...(typeof face === "number" && Number.isInteger(face) ? { face } : {}),
     ...(ended === undefined ? {} : { ended }), ...(typeof took === "number" ? { took } : {}), ...(dir === undefined ? {} : { dir }),
     ...(typeof ran === "number" ? { ran } : {}), ...(since === undefined ? {} : { since }),
@@ -234,8 +239,19 @@ function found(person: string, run: string): ReadCard | undefined {
   return cardsIn(person).filter((card) => card.run === run).at(-1);
 }
 
-/** The next face: one after the highest any card in the tab holds. */
-const nextFace = (person: string): number => cardsIn(person).reduce((most, card) => Math.max(most, (card.face ?? -1) + 1), 0);
+/** The next face: one after the highest any card or helper in the tab holds. */
+const nextFace = (person: string): number => [...cardsIn(person).map((card) => card.face ?? -1), ...helperFaces(tabDir(person))].reduce((most, face) => Math.max(most, face + 1), 0);
+
+/** Where cx-schedule keeps its reader of its task cards; loaded where 定时任务 is installed beside this package. */
+const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
+async function scheduleReader(): Promise<TaskReader | undefined> {
+  try {
+    const module = (await import(SCHEDULE_READER)) as { readCard?: unknown };
+    return typeof module.readCard === "function" ? (module.readCard as TaskReader) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Whether a run was cut by a stop of cx's computer. Where the computer keeps pi-subagents' folder in `/tmp`, a stop clears it, so the run
@@ -480,6 +496,9 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   /** What was added to a message for cx, by the message, so a message reads the same at every request. */
   const added = new Map<string, string>();
   let tabWatch: FSWatcher | undefined;
+  let tasksWatch: FSWatcher | undefined;
+  /** A helper a workflow started: a step of the workflow's job, on its card, by its own run. */
+  const workflowSteps = new Map<string, { readonly parent: string; readonly words: string }>();
   let requests = 0;
   let cwd = process.cwd();
 
@@ -579,14 +598,24 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     mkdirSync(tabDir(person), { recursive: true });
     try { tabWatch = watch(tabDir(person), () => presses(person)); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
     presses(person);
+    // The tasks the helpers run, copied in once now and again at each change of the 后台任务 tab: a copy a change behind mends at the next.
+    void scheduleReader().then((read) => {
+      copyTasks(person, tabDir(person), read);
+      if (read === undefined) return;
+      try {
+        tasksWatch = watch(join(person, SCHEDULE_TAB), () => copyTasks(person, tabDir(person), read));
+        tasksWatch.on("error", () => { tasksWatch?.close(); tasksWatch = undefined; });
+      } catch { /* no 后台任务 tab yet: its tasks are copied at the next start */ }
+    });
   });
   pi.on("agent_end", (_event, ctx) => {
     if (ctx.signal?.aborted !== true) return;
     const person = personDir(ctx.cwd);
-    const working = person === undefined ? 0 : cardsIn(person).filter((card) => (card.state === "working" || card.state === "waiting") && !isCall(card.dir)).length;
+    // Helpers at work, each once: a helper takes one job at a time, and a workflow's job is its general helper's.
+    const working = person === undefined ? 0 : new Set(cardsIn(person).filter((card) => card.state === "working" || card.state === "waiting").map((card) => card.agent ?? (isCall(card.dir) ? GENERAL : card.run))).size;
     if (working > 0) ctx.ui.notify(stillWorking(working), "info");
   });
-  pi.on("session_shutdown", () => { for (const run of [...followers.keys()]) unfollow(run); tabWatch?.close(); tabWatch = undefined; });
+  pi.on("session_shutdown", () => { for (const run of [...followers.keys()]) unfollow(run); tabWatch?.close(); tabWatch = undefined; tasksWatch?.close(); tasksWatch = undefined; });
   pi.on("tool_call", (event, ctx) => {
     cwd = ctx.cwd;
     const input = record(event.input);
@@ -643,6 +672,14 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const toolCallId = text(event["toolCallId"]);
     const dir = text(event["asyncDir"]);
     const at = startOf(dir) ?? now();
+    // A helper a workflow starts is a step of the workflow's one job, on its card: no card of its own.
+    const parent = text(event["parentWorkflowRunId"]);
+    if (parent !== undefined) {
+      const words = firstLine(asked.get(launchOf(parent, event["workflowKey"])) ?? "") || (text(event["agent"]) ?? GENERAL);
+      workflowSteps.set(run, { parent, words });
+      update(person, parent, (card) => ({ ...card, steps: [...(card.steps ?? []), { words, state: "now" }] }));
+      return;
+    }
     // A run continued from another starts with no call of its own; while one resume alone is asked, the run is that one's, on its card.
     const continued = toolCallId === undefined && resuming.size === 1 ? found(person, [...resuming.values()][0]!.from) : undefined;
     if (continued !== undefined) {
@@ -655,10 +692,13 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const own = asked.get(launchOf(event["parentWorkflowRunId"], event["workflowKey"])) ?? (toolCallId === undefined ? undefined : asked.get(toolCallId));
     const task = own ?? (running.size === 1 ? asked.get([...running][0]!) : undefined) ?? "";
     const before = found(person, run);
+    // The job's helper: the run's agent; a workflow's own run, which names none, is its general helper's. Its face is its helper's.
+    const agent = before?.agent ?? (event["mode"] === "workflow" ? undefined : text(event["agent"])) ?? GENERAL;
+    const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at) ?? nextFace(person);
     write(person, {
-      file: before?.file ?? `${stamp(at)}${suffix(run)}`,
-      name: before?.name || firstLine(task) || (text(event["agent"]) ?? "subagent"),
-      face: before?.face ?? nextFace(person), state: "working", at, ran: 0, since: at, run, task, ...(dir === undefined ? {} : { dir }),
+      file: before?.file ?? `${stamp(at)}${suffix(run)}`, agent,
+      name: before?.name || firstLine(task) || agent,
+      face, state: "working", at, ran: 0, since: at, run, task, ...(dir === undefined ? {} : { dir }),
     });
     if (dir !== undefined) follow(person, run, dir);
   });
@@ -668,6 +708,16 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const run = text(event["id"]) ?? text(event["runId"]);
     const person = personDir(cwd);
     if (run === undefined || person === undefined) return;
+    // A workflow's step ended: done on the job's card where it ended well; one that did not stays in work, and is drawn cut once the job ends.
+    const step = workflowSteps.get(run);
+    if (step !== undefined) {
+      workflowSteps.delete(run);
+      if (endState(event) === "done") update(person, step.parent, (card) => {
+        const at = (card.steps ?? []).findIndex((one) => one.words === step.words && one.state === "now");
+        return at < 0 ? card : { ...card, steps: (card.steps ?? []).map((one, n) => (n === at ? { ...one, state: "done" as const } : one)) };
+      });
+      return;
+    }
     // The run's end reads its log once more, for the lines written since the last look; where the log stopped at its bound, what the
     // helper wrote and read after it is taken from its session file.
     followers.get(run)?.read();
@@ -684,7 +734,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const took = (card?.ran ?? 0) + Math.max(0, Math.round(span / 1000));
     const dir = card?.dir ?? text(event["asyncDir"]);
     write(person, {
-      file: card?.file ?? `${stamp(ended)}${suffix(run)}`, name: card?.name || (text(event["agent"]) ?? "subagent"), face: card?.face ?? nextFace(person),
+      file: card?.file ?? `${stamp(ended)}${suffix(run)}`, ...(card?.agent === undefined ? {} : { agent: card.agent }), name: card?.name || (text(event["agent"]) ?? "subagent"), face: card?.face ?? nextFace(person),
       // A run a stop cut, its card marked `off` at the start, ends here as pi-subagents' own reconciliation fails it: it stays `off`.
       state: card?.state === "off" ? "off" : endState(event), at: card?.at ?? ended, ended, took, ran: took, run, task: card?.task ?? "", ...(dir === undefined ? {} : { dir }),
       ...withReport(card?.files, event, cwd), ...(card?.reads === undefined ? {} : { reads: card.reads }), ...(card?.steps === undefined ? {} : { steps: card.steps }),
