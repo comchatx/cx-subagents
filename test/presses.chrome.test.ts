@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
 
@@ -44,11 +45,17 @@ const bridge = (refuse: boolean) => `<script>
 
 let server: Server;
 let address = "";
+/**
+ * The theme's values, which the board hands every page: ▶ and × take their size from them (`--space-7`), and without them a press at ▶
+ * lands on the switch. `theme.json` is cx-schedule's `test/rig/theme.json` (main 9e62ea72d307), the platform's `theme.css` as read there.
+ */
+const THEME = JSON.parse(readFileSync(join(import.meta.dirname, "theme.json"), "utf8")) as Record<"light", Record<string, string>>;
+const theme = `<style>:root { ${Object.entries(THEME.light).map(([name, value]) => `${name}: ${value};`).join(" ")} }</style>`;
 beforeAll(async () => {
   const html = readFileSync(new URL("../page/helpers.html", import.meta.url), "utf8");
   server = createServer((request, response) => {
     const refuse = new URL(request.url ?? "/", "http://presses.invalid").searchParams.has("refuse");
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html.replace('<body class="kit">', `<body class="kit">${bridge(refuse)}`));
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html.replace('<body class="kit">', `<body class="kit">${bridge(refuse)}${theme}`));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const where = server.address();
