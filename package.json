@@ -79,8 +79,7 @@
         "en": "Helpers"
       },
       "commands": [
-        "cron",
-        "cx-schedule"
+        "cron"
       ]
     },
     "builds": [

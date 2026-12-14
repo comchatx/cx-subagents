@@ -612,7 +612,9 @@
       const context = host.context?.() ?? {};
       const onOrg = context.board === "organization";
       // ▶ stands only on a task that is on and neither at work nor waiting in its helper's line.
-      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued";
+      // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
+      // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
+      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
@@ -1156,8 +1158,8 @@
   /**
    * The tasks a helper runs: the 后台任务 page's row (`task-row.js`, cx-schedule's, taken in whole above), fitted to a card, for each copy
    * cx Helpers keeps of a task card that names a helper as its `runner` (`task-<id>.md`). A copy is drawn here alone; its keys call the
-   * scheduler's `/cron run|enable|disable|delete <id>`, then cx-schedule's `/cx-schedule sync`, and the copy follows the card the sync
-   * writes. With 定时任务 not installed there is no copy and no block.
+   * scheduler's `/cron run|enable|disable|delete <id>`, and the copy follows the card cx-schedule's watch of the scheduler's folder writes.
+   * With 定时任务 not installed there is no copy and no block.
    */
   const tkTasks = new Map(), tkCalling = new Map(), tkAnswered = new Map();
   /** Whether the board lets the page call a command; one that cannot leaves the rows without keys. */
@@ -1167,22 +1169,18 @@
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   const tkRefused = (error) => { say(rows.words().notDone); if (error?.message === "unavailable") tkKeyed = false; };
   /**
-   * A press: the scheduler's command and after it the package's sync, both at the press itself, since the board refuses a command a page
-   * makes later than a press, and pi runs them in the order they come. A row takes each press as it comes and is drawn with each press out
-   * over its copy; then, refused or not, drawn as the next read finds it. The answer is the scheduler command's: a refused command is said;
-   * a sync refused or cut off is not, pi having taken the press.
+   * A press: the scheduler's command at the press itself, since the board refuses a command a page makes later than a press; pi runs a
+   * row's commands in the order they come. A row takes each press as it comes and is drawn with each press out over its copy; then,
+   * refused or not, drawn as the next read finds it. A refused command is said.
    */
   async function tkPress(one, press) {
     if (!tkKeyed) return false;
     const mine = { press, done: false };
     tkCalling.set(one.file, [...(tkCalling.get(one.file) ?? []), mine]);
     draw();
-    const asked = board.command("cron", `${VERBS[press]} ${one.id}`);
-    const synced = board.command("cx-schedule", "sync").catch(() => undefined);
     let granted = true;
-    try { await asked; } catch (error) { granted = false; tkRefused(error); }
+    try { await board.command("cron", `${VERBS[press]} ${one.id}`); } catch (error) { granted = false; tkRefused(error); }
     if (granted && press === "delete") tkGone.add(one.file);
-    await synced;
     mine.done = true;
     tkAnswered.set(one.file, reads);
     await read();

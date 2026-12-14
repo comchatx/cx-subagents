@@ -13,9 +13,9 @@ const HOLD = 10_000;
  * copy stands on the card. Each command is kept in `window.called` as it is asked and answered `HOLD` ms later; `/cron disable|enable`
  * then writes the copy off or on, `/cron delete` takes it away, and the board says the files changed. How the board answers is scripted
  * apart from the copy, by the address: `refuse`, the first `/cron` refused and not done; `late`, the first `/cron` done and answered
- * refused; `sync`, each `/cx-schedule sync` refused. `window.drop()` deletes task A from another place: its copy goes and the board says so.
+ * refused. `window.drop()` deletes task A from another place: its copy goes and the board says so.
  */
-const bridge = (script: { readonly refuse: boolean; readonly late: boolean; readonly sync: boolean }) => `<script>
+const bridge = (script: { readonly refuse: boolean; readonly late: boolean }) => `<script>
 (() => {
   const heard = new Map(), files = new Map();
   let stamp = 1000, first = true;
@@ -50,7 +50,7 @@ const bridge = (script: { readonly refuse: boolean; readonly late: boolean; read
         if (verb === "delete") files.delete("task-A.md");
       }
       told();
-      if ((firstCron && script.late) || (name === "cx-schedule" && script.sync)) throw new Error("command_error");
+      if (firstCron && script.late) throw new Error("command_error");
       return { ok: true };
     },
   };
@@ -69,7 +69,7 @@ beforeAll(async () => {
   const html = readFileSync(new URL("../page/helpers.html", import.meta.url), "utf8");
   server = createServer((request, response) => {
     const asked = new URL(request.url ?? "/", "http://presses.invalid").searchParams;
-    const script = { refuse: asked.has("refuse"), late: asked.has("late"), sync: asked.has("sync") };
+    const script = { refuse: asked.has("refuse"), late: asked.has("late") };
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html.replace('<body class="kit">', `<body class="kit">${bridge(script)}${theme}`));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -81,6 +81,7 @@ afterAll(async () => { await new Promise((done) => server.close(done)); });
 type Browser = Awaited<ReturnType<typeof chrome>>;
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const SWITCH = `document.querySelector('[id="schedule-A.md"] [data-act="tk-switch"]')`;
+const PLAY = `document.querySelector('[id="schedule-A.md"] [data-act="tk-run"]') !== null`;
 /**
  * Task A's keys on the helper's card pressed by the pointer, as the browser's own input, in order: `switch` at the point the switch was
  * first found, so a second press lands where the first did; `run` at ▶ as it stands then.
@@ -108,28 +109,30 @@ async function walk(query: string, acts: readonly ("switch" | "run")[], width = 
     await browser.open(`${address}?${query}`);
     await pause(800);
     await presses(browser, acts);
+    const playOut = await browser.evaluate<boolean>(PLAY);
     await quiet(browser);
-    return await browser.evaluate<{ on: string | null; cron: string[] }>(`({ on: ${SWITCH}?.getAttribute("aria-checked") ?? null, cron: window.called.filter((one) => one.startsWith("cron ")) })`);
+    return { playOut, ...await browser.evaluate<{ on: string | null; cron: string[]; play: boolean; synced: number }>(`({ on: ${SWITCH}?.getAttribute("aria-checked") ?? null,
+      cron: window.called.filter((one) => one.startsWith("cron ")), play: ${PLAY}, synced: window.called.filter((one) => one.startsWith("cx-schedule ")).length })`) };
   } finally { await browser.close(); }
 }
 const LONG = 150_000;
 
 for (const width of [384, 288]) {
-  it.skipIf(at === undefined)(`sends off, on and run in the order pressed on a helper's card, the task ending on and run, where ▶ is pressed after its switch is pressed off and on before the first answer comes, at ${String(width)} px`, async () => {
-    expect(await walk("", ["switch", "switch", "run"], width)).toEqual({ on: "true", cron: ["cron disable A", "cron enable A", "cron run A"] });
+  it.skipIf(at === undefined)(`draws no ▶ on a helper's card while its switch pressed off and on is out, and ▶ once the on is answered, at ${String(width)} px`, async () => {
+    expect(await walk("", ["switch", "switch"], width)).toEqual({ playOut: false, on: "true", cron: ["cron disable A", "cron enable A"], play: true, synced: 0 });
   }, LONG);
 }
 
 it.skipIf(at === undefined)("turns a helper's task on again when its switch on the card is pressed off and on before the first answer comes", async () => {
-  expect(await walk("", ["switch", "switch"])).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"] });
+  expect(await walk("", ["switch", "switch"])).toEqual({ playOut: false, on: "true", cron: ["cron disable A", "cron enable A"], play: true, synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("sends each of off, on and off on the card at its own press before the first answer comes, the task ending off", async () => {
-  expect(await walk("", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"] });
+  expect(await walk("", ["switch", "switch", "switch"])).toEqual({ playOut: false, on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"], play: false, synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("sends the presses made on the card after a press the board refuses, each at its own press, the task ending as the last asked", async () => {
-  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"] });
+  expect(await walk("refuse", ["switch", "switch", "switch"])).toEqual({ playOut: false, on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"], play: false, synced: 0 });
 }, LONG);
 
 /** Task A's switch on the card pressed off, then on four seconds later while the off is out; `meanwhile` runs between. */
@@ -143,23 +146,24 @@ async function offThenOn(query: string, meanwhile = "") {
     await presses(browser, ["switch"]);
     if (meanwhile !== "") await browser.evaluate(meanwhile);
     await quiet(browser);
-    return await browser.evaluate<{ on: string | null; next: boolean; cron: string[] }>(`({ on: ${SWITCH}?.getAttribute("aria-checked") ?? null,
-      next: document.querySelector('[id="schedule-A.md"] .tk-fact[data-step="todo"]') !== null, cron: window.called.filter((one) => one.startsWith("cron ")) })`);
+    return await browser.evaluate<{ on: string | null; next: boolean; cron: string[]; synced: number }>(`({ on: ${SWITCH}?.getAttribute("aria-checked") ?? null,
+      next: document.querySelector('[id="schedule-A.md"] .tk-fact[data-step="todo"]') !== null, cron: window.called.filter((one) => one.startsWith("cron ")),
+      synced: window.called.filter((one) => one.startsWith("cx-schedule ")).length })`);
   } finally { await browser.close(); }
 }
 
-it.skipIf(at === undefined)("sends the on pressed on the card while the off is out where the off's sync is refused, the task ending on with its next run", async () => {
-  expect(await offThenOn("sync")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
+it.skipIf(at === undefined)("turns a helper's task off and on again on the card, the on pressed four seconds after the off, with no sync sent", async () => {
+  expect(await offThenOn("")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"], synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("sends the on pressed on the card while the off is out where the off is answered refused after it was done", async () => {
-  expect(await offThenOn("late")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
+  expect(await offThenOn("late")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"], synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("sends the on pressed on the card while the off is out where the off is refused and the task stayed on, the task ending on", async () => {
-  expect(await offThenOn("refuse")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"] });
+  expect(await offThenOn("refuse")).toEqual({ on: "true", next: true, cron: ["cron disable A", "cron enable A"], synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("leaves no row on the card where the task is deleted from another place after the on pressed while the off is out", async () => {
-  expect(await offThenOn("", "window.drop()")).toEqual({ on: null, next: false, cron: ["cron disable A", "cron enable A"] });
+  expect(await offThenOn("", "window.drop()")).toEqual({ on: null, next: false, cron: ["cron disable A", "cron enable A"], synced: 0 });
 }, LONG);

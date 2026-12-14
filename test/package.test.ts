@@ -83,8 +83,8 @@ it("the card's name is comchatx.name, the one signed on 2026-11-11", () => {
 
 it("declares its own tab on the board, the folder helpers, 帮手 in Chinese and Helpers in English, drawn by its own page", () => {
   const field = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { comchatx: { board?: unknown } }).comchatx;
-  // Its page calls the scheduler's `/cron` and 定时任务's `/cx-schedule sync` for the tasks a helper runs, and no other command.
-  expect(field.board).toEqual({ tab: "helpers", page: "page/helpers.html", name: { zh: "帮手", en: "Helpers" }, commands: ["cron", "cx-schedule"] });
+  // Its page calls the scheduler's `/cron` for the tasks a helper runs, and no other command.
+  expect(field.board).toEqual({ tab: "helpers", page: "page/helpers.html", name: { zh: "帮手", en: "Helpers" }, commands: ["cron"] });
   // The address part of the tab, read from the manifest: lowercase letters, digits and hyphens alone, in no interface language.
   expect((field.board as { tab: string }).tab).toMatch(/^[a-z0-9-]+$/);
 });
