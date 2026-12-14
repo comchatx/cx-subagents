@@ -69,50 +69,38 @@ const agentName = (value: unknown): string | undefined => text(value)?.trim();
 const kept = <K, V>(map: Map<K, V>): void => { for (const old of map.keys()) { if (map.size <= KEPT) return; map.delete(old); } };
 
 /**
- * The helper a `subagent` call starts a new job for: a single run's `agent`; the general helper for a workflow, in any of its forms
- * (`true` for the reply's script, a script's path, or a saved workflow's name), the whole workflow one job however many children it
- * starts. A call with an `action` manages runs (a `resume` is read by `resumed`). pi-subagents 0.90.0 refuses any other `workflow`, and
- * the old top-level `tasks` and `chain`, as input errors, so they are left to it.
+ * pi-subagents 0.90.0's `subagent` actions that start no work: its `SUBAGENT_ACTIONS` (`src/shared/types.js:133`, not exported by the
+ * package) less `STARTS`. A call with one of these is admitted without a helper; any other call, with no action or an action not listed
+ * here, is admitted by its owner.
+ */
+export const STARTS_NOTHING: ReadonlySet<string> = new Set([
+  "list", "get", "models", "children.list", "guide", "validate", "create", "update", "delete", "eject", "disable", "enable", "reset",
+  "mission.create", "mission.list", "mission.show", "mission.update", "mission.resolve-decision", "mission.attach-run", "mission.close",
+  "worktree.discard", "worktree.cleanup", "lane.status", "lane.recordMerge", "lane.recordSupersession", "refine.show", "refine.rollback",
+  "inspector.open", "inspector.command", "inspector.status", "inspector.close", "project.open", "project.status", "project.close", "status",
+  "debug.run", "grant-spawn-budget", "interrupt", "steer", "stop", "command.status", "command.yield", "command.cancel", "dismiss", "doctor",
+  "watchdog.status", "watchdog.check", "watchdog.configure", "watchdog.recommend-model", "schedule.create", "schedule.list",
+  "schedule.show", "schedule.history", "schedule.pause", "schedule.resume", "schedule.delete",
+]);
+
+/** pi-subagents 0.90.0's `subagent` actions that can start work: a run brought back, an agent's refinement, a schedule run now. */
+export const STARTS: readonly string[] = Object.freeze(["resume", "refine", "schedule.run", "schedule.run-due"]);
+
+/**
+ * The helper that owns a `subagent` call that can start work: the helper it names in `agent`, else the general helper, whatever else
+ * the call holds. A call that starts nothing has none, and a `resume` is read by `resumed`, by the run it brings back.
  */
 export function agentOf(input: unknown): string | undefined {
   const call = record(input);
-  if (text(call["action"]) !== undefined) return undefined;
-  if (isWorkflow(call)) return GENERAL;
-  return agentName(call["agent"]);
-}
-const isWorkflow = (call: Record<string, unknown>): boolean => call["workflow"] === true || text(call["workflow"]) !== undefined;
-/** A saved workflow's name, as pi-subagents tells it from a script's path (`isWorkflowScriptPath`, 0.90.0, mirrored as `agentName` is). */
-const namedWorkflow = (call: Record<string, unknown>): string | undefined => {
-  const name = text(call["workflow"]);
-  return name === undefined || name === "true" || name.includes("/") || name.includes("\\") ? undefined : name.trim();
-};
-/** pi-subagents 0.90.0's own saved workflows (`WORKFLOW_RESOURCES`, `src/workflows/workflow-resources.js:176`, not exported). */
-const BUILT_IN_WORKFLOWS: ReadonlySet<string> = new Set(["review", "run-ci", "parallel"]);
-/**
- * Whether pi-subagents would find a saved workflow by this name: one of its own, or one a package registered for this session in its
- * shared registry (`registry()`, the same file). An unknown name fails before anything starts, so a call for it is no job. A registry
- * that does not read as 0.90.0 writes it counts every name as known.
- */
-export function knownWorkflow(name: string, session: string | undefined): boolean {
-  if (BUILT_IN_WORKFLOWS.has(name)) return true;
-  const shared = record((globalThis as Record<symbol, unknown>)[Symbol.for("pi-subagents.workflow-resources.v1")]);
-  if (Object.keys(shared).length === 0) return false;
-  if (!(shared["bySession"] instanceof Map)) return true;
-  const mine: unknown = session === undefined ? undefined : shared["bySession"].get(session);
-  return mine instanceof Map ? mine.has(name) : false;
+  const action = text(call["action"]);
+  if (action !== undefined && (STARTS_NOTHING.has(action) || action === "resume")) return undefined;
+  return agentName(call["agent"]) ?? GENERAL;
 }
 
-/**
- * A refused call, made a harmless one, so pi runs no job and its result is then the refusal's words (`refusedResult`): a blocked call
- * would reach cx's chat as a failed step; this is a step done. A workflow call keeps its input and becomes pi-subagents' `validate`,
- * which reads the script and starts nothing, so a wrong one is still said wrong (`checked`); any other becomes its read-only `status`.
- * pi-subagents' `validate` takes no saved workflow's name: a name it would not find is let through before this, as no job.
- */
-export function asStatus(input: Record<string, unknown>): { readonly checked: boolean } {
-  if (text(input["action"]) === undefined && isWorkflow(input) && namedWorkflow(input) === undefined) { input["action"] = "validate"; return { checked: true }; }
+/** A refused call, made pi-subagents' read-only `status`, so pi runs no job and its result is then the refusal's words (`refusedResult`). */
+export function asStatus(input: Record<string, unknown>): void {
   for (const key of Object.keys(input)) delete input[key];
   input["action"] = "status";
-  return { checked: false };
 }
 export const refusedResult = (reason: string): { content: { type: "text"; text: string }[]; isError: false; details: { mode: "management"; refused: true; results: [] } } =>
   ({ content: [{ type: "text", text: reason }], isError: false, details: { mode: "management", refused: true, results: [] } });
@@ -168,7 +156,7 @@ export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
  * One helper, one job. A helper is held from the moment a job for it is let through, before anything is awaited, until pi-subagents
  * says that job's run ended; pi-subagents' own status, read after, holds it too for a run this package did not let through. cx's call
  * for a held helper, or one with jobs waiting, is refused with `busy`, and cx judges what to do (decision D233); an unreadable status
- * refuses with `unread`. A refusal is no failed step: the call runs as pi-subagents' read-only `status`, a workflow as its `validate`, and its result is the words, unless its input was wrong. A job another package asks for on `RUN` waits in that helper's line, keyed by its task, a task already waiting
+ * refuses with `unread`. A refusal is no failed step: the call runs as pi-subagents' read-only `status` and its result is the words, whatever else the call held. A job another package asks for on `RUN` waits in that helper's line, keyed by its task, a task already waiting
  * added once; when the helper is free the first in line starts, by pi-subagents' own `spawn`, with no turn of cx's. `GENERAL` is held as
  * any helper is; a call that runs several helpers at once is one job of it. A job is admitted by the name it was
  * given. Where a start or a run's end meets a hold, pi-subagents is asked once whether anything runs behind it, and a hold it says
@@ -177,8 +165,8 @@ export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
 export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const askMs = bounds.askMs ?? 5_000;
   const staleMs = bounds.staleMs ?? 30_000;
-  /** The calls refused, by id, with the words their result is given, and whether pi-subagents checked the call's input first. */
-  const refusals = new Map<string, { readonly reason: string; readonly checked: boolean }>();
+  /** The calls refused, by id, with the words their result is given. */
+  const refusals = new Map<string, string>();
   /** The helper each job let through holds, by who asked: a `subagent` call's id or `rpc-spawn-<requestId>`; since when; its run once it starts. */
   const holding = new Map<string, { by: string; since: number; run?: string }>();
   const holder = new Map<string, string>();
@@ -280,13 +268,10 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     drain(agent);
   };
 
-  pi.on("tool_call", async (event, ctx) => {
+  pi.on("tool_call", async (event) => {
     if (event.toolName !== SUBAGENT_TOOL) return undefined;
     const input = event.input as Record<string, unknown>;
-    // A saved workflow pi-subagents would not find starts nothing: its own error says so, busy or not.
-    const name = text(input["action"]) === undefined ? namedWorkflow(input) : undefined;
-    if (name !== undefined && !knownWorkflow(name, ctx?.sessionManager?.getSessionId?.() ?? undefined)) return undefined;
-    const refuse = (reason: string): undefined => { refusals.set(event.toolCallId, { reason, ...asStatus(input) }); kept(refusals); return undefined; };
+    const refuse = (reason: string): undefined => { asStatus(input); refusals.set(event.toolCallId, reason); kept(refusals); return undefined; };
     const fresh = agentOf(input);
     if (fresh !== undefined) {
       const agent = fresh;
@@ -319,8 +304,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
 
   pi.on("tool_result", (event) => {
     const refused = refusals.get(event.toolCallId);
-    // A call that is wrong is said wrong, busy or not: the refusal is for one that would otherwise have started.
-    if (refused !== undefined) { refusals.delete(event.toolCallId); return refused.checked && event.isError ? undefined : refusedResult(refused.reason); }
+    if (refused !== undefined) { refusals.delete(event.toolCallId); return refusedResult(refused); }
     const agent = holder.get(event.toolCallId);
     if (agent !== undefined && holding.get(agent)?.run === undefined) { letGo(event.toolCallId); void kick(agent); }
   });

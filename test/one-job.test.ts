@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readCard, TAB, type ReadCard } from "../extensions/board-cards.js";
-import { agentOf, busy, GENERAL, knownWorkflow, readStatus, resumed, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+import { agentOf, busy, GENERAL, readStatus, resumed, RUN, RUN_STATE, STARTS, STARTS_NOTHING, type RunState } from "../extensions/one-job.js";
 import { Box, firstUser, said, scriptedModel, type Answer } from "./world.js";
 
 const PERSON = "acct_7Qm2";
@@ -86,18 +86,13 @@ const order = (tab: string, markers: readonly string[]) => markers.map((marker) 
 
 it("reads the job a call starts, the run a resume continues, and what a status reply says, by pi-subagents' canonical names", () => {
   expect(agentOf({ agent: "buy-box", task: "Check" })).toBe("buy-box");
-  expect([agentOf({ action: "resume", id: "r1", agent: "buy-box" }), agentOf({ agent: "null" }), agentOf(undefined)]).toEqual([undefined, undefined, undefined]);
-  // A workflow, in each of its forms, is one job of the general helper; any other `workflow`, and the old top-level `tasks` and `chain`, are pi-subagents' input errors.
-  expect([agentOf({ workflow: "./sweep.js" }), agentOf({ workflow: "parallel", args: { tasks: [] } }), agentOf({ workflow: true })]).toEqual([GENERAL, GENERAL, GENERAL]);
-  expect([agentOf({ tasks: [{ agent: "buy-box", task: "a" }] }), agentOf({ chain: [{ agent: "helper", task: "b" }] }), agentOf({ workflow: false }), agentOf({ workflow: { steps: [] } }), agentOf({})]).toEqual([undefined, undefined, undefined, undefined, undefined]);
-  // A saved workflow's name is known where pi-subagents would find it: its own, or one registered for this session.
-  const key = Symbol.for("pi-subagents.workflow-resources.v1");
-  const shared = globalThis as Record<symbol, unknown>;
-  const before = shared[key];
-  try {
-    shared[key] = { version: 1, bySession: new Map([["s1", new Map([["sweep", {}]])]]) };
-    expect([knownWorkflow("parallel", undefined), knownWorkflow("sweep", "s1"), knownWorkflow("sweep", "s2"), knownWorkflow("cx-missing-workflow", "s1")]).toEqual([true, true, false, false]);
-  } finally { shared[key] = before; }
+  expect([agentOf({ action: "resume", id: "r1", agent: "buy-box" }), agentOf({ agent: "null" }), agentOf(undefined)]).toEqual([undefined, GENERAL, GENERAL]);
+  // A call that can start work is the named helper's, else the general helper's, whatever else it holds.
+  expect([agentOf({ workflow: "./sweep.js" }), agentOf({ workflow: "parallel", args: { tasks: [] } }), agentOf({ workflow: true }), agentOf({ workflow: "false", agent: "helper" }), agentOf({ options: { script: "return 1;" } })]).toEqual([GENERAL, GENERAL, GENERAL, GENERAL, GENERAL]);
+  expect([agentOf({ tasks: [{ agent: "buy-box", task: "a" }] }), agentOf({ workflow: { steps: [] } }), agentOf({}), agentOf({ agent: "buy-box", workflow: "parallel" })]).toEqual([GENERAL, GENERAL, GENERAL, "buy-box"]);
+  // An action that starts nothing has no owner; one that can, or one not known, has.
+  expect([agentOf({ action: "status" }), agentOf({ action: "stop", id: "r" }), agentOf({ action: "validate", workflow: true })]).toEqual([undefined, undefined, undefined]);
+  expect([agentOf({ action: "refine", agent: "buy-box" }), agentOf({ action: "schedule.run", id: "s" }), agentOf({ action: "schedule.run-due" }), agentOf({ action: "a-later-action" })]).toEqual(["buy-box", GENERAL, GENERAL, GENERAL]);
   expect([resumed({ action: "resume", id: "r1" }), resumed({ action: "resume", runId: "r2" }), resumed({ agent: "buy-box" })]).toEqual(["r1", "r2", undefined]);
   // As pi-subagents 0.90.0 answers `status`: the fleet's resolved agents, each run's steps with theirs, the label not read as a name.
   const reply = { success: true, data: {
@@ -116,6 +111,12 @@ it("reads the job a call starts, the run a resume continues, and what a status r
   expect(read.full).toBe(true);
   expect(read.runs.get("c")).toEqual({ state: "complete", agents: new Set(["oracle"]) });
   expect([readStatus({ success: false }), readStatus({ success: true, data: {} })]).toEqual([undefined, undefined]);
+});
+
+it("knows each action of the installed pi-subagents as one that starts work or one that starts nothing", () => {
+  const source = readFileSync(join("node_modules", "pi-subagents", "src", "shared", "types.js"), "utf8");
+  const listed = /export const SUBAGENT_ACTIONS = (\[[^\]]*\]);/.exec(source)?.[1];
+  expect([...(JSON.parse(listed ?? "[]") as string[])].sort()).toEqual([...STARTS_NOTHING, ...STARTS].sort());
 });
 
 it("refuses a second job for a named helper while it works, and starts another helper meanwhile", async () => {
@@ -186,7 +187,7 @@ it("holds the general helper for a workflow by its own run, whatever its childre
   expect([flow.state, due!.at! >= flow.ended!, ran(model, "JOB-NEW")]).toEqual(["done", true, 0]);
 }, 180_000);
 
-it("says a call's input is wrong whether its helper is free or busy, and refuses as busy only a call that would have started", async () => {
+it("says a call's input is wrong while its helper is free, and refuses any call for it as busy while it works", async () => {
   let turn = 0;
   const missing = { functionCall: { name: "subagent", args: { workflow: "cx-missing-workflow" } } };
   const { box } = await boxWith((body) => {
@@ -199,9 +200,30 @@ it("says a call's input is wrong whether its helper is free or busy, and refuses
   box.prompt("Check each in turn.");
   await box.until(said("PARENT-DONE"), 60_000);
   const calls = ended(box, "subagent").map((frame) => [frame["isError"] === true, /Unknown workflow resource/.test(JSON.stringify(frame)), JSON.stringify(frame).includes(busy(GENERAL))]);
-  // Free: the error. Busy: the same error, not a refusal. A valid workflow while busy: the refusal.
-  expect(calls).toEqual([[true, true, false], [false, false, false], [true, true, false], [false, false, true]]);
+  // Free: the error. Busy: the refusal, for the wrong call and the valid one alike.
+  expect(calls).toEqual([[true, true, false], [false, false, false], [false, false, true], [false, false, true]]);
 }, 180_000);
+
+for (const [shape, second] of [
+  ["a direct call whose unset workflow is written \"false\"", { workflow: "false", agent: GENERAL, task: "RNEW: direct" }],
+  ["a script given in options with no workflow", { options: { script: "return runs.run('main', {agent: 'delegate', task: 'RNEW: read'});" } }],
+] as const) {
+  it(`refuses ${shape} while a workflow holds the general helper`, async () => {
+    let turn = 0;
+    const steps = [workflow([{ agent: "delegate", task: "RLEFT: read" }, { agent: "delegate", task: "RRIGHT: read" }]), { functionCall: { name: "subagent", args: second } }];
+    const { box, model } = await boxWith((body) => {
+      const helper = helpers({ RLEFT: 7, RRIGHT: 7, RNEW: 2 })(body);
+      if (helper !== undefined) return helper;
+      if (turn < steps.length) return { role: `parent-${turn}`, answer: { parts: [steps[turn++]!] } };
+      return { role: "parent-end", answer: text("PARENT-DONE") };
+    }, { slots: 2 });
+    box.prompt("Run the two reads, then the next one.");
+    await box.until(said("PARENT-DONE"), 60_000);
+    await pause(2_500);
+    const calls = ended(box, "subagent").map((frame) => [frame["isError"] === true, JSON.stringify(frame).includes(busy(GENERAL))]);
+    expect([calls, ran(model, "RNEW")]).toEqual([[[false, false], [false, true]], 0]);
+  }, 120_000);
+}
 
 it("runs two jobs due together one after the other, a third due while two wait after them, and a task due again while it waits once", async () => {
   const { box, model, tab } = await boxWith((body) => helpers({ "JOB-1": 4, "JOB-2": 4, "JOB-3": 4 })(body) ?? { role: "parent", answer: text("NOTED") });
