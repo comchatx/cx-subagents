@@ -19,14 +19,9 @@
   #page { max-width: 40rem; margin: 0 auto; }
   @media (min-width: 40rem) { #page:has(.hc-helpers:not([data-n="1"])) { max-width: 58rem; } }
   @media (min-width: 60rem) { #page:has(.hc-helpers:not([data-n="1"]):not([data-n="2"])) { max-width: 88rem; } }
-  :root, [data-theme="light"] {
-    --bad-line: #D8A398;
-    --helper-lake: #2B85AA; --helper-plum: #792F67; --helper-lilac: #9478C4; --helper-cobalt: #274893; --helper-jade: #0D844C; --helper-rust: #6F2A00; --helper-mauve: #846375; --helper-rose: #C1628A; --helper-olive: #848F1E;
-  }
-  [data-theme="dark"] {
-    --bad-line: #714F46;
-    --helper-lake: #66B6DB; --helper-plum: #AF609A; --helper-lilac: #C0AAEC; --helper-cobalt: #5077CA; --helper-jade: #72D699; --helper-rust: #B66946; --helper-mauve: #A7919C; --helper-rose: #FF99C2; --helper-olive: #A2AE44;
-  }
+  /* The helpers' colours (`--helper-*`) are the row module's, task-row.js, which both pages draw a face's colours from. */
+  :root, [data-theme="light"] { --bad-line: #D8A398; }
+  [data-theme="dark"] { --bad-line: #714F46; }
   .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .hc-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
   /* A card's state: a helper at work is outlined as the chat's running step is, one that ended with no result as the build outlines what failed. */
@@ -219,6 +214,17 @@
   .tk-row > .bp-words { gap: var(--space-1); min-width: 0; }
   .tk-name { margin: 0; padding-top: var(--space-1); display: flex; min-width: 0; overflow-wrap: normal; }
   .tk-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* Who runs a task, before its name on the page (designer, tk): cx's figure still and without its hands, 20 × 13.6 px, in cx's colours or
+     the helper's face's two. The board hands cx's colours; a helper's are the 帮手 card's, kept here once for both pages. */
+  :root, [data-theme="light"] {
+    --helper-lake: #2B85AA; --helper-plum: #792F67; --helper-lilac: #9478C4; --helper-cobalt: #274893; --helper-jade: #0D844C; --helper-rust: #6F2A00; --helper-mauve: #846375; --helper-rose: #C1628A; --helper-olive: #848F1E;
+  }
+  [data-theme="dark"] {
+    --helper-lake: #66B6DB; --helper-plum: #AF609A; --helper-lilac: #C0AAEC; --helper-cobalt: #5077CA; --helper-jade: #72D699; --helper-rust: #B66946; --helper-mauve: #A7919C; --helper-rose: #FF99C2; --helper-olive: #A2AE44;
+  }
+  .tk-who { flex: none; display: inline-block; height: var(--size-small); aspect-ratio: 113 / 77; align-self: center; margin-inline-end: var(--space-2); }
+  .tk-who > svg { display: block; width: 100%; height: 100%; }
+  .tk-who[data-who="helper"] { --cx-forest: var(--a); --cx-forest-shade: var(--a); --cx-sand: var(--b); --cx-sand-shade: var(--b); }
   .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
   .tk-facts > .tk-end { margin-inline-start: auto; }
   .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
@@ -344,6 +350,11 @@
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last,
       runs,
       runner: helped && facts.runner !== "" ? facts.runner : undefined,
+      // Who runs it, as its row draws them: cx where cx does; a helper by the facts its last report gave, none where no report did.
+      who: facts.runner === "cx" ? { cx: true, title: { zh: "cx", en: "cx" } }
+        : helped && facts.who && typeof facts.who === "object" && typeof facts.who.title?.zh === "string" && typeof facts.who.title?.en === "string"
+          && facts.who.title.zh.trim() !== "" && facts.who.title.en.trim() !== "" && Number.isSafeInteger(facts.who.face) && facts.who.face >= 0
+          ? { cx: false, title: { zh: facts.who.title.zh.trim(), en: facts.who.title.en.trim() }, face: facts.who.face } : undefined,
       owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
   }
   /** A row as its key draws it pressed, while the scheduler's command is out; a run pressed while its helper works waits in its line. */
@@ -364,6 +375,62 @@
   const off = (one) => (standing(one) === "off" ? 1 : 0);
   const before = (a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1);
   const sorted = (all) => [...all].sort(before);
+
+  /**
+   * A helper's face is a number: the next of 108 ordered pairs of eleven colours. The colours stand round a ring in an order in which
+   * neighbours differ most; face n in the first round takes a colour and its neighbour, in the next round the colour two along, and so on.
+   * Forest with sand, either way round, is left out: forest left and sand right is cx.
+   */
+  const RING = ["lake", "rust", "sand", "lilac", "cobalt", "olive", "mauve", "forest", "jade", "plum", "rose"];
+  const OWN = new Set(["forest", "sand"]);
+  const PAIRS = [];
+  for (let round = 0; round < RING.length - 1; round++) for (let at = 0; at < RING.length; at++) {
+    const left = RING[at], right = RING[(at + 1 + round) % RING.length];
+    if (!(OWN.has(left) && OWN.has(right))) PAIRS.push([left, right]);
+  }
+  const token = (name) => (OWN.has(name) ? `var(--cx-${name})` : `var(--helper-${name})`);
+  const pair = (n) => PAIRS[((n % PAIRS.length) + PAIRS.length) % PAIRS.length];
+  /** cx's figure as the board hands it, still and without its hands, one copy a mark; none where the board hands no figure. */
+  let still, marks = 0;
+  function figure() {
+    const Cx = window.CxCharacter;
+    if (Cx === undefined) return undefined;
+    still ??= Cx.mount(document.createElement("div"), { size: Cx.MARK_W, state: "ready", motion: "still" }).element;
+    const drawn = still.cloneNode(true);
+    drawn.querySelector(".cx-hands")?.remove();
+    const own = `-who${++marks}`;
+    for (const named of drawn.querySelectorAll("[id]")) named.id += own;
+    for (const user of drawn.querySelectorAll("[mask], [clip-path]")) for (const key of ["mask", "clip-path"]) {
+      const ref = user.getAttribute(key);
+      if (ref !== null) user.setAttribute(key, ref.replace(/url\(#([^)]+)\)/, `url(#$1${own})`));
+    }
+    const box = Cx.BODY_BOX;
+    drawn.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+    drawn.removeAttribute("width"); drawn.removeAttribute("height"); drawn.removeAttribute("style");
+    drawn.setAttribute("aria-hidden", "true"); drawn.setAttribute("focusable", "false");
+    return drawn;
+  }
+  /** Who runs a task, as its mark: cx's figure in cx's colours, or a helper's in its face's two, named on hover and for a screen reader. */
+  function whoMark(who, zh) {
+    if (who === undefined) return undefined;
+    const fig = figure();
+    if (fig === undefined) return undefined;
+    const one = document.createElement("span");
+    one.className = "tk-who";
+    one.dataset.who = who.cx ? "cx" : "helper";
+    one.setAttribute("role", "img");
+    const name = zh ? who.title.zh : who.title.en;
+    one.setAttribute("aria-label", name);
+    one.title = name;
+    if (!who.cx) {
+      const [left, right] = pair(who.face);
+      one.dataset.face = `${left}-${right}`;
+      one.style.setProperty("--a", token(left));
+      one.style.setProperty("--b", token(right));
+    }
+    one.append(fig);
+    return one;
+  }
 
   /** The page's own style, once a document. */
   function styled(doc) {
@@ -582,7 +649,9 @@
             });
           } }, w().del)));
       const shows = state.open.has(one.file);
+      // The face of who runs it stands before the name on the page; a helper's card is the helper, so its rows draw none.
       const name = h(host.level ?? "h3", { class: "bp-name tk-name tk-named", id: `${one.file}-name`, dir: "auto" },
+        fit === "page" ? whoMark(one.who, zh()) : undefined,
         h("button", { type: "button", class: "tk-open", "data-act": a("runs"), "aria-expanded": String(shows), "aria-controls": `${one.file}-runs`,
           onclick: () => { if (shows) { state.open.delete(one.file); state.every.delete(one.file); } else state.open.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("runs")}"]`); } },
           h("span", { title: one.name }, one.name)));
@@ -601,7 +670,8 @@
       return drawn;
     }
 
-    return { words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
+    // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
+    return { pair, token, words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
   };
 })();
 /* task-row.js: end */
@@ -674,18 +744,9 @@
   /** What the page sends for a helper: its name as a group chat names a person, then the seller's words. */
   const toCx = (name, words) => `**@${name}** ${words}`;
 
-  // A face is a number the package gives each helper in order: the next of 108 ordered pairs of eleven colours. The colours stand round a
-  // ring in an order in which neighbours differ most; face n in the first round takes a colour and its neighbour, in the next round the
-  // colour two along, and so on. Forest with sand, either way round, is left out: forest left and sand right is cx.
-  const RING = ["lake", "rust", "sand", "lilac", "cobalt", "olive", "mauve", "forest", "jade", "plum", "rose"];
-  const OWN = new Set(["forest", "sand"]);
-  const PAIRS = [];
-  for (let round = 0; round < RING.length - 1; round++) for (let at = 0; at < RING.length; at++) {
-    const left = RING[at], right = RING[(at + 1 + round) % RING.length];
-    if (!(OWN.has(left) && OWN.has(right))) PAIRS.push([left, right]);
-  }
-  const token = (name) => (OWN.has(name) ? `var(--cx-${name})` : `var(--helper-${name})`);
-  const pair = (n) => PAIRS[((n % PAIRS.length) + PAIRS.length) % PAIRS.length];
+  // A face is a number the package gives each helper in order; its two colours are the row module's (task-row.js), drawn there once for both pages.
+  const token = (name) => rows.token(name);
+  const pair = (n) => rows.pair(n);
 
   /** Whose cx started a helper, on the organisation's board only: their round letter, 「由{name}发起」 / "Started by {name}", a name not in
    *  Chinese characters spaced off (Claude's "Started by Claude", the member's name for Claude's), from the people the board names. */
@@ -1316,7 +1377,7 @@
     if (changed || page.childElementCount === 0) draw();
     if (waiting !== null) { const file = waiting; waiting = null; focusOn_(file); }
   }));
-  /** A job or a helper another tab's page shows here (`show("帮手", { file })`, heard as `focus`): the job opened, or the helper's list. */
+  /** A job or a helper another tab's page shows here (`show("helpers", { file })`, heard as `focus`): the job opened, or the helper's list. */
   function focusOn_(file) {
     const one = cards.get(file);
     if (one !== undefined) { view = null; openJob(one); return; }

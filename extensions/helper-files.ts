@@ -17,6 +17,45 @@ export function faceOf(raw: string): number | undefined {
   return face === undefined ? undefined : Number(face);
 }
 
+/** The general helper's name in each language, as the 帮手 page says it where its file gives none of its own. */
+export const GENERAL_TITLE = Object.freeze({ zh: "通用帮手", en: "General-purpose helper" });
+
+/** A helper's facts as other packages are told them: the title the 帮手 page shows it by, in each language, and its face. */
+export type HelperFacts = { readonly title: { readonly zh: string; readonly en: string }; readonly face: number };
+
+/**
+ * A helper file's facts, as the 帮手 page reads its title: a title in both languages, one for both, else the general helper's words for
+ * the general helper, else the name pi-subagents knows it by. None where the file gives no face.
+ */
+export function factsOf(agent: string, raw: string, general: string): HelperFacts | undefined {
+  const face = faceOf(raw);
+  if (face === undefined || face < 0) return undefined;
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? "";
+  let title: unknown;
+  try { const line = /^title: (.+?)\r?$/m.exec(head)?.[1]; title = line === undefined ? undefined : JSON.parse(line); } catch { title = undefined; }
+  const said = typeof title === "object" && title !== null ? title as Record<string, unknown> : {};
+  const zh = typeof said["zh"] === "string" && said["zh"] !== "" ? said["zh"] : undefined, en = typeof said["en"] === "string" && said["en"] !== "" ? said["en"] : undefined;
+  if (zh !== undefined || en !== undefined) return { title: { zh: zh ?? en!, en: en ?? zh! }, face };
+  if (typeof title === "string" && title !== "" && !(agent === general && title === general)) return { title: { zh: title, en: title }, face };
+  return { title: agent === general ? GENERAL_TITLE : { zh: agent, en: agent }, face };
+}
+
+/** Each helper file's facts in the tab, by the helper's name. */
+export function helpersIn(tab: string, general: string): Map<string, HelperFacts> {
+  const found = new Map<string, HelperFacts>();
+  let names: string[];
+  try { names = readdirSync(tab); } catch { return found; }
+  for (const name of names) {
+    const agent = HELPER_FILE.exec(name)?.[1];
+    if (agent === undefined) continue;
+    let raw: string;
+    try { raw = readFileSync(join(tab, name), "utf8"); } catch { continue; }
+    const facts = factsOf(agent, raw, general);
+    if (facts !== undefined) found.set(agent, facts);
+  }
+  return found;
+}
+
 const writeWhole = (dir: string, file: string, body: string): void => {
   mkdirSync(dir, { recursive: true });
   const temp = join(dir, `.${file}.${process.pid}.tmp`);
