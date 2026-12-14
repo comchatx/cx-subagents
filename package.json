@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -78,7 +78,10 @@
         "zh": "帮手",
         "en": "Helpers"
       },
-      "commands": ["cron", "cx-schedule"]
+      "commands": [
+        "cron",
+        "cx-schedule"
+      ]
     },
     "builds": [
       {
@@ -120,7 +123,7 @@
     }
   },
   "devDependencies": {
-    "@comchatx/cx-schedule": "0.10.0",
+    "@comchatx/cx-schedule": "0.10.1",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.2.0",
     "@vitest/coverage-v8": "4.1.11",
