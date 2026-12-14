@@ -1,8 +1,8 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { copyTasks, ensureHelper, helperFaces, SCHEDULE_TAB, type TaskReader } from "./helper-files.js";
-import { endState, GENERAL, JOB } from "./one-job.js";
+import { copyTasks, ensureHelper, helperFaces, helpersIn, SCHEDULE_TAB, type TaskReader } from "./helper-files.js";
+import { endState, GENERAL, JOB, RUN, RUN_STATE } from "./one-job.js";
 import { takeIn } from "./take-in.js";
 
 export { endState };
@@ -611,8 +611,29 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   };
   const unfollow = (run: string): void => { followers.get(run)?.stop(); followers.delete(run); cut.delete(run); };
 
+  /**
+   * Each helper's facts as last said on the bus, by name: a helper's title and face go to cx-schedule (`RUN_STATE`, with no task) at each
+   * session start and when the helper's file is made or changed, so a task's row draws the face of a helper that has not run yet.
+   */
+  const told = new Map<string, string>();
+  const tellHelpers = (person: string): void => {
+    for (const [agent, helper] of helpersIn(tabDir(person), GENERAL)) {
+      const said = JSON.stringify(helper);
+      if (told.get(agent) === said) continue;
+      told.set(agent, said);
+      pi.events.emit(RUN_STATE, { version: 1, agent, helper });
+    }
+  };
+  /** The helpers' tasks copied again, once the session has read 定时任务's cards: at each job another package asks for, as well as at a change. */
+  let copyNow: (() => void) | undefined;
+  pi.events.on(RUN, () => { copyNow?.(); });
+  // A task cx makes or changes in its turn: its copy at the turn's end, where the 后台任务 tab was not there to watch at the start.
+  pi.on("agent_end", () => { copyNow?.(); });
+
   pi.on("session_start", (_event, ctx) => {
     cwd = ctx.cwd;
+    told.clear();
+    copyNow = undefined;
     const person = personDir(cwd);
     if (person === undefined) return;
     try { takeInOld(cwd, person); } catch { /* what is left is taken in at the next start */ }
@@ -627,12 +648,14 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       write(person, { ...whole(card), state: endState(ended), ended: at, took, ran: took });
     }
     mkdirSync(tabDir(person), { recursive: true });
-    try { tabWatch = watch(tabDir(person), () => presses(person)); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
+    try { tabWatch = watch(tabDir(person), () => { presses(person); tellHelpers(person); }); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
     presses(person);
+    tellHelpers(person);
     // The tasks the helpers run, copied in once now and again at each change of the 后台任务 tab: a copy a change behind mends at the next.
     void scheduleReader().then((read) => {
       copyTasks(person, tabDir(person), read);
       if (read === undefined) return;
+      copyNow = () => copyTasks(person, tabDir(person), read);
       try {
         tasksWatch = watch(join(person, SCHEDULE_TAB), () => copyTasks(person, tabDir(person), read));
         tasksWatch.on("error", () => { tasksWatch?.close(); tasksWatch = undefined; });

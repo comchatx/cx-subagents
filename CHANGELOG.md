@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+- Each helper's title and face are said on the session's bus, `cx-subagents:run:v1:state` with no task (`{ version: 1, agent, helper: { title: { zh, en }, face } }`), at each session start and when a helper's file is made or changed, so cx-schedule draws a helper's face on its tasks' rows before the helper has run.
+- The scheduled tasks a helper runs are copied onto its card again at each job another package asks for and at the end of cx's turn, so a task made in a session that began with no 后台任务 tab is on its helper's card at once.
+- The card's faces take their colours and their pair from cx-schedule's row module; the card at rest is unchanged.
+- The dev pin follows cx-schedule 0.10.0.
+
 ## 0.15.0
 
 - The 帮手 page draws one card a helper, in the order the helpers came: its face and name, its 指令, its 定时任务 where cx-schedule is installed, the job at work, and its finished jobs folded into one line, 「已完成 {n} 项，未完成 {m} 项」 / "{n} completed · {m} not finished", which opens them as a list, newest first; an opened finished job offers 从列表中移除 / Remove from list. It drew a card a run.

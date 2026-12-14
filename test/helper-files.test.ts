@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { copyTasks, ensureHelper, faceOf, helperFaces, SCHEDULE_TAB, type TaskReader } from "../extensions/helper-files.js";
+import { copyTasks, ensureHelper, faceOf, factsOf, GENERAL_TITLE, helperFaces, helpersIn, SCHEDULE_TAB, type TaskReader } from "../extensions/helper-files.js";
 
 const scratches: string[] = [];
 afterEach(() => { for (const one of scratches.splice(0)) rmSync(one, { recursive: true, force: true }); });
@@ -22,6 +22,26 @@ const read: TaskReader = (file, body) => {
 };
 const card = (id: string, runner: string, name = id) => `---\nkind: "task"\nid: "${id}"\nname: "${name}"\nrunner: "${runner}"\n---\n`;
 const copies = (tab: string) => Object.fromEntries(readdirSync(tab).filter((one) => one.startsWith("task-")).sort().map((one) => [one, readFileSync(join(tab, one), "utf8")]));
+
+it("reads a helper file's title as the 帮手 page shows it, in each language, and its face", () => {
+  const file = (title: string | undefined, face = "4") => `---\nkind: "agent"\nagent: "buy-box"\n${title === undefined ? "" : `title: ${title}\n`}face: ${face}\n---\nKeep it short.\n`;
+  expect(factsOf("buy-box", file('{"zh":"购物车守护","en":"Buy Box guard"}'), "helper")).toEqual({ title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 });
+  expect(factsOf("buy-box", file('{"en":"Buy Box guard"}'), "helper")).toEqual({ title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 });
+  expect(factsOf("buy-box", file('"Buy Box guard"'), "helper")).toEqual({ title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 });
+  expect(factsOf("buy-box", file(undefined), "helper")).toEqual({ title: { zh: "buy-box", en: "buy-box" }, face: 4 });
+  // The general helper, its file written with its own name as its title, is named as the page names it.
+  expect(factsOf("helper", file('"helper"', "0"), "helper")).toEqual({ title: GENERAL_TITLE, face: 0 });
+  expect(factsOf("buy-box", file('"Buy Box guard"', "x"), "helper")).toBeUndefined();
+  expect(factsOf("buy-box", "# not a helper's file\n", "helper")).toBeUndefined();
+  const p = person();
+  writeFileSync(join(p.tab, "agent-buy-box.md"), file('"Buy Box guard"'));
+  writeFileSync(join(p.tab, "agent-delegate.md"), "no head\n");
+  writeFileSync(join(p.tab, "task-t1.md"), card("t1", "buy-box"));
+  expect([...helpersIn(p.tab, "helper")]).toEqual([["buy-box", { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 }]]);
+  // The 帮手 page names the general helper with these same words.
+  const page = readFileSync(join(import.meta.dirname, "..", "page", "helpers.html"), "utf8");
+  expect([page.includes(`general: "${GENERAL_TITLE.zh}"`), page.includes(`general: "${GENERAL_TITLE.en}"`)]).toEqual([true, true]);
+});
 
 it("copies each task a helper runs, byte for byte, and leaves cx's own and any other file out", () => {
   const p = person();

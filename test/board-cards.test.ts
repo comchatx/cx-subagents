@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
-import { JOB } from "../extensions/one-job.js";
+import { JOB, RUN, RUN_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, COMPLETE, endState, LISTS_MAX_BYTES, personDir, readCard, STARTED, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 
 const scratches: string[] = [];
@@ -44,6 +44,8 @@ function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) =
     start: () => fire("session_start", { type: "session_start", reason: "startup" }),
     call: (toolCallId: string, input: Record<string, unknown>, toolName = "subagent") => fire("tool_call", { type: "tool_call", toolCallId, toolName, input }),
     result: (toolCallId: string) => fire("tool_result", { type: "tool_result", toolCallId }),
+    bus,
+    fire,
     started: (data: Record<string, unknown>) => bus.emit(STARTED, data),
     complete: (data: Record<string, unknown>) => bus.emit(COMPLETE, data),
     // The jobs' cards; a helper's own file (`agent-<name>.md`) beside them is read on its own.
@@ -208,7 +210,7 @@ it("goes on reading a run at work from where its file is when a new session star
   // The session ends; pi-subagents' runner goes on, and the next session in the same tree reads the run its card names.
   for (const end of sessions.splice(0)) end();
   const handlers = new Map<string, Handler[]>();
-  boardCards({ on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]), events: { on: () => () => {} } } as unknown as ExtensionAPI);
+  boardCards({ on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]), events: { on: () => () => {}, emit: () => true } } as unknown as ExtensionAPI);
   const fire = (name: string) => { for (const handler of handlers.get(name) ?? []) handler({ type: name }, { cwd: s.cwd }); };
   fire("session_start");
   sessions.push(() => fire("session_shutdown"));
@@ -440,10 +442,52 @@ it("keeps a card's lists through its file and within their bound, the earliest k
   expect(Buffer.byteLength(cardText(full))).toBeLessThanOrEqual(CARD_MAX_BYTES);
 });
 
+it("tells each helper's title and face at the session's start, with no task, and again only when its file changes", async () => {
+  const s = session();
+  mkdirSync(s.tab, { recursive: true });
+  const file = (title: string) => `---\nkind: "agent"\nagent: "buy-box"\ntitle: ${JSON.stringify(title)}\nface: 4\n---\n`;
+  writeFileSync(join(s.tab, "agent-buy-box.md"), file("Buy Box guard"));
+  writeFileSync(join(s.tab, "agent-helper.md"), `---\nkind: "agent"\nagent: "helper"\ntitle: "helper"\nface: 0\n---\n`);
+  const told: unknown[] = [];
+  s.bus.on(RUN_STATE, (data) => told.push(data));
+  s.start();
+  // One message a helper, in the order the folder lists them.
+  expect([...told].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual([
+    { version: 1, agent: "buy-box", helper: { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 } },
+    { version: 1, agent: "helper", helper: { title: { zh: "通用帮手", en: "General-purpose helper" }, face: 0 } },
+  ]);
+  writeFileSync(join(s.tab, "agent-buy-box.md"), file("Featured offer"));
+  await eventually(() => told.length, (n) => n === 3);
+  expect(told[2]).toEqual({ version: 1, agent: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4 } });
+  // A file the helpers' tab gains that changes no helper tells nothing.
+  writeFileSync(join(s.tab, "notes.md"), "# mine\n");
+  await new Promise((done) => setTimeout(done, 300));
+  expect(told).toHaveLength(3);
+});
+
+it("copies a task a helper runs at the next job asked for and at the end of cx's turn, where the 后台任务 tab came after the session's start", async () => {
+  const s = session();
+  s.start();
+  const tasks = join(s.person, "background-tasks");
+  const card = (id: string) => `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "${id}"\nrunner: "buy-box"\n---\n`;
+  const copied = () => (existsSync(s.tab) ? readdirSync(s.tab).filter((one) => one.startsWith("task-")).sort() : []);
+  // cx-schedule's reader is read once the session starts; the tab is made after it, as when a seller's first task is made.
+  await new Promise((done) => setTimeout(done, 500));
+  mkdirSync(tasks, { recursive: true });
+  writeFileSync(join(tasks, "schedule-t1.md"), card("t1"));
+  await new Promise((done) => setTimeout(done, 300));
+  expect(copied()).toEqual([]);
+  s.bus.emit(RUN, { version: 1, agent: "buy-box", task: "Check.", key: "t1" });
+  expect(copied()).toEqual(["task-t1.md"]);
+  writeFileSync(join(tasks, "schedule-t2.md"), card("t2"));
+  s.fire("agent_end", { type: "agent_end" });
+  expect(copied()).toEqual(["task-t1.md", "task-t2.md"]);
+});
+
 it("loads as pi loads it: the default export takes pi's events", () => {
   const seen: string[] = [];
   boardCardsDefault({ on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI);
-  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
+  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, RUN, "agent_end", "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
 });
 
 const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
