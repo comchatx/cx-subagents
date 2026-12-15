@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.5
+
+- A list of the tab the board cannot give is read again 3 s later while a helper's task's press waits on a read to be drawn, or while the page has drawn nothing yet, until one is read: a task switched off and on stayed on with no ▶ and no next run, and the page drawn anew stayed empty, where the list after the answers was refused once and nothing read again.
+
 ## 0.16.4
 
 - The rows of a helper's 定时任务 are drawn by cx-schedule 0.10.4's row module, which draws a task whose maker left the organisation off on the organisation's board. A helper's copies come from the person's own board and carry no maker, so the card's rows are drawn as before.

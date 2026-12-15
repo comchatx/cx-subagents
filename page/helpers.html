@@ -1359,10 +1359,21 @@
   let reading = Promise.resolve();
   let waiting = null;
   let reads = 0;
+  /**
+   * How long after a list the board could not give the tab is read again: one list and a read of each file are each a job of their own on
+   * the computer, bounded at 10 s there; a few seconds apart, a computer that answers slowly is not asked faster than it answers, and once
+   * it answers the row is right within a few seconds.
+   */
+  const AGAIN_MS = 3000;
   const read = () => (reading = reading.then(async () => {
     const mine = ++reads;
     let listed;
-    try { listed = await tab.list(); } catch { return; }
+    // A list not read keeps the card as drawn, each press out still over its task. While a task's press waits on a read to be drawn, or
+    // nothing is drawn yet, nothing else would read again: the tab is read again AGAIN_MS later.
+    try { listed = await tab.list(); } catch {
+      if (tkAnswered.size > 0 || page.childElementCount === 0) setTimeout(read, AGAIN_MS);
+      return;
+    }
     const own = listed.filter((one) => !one.file.includes("/"));
     const want = new Map(own.filter((one) => OURS.test(one.file) || HELPER_FILE.test(one.file)).map((one) => [one.file, one]));
     // A task copy is drawn under its card's own name, `schedule-<id>.md`, as the 后台任务 page draws the card.
