@@ -258,6 +258,24 @@ it("renames a helper on its card: the name becomes a field, Enter writes it into
   expect(p.document.querySelector(".hc-job .hc-name")?.textContent).toBe("竞品对比");
 });
 
+it("keeps the name the file holds where the board refuses a rename's write, and writes the same name typed again", async () => {
+  const p = page([card("a-subagent-1.md", { name: "compare rivals" })]);
+  await settle();
+  const rename = async (to: string) => {
+    (p.document.querySelector('[data-act="name"]') as unknown as Press).click();
+    const field = p.document.querySelector('[data-act="name-field"]') as unknown as Field;
+    field.value = to;
+    field.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter" }));
+    await settle();
+  };
+  p.refuse.write = true;
+  await rename("竞品对比");
+  expect([p.document.querySelector(".hc-job .hc-name")?.textContent, /^title: (.*)$/m.exec(p.store.get("a-subagent-1.md")!.text)?.[1]]).toEqual(["compare rivals", '"compare rivals"']);
+  p.refuse.write = false;
+  await rename("竞品对比");
+  expect([p.document.querySelector(".hc-job .hc-name")?.textContent, /^title: (.*)$/m.exec(p.store.get("a-subagent-1.md")!.text)?.[1]]).toEqual(["竞品对比", '"竞品对比"']);
+});
+
 it("reads again only the cards whose files changed when the board says it changed, and keeps an open name's field and words", async () => {
   const p = page([card("a-subagent-1.md", { name: "one" }), card("b-subagent-2.md", { name: "two", at: T0 - 1 })]);
   await settle();

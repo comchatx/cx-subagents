@@ -964,18 +964,22 @@
     /** A helper's face rests unless a job of it works. */
     const helperFace = (helper, jobs) => face({ face: helper.face, state: jobs.some((one) => one.state === "working") ? "working" : "done" });
 
-    /** Writes the seller's name into the card's file, read again first, so what the package wrote meanwhile stays. */
+    /**
+     * Writes the seller's name into the card's file, read again first, so what the package wrote meanwhile stays. The card takes the name
+     * once the write is answered: one the board refused leaves the name the file holds, and the same name typed again is written.
+     */
     async function rename(card, value) {
       const name = value.trim();
       naming.delete(card.file);
-      if (name === "" || name === card.name) { draw(); return; }
-      card.name = name;
       draw();
+      if (name === "" || name === card.name) return;
       try {
         const raw = await board.read(at(card.file));
         const next = raw.replace(/^title: .*$/m, () => `title: ${JSON.stringify(name)}`);
         if (next !== raw) await board.write(at(card.file), next);
-      } catch { /* the board's next read draws the name the file holds */ }
+      } catch { return; }
+      const now = cards.get(card.file);
+      if (now !== undefined) { now.name = name; draw(); }
     }
 
     /**
@@ -1269,6 +1273,8 @@
      */
     let landRule = null;
     function rulesPart(helper) {
+      // A helper whose file has not answered has instructions not yet known: none are drawn, and 「未设置指令」 only from a file that holds none.
+      if (helper.file === undefined) return null;
       const all = helper.rules;
       const folds = !rulesOpen.has(helper.agent) && all.length > 3;
       const lines = (folds ? all.slice(0, 2) : all).map((words, n) => h("li", { class: "hc-rule", "data-rule": String(n), dir: "auto", ...(landRule === helper.agent && n === 2 ? { tabindex: "-1" } : {}) }, words));

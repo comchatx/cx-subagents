@@ -39,13 +39,15 @@ function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], l
   const heard = new Map<string, ((value?: unknown) => void)[]>();
   const asked: string[] = [];
   const called: string[] = [];
+  /** What the board refuses next: the next `write` many writes, and one read of each file named. */
+  const refuse = { writes: 0, reads: new Set<string>() };
   const named = (at: unknown): string => { const one = at as { tab?: unknown; file?: unknown }; if (one?.tab !== "helpers") throw new Error("no_reach"); return String(one.file); };
   const cxBoard = {
     context: { locale, ...(reaches === null ? {} : { reaches }) },
     on: (name: string, listener: (value?: unknown) => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async (given?: { tab?: string }) => { asked.push(`list ${given?.tab}`); if (given?.tab !== "helpers") return []; return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
-    read: async (at: unknown) => { const file = named(at); asked.push(`read helpers/${file}`); const one = store.get(file); if (one === undefined) throw new Error("no_file"); return one.text; },
-    write: async (at: unknown, text: string) => { const file = named(at); asked.push(`write helpers/${file}`); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
+    read: async (at: unknown) => { const file = named(at); asked.push(`read helpers/${file}`); if (refuse.reads.delete(file)) throw new Error("box_not_running"); const one = store.get(file); if (one === undefined) throw new Error("no_file"); return one.text; },
+    write: async (at: unknown, text: string) => { const file = named(at); asked.push(`write helpers/${file}`); if (refuse.writes > 0) { refuse.writes--; throw new Error("no_press"); } const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     send: async (text: string, options?: { card?: unknown; tab?: unknown }) => { asked.push(`send ${JSON.stringify(options)} ${text}`); return "sent"; },
     quote: async (given: { text: string; card?: unknown; tab?: unknown; title?: string }) => { asked.push(`quote ${JSON.stringify({ card: given.card, tab: given.tab })} ${given.title}`); },
     show: async (...args: unknown[]) => { asked.push(`show ${JSON.stringify(args)}`); },
@@ -65,7 +67,7 @@ function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], l
   const hear = async (name: string, value?: unknown) => { for (const one of heard.get(name) ?? []) one(value); await settle(); };
   const where = window.document.getElementById("buy")!;
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
-  return { window, document: window.document, where, store, asked, called, hear, press, shown: (window as unknown as { shown: unknown }).shown };
+  return { window, document: window.document, where, store, asked, called, refuse, hear, press, shown: (window as unknown as { shown: unknown }).shown };
 }
 
 const tab = (one: Card): [string, string] => [one.file, cardText(one)];
@@ -190,4 +192,53 @@ it("draws nothing and answers false where the board does not name the 帮手 tab
     await settle();
     expect([p.shown, p.where.childElementCount, p.asked, p.document.getElementById("said")]).toEqual([false, 0, [], null]);
   }
+});
+
+/** The name a job's card draws, and the one its file holds. */
+const names = (p: ReturnType<typeof host>, file: string) => [p.where.querySelector(`[id="${file}"] [data-act="name"]`)?.textContent, /^title: (.*)$/m.exec(p.store.get(file)!.text)?.[1]];
+const rename = async (p: ReturnType<typeof host>, file: string, to: string, leave: "Enter" | "blur" = "Enter") => {
+  p.press(`[id="${file}"] [data-act="name"]`);
+  await settle();
+  const field = p.where.querySelector('[data-act="name-field"]') as unknown as { value: string; dispatchEvent(event: unknown): boolean; blur(): void };
+  field.value = to;
+  if (leave === "Enter") field.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter" })); else field.blur();
+  await settle();
+};
+
+it("keeps the name the file holds where a rename's write is refused, after a press or on leaving the field, and writes the same name typed again", async () => {
+  for (const leave of ["Enter", "blur"] as const) {
+    const p = host(Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), tab(card("a-subagent-1.md", { agent: "buy-box", name: "Guard B0A", state: "working" }))]));
+    await settle();
+    // A pause the board took, then a rename it refused, as a second write within one press's allowance is.
+    p.press('[data-act="pause"]');
+    await settle();
+    p.refuse.writes = 1;
+    await rename(p, "a-subagent-1.md", "X", leave);
+    expect([...names(p, "a-subagent-1.md"), p.store.get("a-subagent-1.md")!.text.includes('press: "pause"')]).toEqual(["Guard B0A", '"Guard B0A"', true]);
+    await rename(p, "a-subagent-1.md", "X");
+    expect(names(p, "a-subagent-1.md")).toEqual(["X", '"X"']);
+  }
+});
+
+it("keeps the name the file holds where a rename's own read is refused, through a notice of the tab, and writes the same name typed again", async () => {
+  const p = host(Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), tab(card("a-subagent-1.md", { agent: "buy-box", name: "Guard B0A", state: "working" }))]));
+  await settle();
+  p.refuse.reads.add("a-subagent-1.md");
+  await rename(p, "a-subagent-1.md", "X");
+  await p.hear("files", { files: [{ tab: "helpers", file: "a-subagent-1.md", modified: 2 }] });
+  expect([...names(p, "a-subagent-1.md"), p.asked.filter((one) => one.startsWith("write"))]).toEqual(["Guard B0A", '"Guard B0A"', []]);
+  await rename(p, "a-subagent-1.md", "X");
+  expect(names(p, "a-subagent-1.md")).toEqual(["X", '"X"']);
+});
+
+it("draws no instructions, no 「未设置指令」 and no 引用 for a helper whose file has not answered, and its rules once it does", async () => {
+  const p = host(Object.fromEntries([helperFile("buy-box", BUY_BOX, 4, ["每 2 小时检查一次", "丢失时先告诉我"]), tab(card("a-subagent-1.md", { agent: "buy-box", name: "Guard B0A", state: "working" }))]));
+  p.refuse.reads.add("agent-buy-box.md");
+  await settle();
+  expect([p.where.querySelectorAll(".hc-helper").length, p.where.querySelector(".hc-rules"), p.where.querySelector('[data-act="quote"]')]).toEqual([1, null, null]);
+  await p.hear("files", { files: [{ tab: "helpers", file: "agent-buy-box.md", modified: 1 }] });
+  expect([...p.where.querySelectorAll(".hc-rule")].map((one) => one.textContent)).toEqual(["每 2 小时检查一次", "丢失时先告诉我"]);
+  p.press('[data-act="quote"]');
+  await settle();
+  expect(p.asked.filter((one) => one.startsWith("quote"))).toEqual([`quote {"card":"agent-buy-box.md","tab":"helpers"} Buy Box 帮手`]);
 });
