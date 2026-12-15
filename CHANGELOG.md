@@ -4,7 +4,7 @@
 
 - Where the box sets no cap on background helpers, a job due from a scheduled task starts: pi-subagents answers a limit of 0 then, which was read as every slot taken, so each due job would have waited in its helper's line for good.
 - The box's config this package's tests run with sets no cap on background helpers, as pi-subagents' own default: a third helper handed work while two are at work starts, where with a cap of two it was refused ("Active async run capacity exhausted: 2/2 used.") and a paused helper kept its slot. The tests that hold a due job in line while every slot is taken set their cap of two themselves.
-- A read of the tab that fails, its list or any file it needs, is tried again 3 s later, one try at a time, until a read is whole; a page whose last read was whole reads nothing. A helper's task stayed on with ▶ after an off once the one read after the board's copy changed was refused, a task whose file was refused once on opening the page stayed away, and a page drawn anew while the list was refused stayed empty.
+- A read of the tab that fails, its list or any file it needs, is tried again 3 s later, one try at a time, until a read is whole; a page whose last read was whole reads nothing. A helper's task stayed on with ▶ after an off once the one read after the board's copy changed was refused, a task whose file was refused once on opening the page stayed away, and a page drawn anew while the list was refused stayed empty. Where the timer fired while a long read went on to succeed, one more list starts at that read's end, queued behind it, and then nothing: no two reads at once, and nothing old drawn.
 
 ## 0.16.4
 
