@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 /**
  * A helper's own file in the tab, `agent-<name>.md`: its name, its face and when it came, in the head; under it the seller's 指令, a rule a
- * line. The package that brings a helper writes it, with its name and rules; where none stands when a job of the helper starts, this
- * package writes one with the helper's name as pi-subagents knows it and the next face, and never writes it again. A task's `runner`
+ * line. This package is its one writer: where none stands when a job of the helper starts, or when the package that brings the helper
+ * names it (`HELPER_NAME`), it writes one with that name, else the name pi-subagents knows it by, and the next face. A task's `runner`
  * names the helper, so the file is found from it.
  */
 export const HELPER_FILE = /^agent-([A-Za-z0-9_-]{1,80})\.md$/;
@@ -16,6 +16,13 @@ export function faceOf(raw: string): number | undefined {
   const face = head === undefined || !/^kind: "agent"\r?$/m.test(head) ? undefined : /^face: (-?\d+)\r?$/m.exec(head)?.[1];
   return face === undefined ? undefined : Number(face);
 }
+
+/**
+ * A package that brings a helper names it on pi's bus, in its own `session_start`: `{ agent, title: { zh, en } }`, the agent by the name
+ * pi-subagents knows it by.
+ */
+export const HELPER_NAME = "cx-subagents:helper-name:v1";
+export type HelperTitle = { readonly zh: string; readonly en: string };
 
 /** The general helper's name in each language, as the 帮手 page says it where its file gives none of its own. */
 export const GENERAL_TITLE = Object.freeze({ zh: "通用帮手", en: "General-purpose helper" });
@@ -64,21 +71,26 @@ const writeWhole = (dir: string, file: string, body: string): void => {
 };
 
 /**
- * The helper's face, from its file. Where no file stands, one is written with `face`, and that is its face. A file that stands is never
- * written, whatever it holds: its name and its 指令 are the seller's or its package's; where it gives no face that reads, the job takes
- * `face` alone.
+ * The helper's face, from its file. Where no file stands, one is written with `face` and the name its package gave it (`title`), else
+ * the bare name, and that is its face. A file that stands keeps all it holds, but for a title this package wrote, the bare name, which
+ * takes the name its package gave; its 指令 and any other name are the seller's. Where it gives no face that reads, the job takes `face` alone.
  */
-export function ensureHelper(tab: string, agent: string, face: () => number, now: number): number | undefined {
+export function ensureHelper(tab: string, agent: string, face: () => number, now: number, title?: HelperTitle): number | undefined {
   const file = helperFile(agent);
   if (file === undefined) return undefined;
   let raw: string | undefined;
   try { raw = readFileSync(join(tab, file), "utf8"); } catch { raw = undefined; }
-  if (raw !== undefined) return faceOf(raw) ?? face();
+  if (raw !== undefined) {
+    // The bare name is a JSON string of the agent, whose name holds no character a pattern reads otherwise (`helperFile`).
+    const bare = new RegExp(`^title: "${agent}"\r?$`, "m");
+    if (title !== undefined && bare.test(/^---\r?\n[\s\S]*?\r?\n---/.exec(raw)?.[0] ?? "")) writeWhole(tab, file, raw.replace(bare, `title: ${JSON.stringify(title)}`));
+    return faceOf(raw) ?? face();
+  }
   const given = face();
   mkdirSync(tab, { recursive: true });
   try {
-    writeFileSync(join(tab, file), `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(agent)}\nface: ${given}\nsince: ${JSON.stringify(new Date(now).toISOString())}\n---\n`, { flag: "wx" });
-  } catch { /* written meanwhile by its package: that one stands */ }
+    writeFileSync(join(tab, file), `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(title ?? agent)}\nface: ${given}\nsince: ${JSON.stringify(new Date(now).toISOString())}\n---\n`, { flag: "wx" });
+  } catch { /* written meanwhile: that one stands */ }
   return given;
 }
 
