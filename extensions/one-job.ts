@@ -123,7 +123,8 @@ export type Status = { readonly held: ReadonlySet<string>; readonly full: boolea
 
 /**
  * A `status` reply read: each run's agents are its steps' `agent` and the fleet's resolved `agent`, pi-subagents' canonical names, never
- * a run's label; a run holds them while queued, running or paused. Every slot is taken where the fleet's capacity says so.
+ * a run's label; a run holds them while queued, running or paused. Every slot is taken where the fleet's capacity says so, never where
+ * it names no cap.
  */
 export function readStatus(reply: unknown): Status | undefined {
   const answer = record(reply);
@@ -150,7 +151,8 @@ export function readStatus(reply: unknown): Status | undefined {
     if (HOLDING.has(state)) for (const agent of agents) held.add(agent);
   }
   const capacity = record(fleet["topLevelAsyncCapacity"]);
-  const full = typeof capacity["used"] === "number" && typeof capacity["limit"] === "number" && capacity["used"] >= capacity["limit"];
+  // pi-subagents answers a limit of 0 where no cap is set: no slot is ever taken then.
+  const full = typeof capacity["used"] === "number" && typeof capacity["limit"] === "number" && capacity["limit"] > 0 && capacity["used"] >= capacity["limit"];
   return { held, full, runs };
 }
 
