@@ -3,6 +3,7 @@
 ## 0.16.3
 
 - A press on a helper's scheduled task sends its `/cron` at the press itself, and no `/cx-schedule sync` (the board's `commands` is `["cron"]` alone), another press of the same task out or not, from cx-schedule 0.10.3's row module: the board refuses a command a page makes more than a few seconds after a press, so a press kept waiting behind a slow answer was never sent. The row is drawn with each press out over the task's copy until the read after its answer, with no ▶ while a switch press is out.
+- The dev pin follows cx-schedule 0.10.3.
 
 ## 0.16.2
 
