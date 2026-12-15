@@ -258,6 +258,13 @@ it("renames a helper on its card: the name becomes a field, Enter writes it into
   expect(p.document.querySelector(".hc-job .hc-name")?.textContent).toBe("竞品对比");
 });
 
+it("draws 「未设置指令」 for a helper the tab holds no file for, as a job from before helpers had files", async () => {
+  const p = page([card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "working" })]);
+  await settle();
+  // The board here hands no quote, so the block stands without its key.
+  expect([p.document.querySelector("#helper-buy-box .hc-rules-name")?.textContent, p.document.querySelector("#helper-buy-box .hc-rules-none")?.textContent]).toEqual(["指令", "未设置指令"]);
+});
+
 it("keeps the name the file holds where the board refuses a rename's write, and writes the same name typed again", async () => {
   const p = page([card("a-subagent-1.md", { name: "compare rivals" })]);
   await settle();

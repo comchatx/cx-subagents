@@ -421,21 +421,24 @@
     const helperFace = (helper, jobs) => face({ face: helper.face, state: jobs.some((one) => one.state === "working") ? "working" : "done" });
 
     /**
-     * Writes the seller's name into the card's file, read again first, so what the package wrote meanwhile stays. The card takes the name
-     * once the write is answered: one the board refused leaves the name the file holds, and the same name typed again is written.
+     * Writes the seller's name into the card's file, read again first, so what the package wrote meanwhile stays. Until the write is
+     * answered the field stands with the words typed, not to be changed; then the card draws the name the file holds: the new one, or,
+     * where the board refused the read or the write, the one before, and the same name typed again is written.
      */
-    async function rename(card, value) {
+    async function rename(card, value, input) {
       const name = value.trim();
+      if (name !== "" && name !== card.name) {
+        input.readOnly = true;
+        try {
+          const raw = await board.read(at(card.file));
+          const next = raw.replace(/^title: .*$/m, () => `title: ${JSON.stringify(name)}`);
+          if (next !== raw) await board.write(at(card.file), next);
+          const now = cards.get(card.file);
+          if (now !== undefined) now.name = name;
+        } catch { /* the name the file holds stands */ }
+      }
       naming.delete(card.file);
       draw();
-      if (name === "" || name === card.name) return;
-      try {
-        const raw = await board.read(at(card.file));
-        const next = raw.replace(/^title: .*$/m, () => `title: ${JSON.stringify(name)}`);
-        if (next !== raw) await board.write(at(card.file), next);
-      } catch { return; }
-      const now = cards.get(card.file);
-      if (now !== undefined) { now.name = name; draw(); }
     }
 
     /**
@@ -568,8 +571,8 @@
       if (kept !== undefined) return kept;
       const input = h("input", { type: "text", class: "entry-field", dir: "auto", "aria-label": w().name, autocomplete: "off", value: one.name, "data-act": "name-field",
         onkeydown: (event) => {
-          if (event.isComposing) return;
-          if (event.key === "Enter") { event.preventDefault(); input.dataset.settled = "1"; rename(one, input.value).then(() => focusOn(one, '[data-act="name"]')); }
+          if (event.isComposing || input.readOnly) return;
+          if (event.key === "Enter") { event.preventDefault(); input.dataset.settled = "1"; rename(one, input.value, input).then(() => focusOn(one, '[data-act="name"]')); }
           if (event.key === "Escape") { event.preventDefault(); input.dataset.settled = "1"; naming.delete(one.file); draw(); focusOn(one, '[data-act="name"]'); }
         },
         // Leaving the field keeps the new name, as the signed page does, and the seller's move lands: the keyboard goes on to where Tab
@@ -581,7 +584,7 @@
           const press = pressed;
           pressed = null;
           input.dataset.settled = "1";
-          rename(one, input.value);
+          rename(one, input.value, input);
           if (press) { const now = document.getElementById(press.host)?.querySelectorAll(`[data-act="${press.act}"]`)[press.n]; now?.focus({ preventScroll: true }); now?.click(); }
           else if (act && host) document.getElementById(host)?.querySelector(`[data-act="${act}"]`)?.focus({ preventScroll: true });
         } });
@@ -729,8 +732,9 @@
      */
     let landRule = null;
     function rulesPart(helper) {
-      // A helper whose file has not answered has instructions not yet known: none are drawn, and 「未设置指令」 only from a file that holds none.
-      if (helper.file === undefined) return null;
+      // A helper whose file the tab lists but has not answered has instructions not yet known: none are drawn. One the tab holds no file
+      // for, as a job from before helpers had files, says 「未设置指令」, as a file that holds none does.
+      if (helper.file === undefined && (inTab === undefined || inTab.has(`agent-${helper.agent}.md`))) return null;
       const all = helper.rules;
       const folds = !rulesOpen.has(helper.agent) && all.length > 3;
       const lines = (folds ? all.slice(0, 2) : all).map((words, n) => h("li", { class: "hc-rule", "data-rule": String(n), dir: "auto", ...(landRule === helper.agent && n === 2 ? { tabindex: "-1" } : {}) }, words));
@@ -805,7 +809,7 @@
       const focused = document.activeElement;
       const host = focused?.closest?.(".hc-card, .hc-helper, .hc-all");
       const held = host && page.contains(host) ? { file: host.id, part: focused.closest(".hc-part")?.id ?? "", act: focused.dataset.act, rule: focused.dataset.rule, task: focused.closest(".tk-row")?.id, key: focused.dataset.cxFile ?? focused.getAttribute("href") ?? focused.id } : undefined;
-      fields = new Map([...page.querySelectorAll('[data-act="name-field"]')].filter((input) => naming.has(input.closest(".hc-card")?.id) && !input.dataset.settled).map((input) => [input.closest(".hc-card").id, input]));
+      fields = new Map([...page.querySelectorAll('[data-act="name-field"]')].filter((input) => naming.has(input.closest(".hc-card")?.id)).map((input) => [input.closest(".hc-card").id, input]));
       const caret = held?.act === "name-field" || held?.act === "say" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : undefined;
       // With the last job removed the keyboard is on the empty line, which no card or view holds; the next draw (the board's
       // answer, a moment later) puts it on the new line, so it stays where the seller is and the next Tab goes on from there.
@@ -851,6 +855,8 @@
      * until it is left. A task row pressed is drawn pressed until the first read begun after its press was answered.
      */
     let reading = Promise.resolve();
+    /** The files the tab's last list named; none before a list has answered. */
+    let inTab;
     let waiting = null;
     let reads = 0;
     /**
@@ -870,6 +876,7 @@
       // A file not read keeps what was last read of it, so the rest are drawn; the read is not whole.
       let missed = false;
       const own = listed.filter((one) => !one.file.includes("/"));
+      inTab = new Set(own.map((one) => one.file));
       const want = new Map(own.filter((one) => OURS.test(one.file) || HELPER_FILE.test(one.file)).map((one) => [one.file, one]));
       // A task copy is drawn under its card's own name, `schedule-<id>.md`, as the 后台任务 page draws the card.
       const copies = new Map(own.flatMap((one) => { const id = TASK_COPY.exec(one.file)?.[1]; return id === undefined ? [] : [[`schedule-${id}.md`, one]]; }));
