@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.16.5",
+  "version": "0.17.0",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -33,12 +33,13 @@
     "agents",
     "extensions",
     "page",
+    "scripts/fill-helper-card.mjs",
     "prompts",
     "README.zh-CN.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "fill": "node node_modules/@comchatx/cx-schedule/scripts/fill-task-row.mjs page/helpers.html --from node_modules/@comchatx/cx-schedule/page/task-row.js",
+    "fill": "node node_modules/@comchatx/cx-schedule/scripts/fill-task-row.mjs page/helpers.html --from node_modules/@comchatx/cx-schedule/page/task-row.js && node scripts/fill-helper-card.mjs",
     "test": "vitest run"
   },
   "comchatx": {

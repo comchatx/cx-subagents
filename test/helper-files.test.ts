@@ -90,3 +90,22 @@ it("never writes over a helper's file that stands, a face it cannot read left as
   writeFileSync(join(p.tab, "agent-crlf.md"), '---\r\nkind: "agent"\r\nagent: "crlf"\r\nface: 6\r\n---\r\nA rule.\r\n');
   expect(ensureHelper(p.tab, "crlf", () => 9, 0)).toBe(6);
 });
+
+it("writes the name a helper's package gives it into a new file, and into one it wrote with the bare name, never over a name the seller wrote", () => {
+  const p = person();
+  const title = { zh: "Buy Box 帮手", en: "Buy Box helper" };
+  expect(ensureHelper(p.tab, "buy-box", () => 2, Date.UTC(2026, 11, 15), title)).toBe(2);
+  expect(factsOf("buy-box", readFileSync(join(p.tab, "agent-buy-box.md"), "utf8"), "helper")).toEqual({ title, face: 2 });
+  // A file this package wrote before the name was given: the bare name takes it; the face, the time and the 指令 under it stay.
+  const bare = '---\nkind: "agent"\nagent: "guard"\ntitle: "guard"\nface: 5\nsince: "2026-12-01T00:00:00.000Z"\n---\nAsk me first.\n';
+  writeFileSync(join(p.tab, "agent-guard.md"), bare);
+  expect(ensureHelper(p.tab, "guard", () => 9, 0, title)).toBe(5);
+  expect(readFileSync(join(p.tab, "agent-guard.md"), "utf8")).toBe(bare.replace('title: "guard"', `title: ${JSON.stringify(title)}`));
+  // A name in both languages, or any other, is the seller's or another package's, and stands.
+  for (const kept of ['{"zh":"我的守护","en":"My guard"}', '"Guard of mine"']) {
+    const file = `---\nkind: "agent"\nagent: "mine"\ntitle: ${kept}\nface: 6\n---\n`;
+    writeFileSync(join(p.tab, "agent-mine.md"), file);
+    expect(ensureHelper(p.tab, "mine", () => 9, 0, title)).toBe(6);
+    expect(readFileSync(join(p.tab, "agent-mine.md"), "utf8")).toBe(file);
+  }
+});

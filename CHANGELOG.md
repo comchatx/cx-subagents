@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.0
+
+- The helper's card is a module of its own, `page/helper-card.js`, which the 帮手 page is filled from and draws as before. A page of a package that requires this one takes it in whole and mounts it for its helper: it reads and writes the 帮手 tab by name, as the board lets a page reach a required package's tab, every key works as on the 帮手 page, 「已完成 N 项」 and a job open in place, and under 定时任务 it prints the line signed for it. Where the board does not let the page reach the 帮手 tab, it draws nothing and answers false. `scripts/fill-helper-card.mjs` fills it into a page.
+- A helper is shown by the name the package that brings it gives it: that package says it on pi's bus (`cx-subagents:helper-name:v1`) at its session's start, and this package writes it into the helper's file, made then if none stands, and into one whose title is still the bare name. A title the seller or another package wrote is never changed.
+
 ## 0.16.5
 
 - Where the box sets no cap on background helpers, a job due from a scheduled task starts: pi-subagents answers a limit of 0 then, which was read as every slot taken, so each due job would have waited in its helper's line for good.

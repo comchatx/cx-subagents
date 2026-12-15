@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { copyTasks, ensureHelper, helperFaces, helpersIn, SCHEDULE_TAB, type TaskReader } from "./helper-files.js";
+import { copyTasks, ensureHelper, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
 import { endState, GENERAL, JOB, RUN, RUN_STATE } from "./one-job.js";
 import { takeIn } from "./take-in.js";
 
@@ -630,6 +630,21 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   // A task cx makes or changes in its turn: its copy at the turn's end, where the 后台任务 tab was not there to watch at the start.
   pi.on("agent_end", () => { copyNow?.(); });
 
+  /**
+   * The names the packages that bring helpers gave them, by helper, as heard this process: each goes into its helper's file when heard and
+   * at each session start, whichever of the two packages' starts came first.
+   */
+  const names = new Map<string, HelperTitle>();
+  const nameHelper = (person: string, agent: string, title: HelperTitle): void => { ensureHelper(tabDir(person), agent, () => nextFace(person), now(), title); };
+  pi.events.on(HELPER_NAME, (data) => {
+    const event = record(data), title = record(event["title"]);
+    const agent = text(event["agent"]), zh = text(title["zh"]), en = text(title["en"]);
+    if (agent === undefined || zh === undefined || en === undefined) return;
+    names.set(agent, { zh, en });
+    const person = personDir(cwd);
+    if (person !== undefined) nameHelper(person, agent, { zh, en });
+  });
+
   pi.on("session_start", (_event, ctx) => {
     cwd = ctx.cwd;
     told.clear();
@@ -648,6 +663,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       write(person, { ...whole(card), state: endState(ended), ended: at, took, ran: took });
     }
     mkdirSync(tabDir(person), { recursive: true });
+    for (const [agent, title] of names) nameHelper(person, agent, title);
     try { tabWatch = watch(tabDir(person), () => { presses(person); tellHelpers(person); }); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
     presses(person);
     tellHelpers(person);
@@ -748,7 +764,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const before = found(person, run);
     // The job's helper: the run's agent; a workflow's own run, which names none, is its general helper's. Its face is its helper's.
     const agent = before?.agent ?? (event["mode"] === "workflow" ? undefined : text(event["agent"])) ?? GENERAL;
-    const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at) ?? nextFace(person);
+    const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent)) ?? nextFace(person);
     write(person, {
       file: before?.file ?? `${stamp(at)}${suffix(run)}`, agent,
       name: before?.name || firstLine(task) || agent,

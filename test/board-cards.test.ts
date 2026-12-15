@@ -6,6 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
 import { JOB, RUN, RUN_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, COMPLETE, endState, LISTS_MAX_BYTES, personDir, readCard, STARTED, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
+import { HELPER_NAME } from "../extensions/helper-files.js";
 
 const scratches: string[] = [];
 const sessions: (() => void)[] = [];
@@ -487,7 +488,7 @@ it("copies a task a helper runs at the next job asked for and at the end of cx's
 it("loads as pi loads it: the default export takes pi's events", () => {
   const seen: string[] = [];
   boardCardsDefault({ on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI);
-  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, RUN, "agent_end", "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
+  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, RUN, HELPER_NAME, "agent_end", "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
 });
 
 const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
@@ -628,4 +629,22 @@ it("names as starter the person whose pi writes a helper's card, on every write,
   expect(s.card(name!)?.startedBy).toBe("acct-bob");
   s.start();
   expect([s.card(name!)?.state, s.card(name!)?.startedBy]).toEqual(["off", "acct-ann"]);
+});
+
+it("names a helper as the package that brings it says on the bus, heard before or after the session's start, and at its job's start", () => {
+  const s = session();
+  const title = { zh: "Buy Box 帮手", en: "Buy Box helper" };
+  // Heard before this package's start: the file is made at the start, so the card stands before the helper's first job.
+  s.bus.emit(HELPER_NAME, { agent: "buy-box", title });
+  s.start();
+  expect(s.helper("buy-box")).toMatch(/^title: {"zh":"Buy Box 帮手","en":"Buy Box helper"}$/m);
+  // A file written with the bare name at a job's start takes the name when it is heard.
+  s.started({ id: "run-1", agent: "guard", toolCallId: "call-1" });
+  expect(s.helper("guard")).toMatch(/^title: "guard"$/m);
+  s.bus.emit(HELPER_NAME, { agent: "guard", title: { zh: "守护", en: "Guard" } });
+  expect(s.helper("guard")).toMatch(/^title: {"zh":"守护","en":"Guard"}$/m);
+  // A name heard first is written when the helper's first job makes its file; one with no name in both languages is not heard.
+  s.bus.emit(HELPER_NAME, { agent: "late", title: { zh: "迟到" } });
+  s.started({ id: "run-2", agent: "late", toolCallId: "call-2" });
+  expect(s.helper("late")).toMatch(/^title: "late"$/m);
 });
