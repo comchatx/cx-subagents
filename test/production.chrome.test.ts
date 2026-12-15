@@ -30,6 +30,9 @@ const box = {
   listMs: 0,
   readMs: 0,
   listFails: false,
+  /** How many of the next lists fail, and how many of the next reads of each file. */
+  listFailsNext: 0,
+  readFails: new Map<string, number>(),
   /** Each list asked, with when it was asked and how it ended. */
   lists: [] as { at: number; ended?: number; ok?: boolean }[],
 };
@@ -38,8 +41,8 @@ const card = (file: string, facts: Record<string, unknown>, more = ""): void => 
   box.files.set(file, { modified: ++box.stamp, text: `---\n${Object.entries(facts).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n${more}` });
 };
 /** Task A's copy on its helper's card, as cx-subagents copies the 后台任务 card. */
-function task(enabled: boolean): void {
-  card("task-A.md", { kind: "task", type: "schedule", id: "A", name: "Task A", schedule: { type: "cron", expr: "0 9 * * *" }, enabled, runner: "helper", ...(enabled ? { next: new Date(T0).toISOString() } : {}), runs: [] });
+function task(enabled: boolean, id = "A"): void {
+  card(`task-${id}.md`, { kind: "task", type: "schedule", id, name: `Task ${id}`, schedule: { type: "cron", expr: "0 9 * * *" }, enabled, runner: "helper", ...(enabled ? { next: new Date(T0).toISOString() } : {}), runs: [] });
 }
 /** The scheduler saves what the commands asked, and the board, watching the tab, says the files changed. */
 function save(enabled: boolean): void { task(enabled); box.told++; }
@@ -54,7 +57,7 @@ async function answer(order: readonly string[], gap: number): Promise<void> {
   }
 }
 beforeEach(() => {
-  box.files.clear(); box.called = []; box.held = []; box.told = 0; box.listMs = 0; box.readMs = 0; box.listFails = false; box.lists = [];
+  box.files.clear(); box.called = []; box.held = []; box.told = 0; box.listMs = 0; box.readMs = 0; box.listFails = false; box.lists = []; box.listFailsNext = 0; box.readFails.clear();
   card("agent-helper.md", { kind: "agent", agent: "helper", title: "Reviewer", face: 1, since: new Date(T0 - 86_400_000).toISOString() }, "Keep each title under 80 characters.\n");
   task(true);
 });
@@ -104,14 +107,19 @@ async function served(request: IncomingMessage, response: ServerResponse, html: 
     const one: { at: number; ended?: number; ok?: boolean } = { at: Date.now() };
     box.lists.push(one);
     await pause(box.listMs);
-    one.ended = Date.now(); one.ok = !box.listFails;
-    if (box.listFails) { json(response, 503, { error: "board_unreadable" }); return; }
+    const fails = box.listFails || box.listFailsNext > 0;
+    if (box.listFailsNext > 0) box.listFailsNext--;
+    one.ended = Date.now(); one.ok = !fails;
+    if (fails) { json(response, 503, { error: "board_unreadable" }); return; }
     json(response, 200, [...box.files].map(([file, held]) => ({ file, modified: held.modified, size: held.text.length })));
     return;
   }
   if (url.pathname === "/box/read") {
     await pause(box.readMs);
-    const held = box.files.get(url.searchParams.get("file") ?? "");
+    const file = url.searchParams.get("file") ?? "";
+    const failing = box.readFails.get(file) ?? 0;
+    if (failing > 0) { box.readFails.set(file, failing - 1); json(response, 503, { error: "board_unreadable" }); return; }
+    const held = box.files.get(file);
     if (held === undefined) { json(response, 404, { error: "no_file" }); return; }
     response.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end(held.text);
     return;
@@ -226,5 +234,85 @@ it.skipIf(at === undefined)("(e2) the board's ↻ while the computer refuses eve
     const seen = await watch(browser, WALKED);
     await mended;
     expect({ right: seen.right !== undefined, last: seen.last }).toEqual({ right: true, last: RIGHT });
+  } finally { await browser.close(); }
+}, LONG);
+
+/*
+ * A review's sequences: each an ordinary lag of the board's copy or one failed read, after which the page is left owing a read. The rows
+ * must come right within a few of the page's tries, 3 s apart.
+ */
+const OFF: Drawn = { on: "false", play: false, next: false, skeleton: false, empty: false };
+/** The row each half second for `seconds`, and the first time it was drawn as `want`. */
+async function until(browser: Browser, want: Drawn, seconds: number): Promise<{ at: number | undefined; last: Drawn }> {
+  const from = Date.now();
+  let last = await drawn(browser);
+  while (Date.now() - from < seconds * 1000) {
+    last = await drawn(browser);
+    if (JSON.stringify(last) === JSON.stringify(want)) return { at: Math.round((Date.now() - from) / 100) / 10, last };
+    await pause(500);
+  }
+  return { at: undefined, last };
+}
+
+it.skipIf(at === undefined)("(f) an off answered before the board's copy turns off, which it does 850 ms later, the one list after that refused: drawn off within 10 s", async () => {
+  const browser = await open();
+  try {
+    await press(browser, "switch");
+    await pause(1000);
+    await answer(["cron disable A"], 0);
+    await pause(850);
+    box.listFailsNext = 1;
+    save(false);
+    const seen = await until(browser, OFF, 10);
+    expect({ right: seen.at !== undefined, last: seen.last }).toEqual({ right: true, last: OFF });
+  } finally { await browser.close(); }
+}, LONG);
+
+it.skipIf(at === undefined)("(g) the page opened, its list read and one task's card refused once: that task drawn within 10 s", async () => {
+  task(true, "B");
+  box.readFails.set("task-A.md", 1);
+  const browser = await chrome(at!, 384, 600);
+  try {
+    await browser.open(address);
+    const seen = await until(browser, RIGHT, 10);
+    expect({ right: seen.at !== undefined, last: seen.last }).toEqual({ right: true, last: RIGHT });
+  } finally { await browser.close(); }
+}, LONG);
+
+it.skipIf(at === undefined)("(h) an off answered before the board's copy turns off, which it does 850 ms later, the card refused once on the read after that: drawn off within 10 s", async () => {
+  const browser = await open();
+  try {
+    await press(browser, "switch");
+    await pause(1000);
+    await answer(["cron disable A"], 0);
+    await pause(850);
+    box.readFails.set("task-A.md", 1);
+    save(false);
+    const seen = await until(browser, OFF, 10);
+    expect({ right: seen.at !== undefined, last: seen.last }).toEqual({ right: true, last: OFF });
+  } finally { await browser.close(); }
+}, LONG);
+
+it.skipIf(at === undefined)("(i) the board's word three times while every list is refused for 9 s: one line of tries, drawn off once readable, then no read", async () => {
+  const browser = await open();
+  try {
+    await press(browser, "switch");
+    await pause(1000);
+    await answer(["cron disable A"], 0);
+    await pause(850);
+    const from = box.lists.length;
+    box.listFails = true;
+    save(false);
+    await pause(400); box.told++;
+    await pause(400); box.told++;
+    await pause(9000 - 800);
+    box.listFails = false;
+    const seen = await until(browser, OFF, 10);
+    await pause(1000);
+    const settled = box.lists.length;
+    await pause(6000);
+    // Three words read at once; between them and after, the tries come one at a time, 3 s apart: no more than one each 3 s of the 9.
+    expect({ right: seen.at !== undefined, last: seen.last, tries: box.lists.length > from && settled - from <= 3 + 4, after: box.lists.length - settled })
+      .toEqual({ right: true, last: OFF, tries: true, after: 0 });
   } finally { await browser.close(); }
 }, LONG);
