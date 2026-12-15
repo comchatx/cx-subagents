@@ -30,10 +30,10 @@ it("lists no skill and loads its three extensions: the helpers' cards on pi's to
   expect(extensions.extensions.map((one) => [...one.handlers.keys()].sort())).toEqual([["agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"], ["before_agent_start", "tool_call"], ["session_shutdown", "tool_call", "tool_result"]]);
 });
 
-it("ships its extensions, its one helper and its page, names pi-subagents at the version it is tested with and cx-board for the Plugins page", () => {
+it("ships its extensions, its one helper, its page and the card module with its fill script, names pi-subagents at the version it is tested with and cx-board for the Plugins page", () => {
   const packed = Object.values(JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" })) as Record<string, { files: { path: string }[] }>);
   expect(packed).toHaveLength(1);
-  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/board-cards.ts", "extensions/hand-out.ts", "extensions/helper-files.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md"]);
+  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/board-cards.ts", "extensions/hand-out.ts", "extensions/helper-files.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helper-card.js", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md", "scripts/fill-helper-card.mjs"]);
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { pi: unknown; "pi-subagents": unknown; dependencies?: unknown; peerDependencies?: unknown; devDependencies: Record<string, string>; comchatx: Record<string, unknown> };
   expect(manifest.pi).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/hand-out.ts", "./extensions/one-job.ts"], prompts: ["./prompts"] });
   expect(manifest["pi-subagents"]).toEqual({ agents: ["./agents"] });
@@ -87,6 +87,14 @@ it("declares its own tab on the board, the folder helpers, 帮手 in Chinese and
   expect(field.board).toEqual({ tab: "helpers", page: "page/helpers.html", name: { zh: "帮手", en: "Helpers" }, commands: ["cron"] });
   // The address part of the tab, read from the manifest: lowercase letters, digits and hyphens alone, in no interface language.
   expect((field.board as { tab: string }).tab).toMatch(/^[a-z0-9-]+$/);
+});
+
+it("draws its page with its own card module, taken in whole at the page's marked region after the row's", () => {
+  const page = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
+  const start = "/* helper-card.js: from here to its end mark, written by scripts/fill-helper-card.mjs */\n";
+  const end = "\n/* helper-card.js: end */";
+  expect(page.indexOf(start)).toBeGreaterThan(page.indexOf("/* task-row.js: end */"));
+  expect(page.slice(page.indexOf(start) + start.length, page.indexOf(end))).toBe(readFileSync(join(ROOT, "page", "helper-card.js"), "utf8").trimEnd());
 });
 
 it("draws a task's row with 定时任务's own module, taken in whole at its page's marked region", () => {

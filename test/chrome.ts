@@ -18,7 +18,7 @@ const KEYS: Readonly<Record<string, number>> = { Enter: 13, Escape: 27, Tab: 9 }
  * A headless Chrome with one page, driven over its DevTools pipe the way a person drives it: a press of the pointer at a point, and keys
  * pressed one by one. `evaluate` reads the page.
  */
-export async function chrome(path: string, width = 800, height = 600) {
+export async function chrome(path: string, width = 800, height = 600, scale = 1) {
   const profile = mkdtempSync(join(tmpdir(), "cx-subagents-chrome-"));
   const child = spawn(path, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--disable-extensions", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   const out = child.stdio[3] as Writable;
@@ -43,7 +43,7 @@ export async function chrome(path: string, width = 800, height = 600) {
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
   const on = (method: string, params: Record<string, unknown> = {}) => send(method, params, sessionId);
   await on("Page.enable");
-  await on("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await on("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
   await on("Emulation.setFocusEmulationEnabled", { enabled: true });
   const evaluate = async <T>(expression: string): Promise<T> => {
     const { result, exceptionDetails } = await on("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }) as { result: { value: T }; exceptionDetails?: { text: string } };
@@ -71,6 +71,11 @@ export async function chrome(path: string, width = 800, height = 600) {
       // Enter types a return, as a keyboard's does, which is what presses a button.
       await on("Input.dispatchKeyEvent", { type: key === "Enter" ? "keyDown" : "rawKeyDown", key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, ...(key === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) });
       await on("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+    },
+    /** The page as drawn, whole, as a PNG. */
+    shot: async (): Promise<Buffer> => {
+      const { data } = await on("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }) as { data: string };
+      return Buffer.from(data, "base64");
     },
     close: async (): Promise<void> => {
       await send("Browser.close").catch(() => {});
