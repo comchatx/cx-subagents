@@ -49,7 +49,7 @@ it("hands a long task to a helper in the background, answers the next message wh
   expect(model.asked.filter((one) => one.role === "parent").at(-1)!.last).toContain("CHILD-RESULT");
 }, 180_000);
 
-it("offers the tool from the first request, and holds two background runs at a time, from the box's config; without it, no cap", async () => {
+it("offers the tool from the first request from the box's config, which sets no cap on background runs", async () => {
   const status = (_body: Parameters<Parameters<typeof scriptedModel>[0]>[0], last: string): { role: string; answer: Answer } =>
     last.startsWith("[subagent]") ? { role: "parent", answer: { parts: [{ text: "STATUS-READ" }] } } : { role: "parent", answer: { parts: [{ functionCall: { name: "subagent", args: { action: "status" } } }] } };
   const read = async (config: boolean): Promise<{ readonly tools: readonly string[]; readonly status: string }> => {
@@ -64,6 +64,28 @@ it("offers the tool from the first request, and holds two background runs at a t
   const configured = await read(true);
   expect(configured.tools).toContain("subagent");
   expect(configured.tools).not.toContain("subagents_enable");
-  expect(configured.status).toContain("Active async capacity: 0/2 used");
-  expect((await read(false)).status).toContain("Active async capacity: 0/unlimited used");
+  expect(configured.status).toContain("Active async capacity: 0/unlimited used");
+}, 180_000);
+
+for (const cap of [undefined, 20] as const) it(`starts a third helper in the background while two others are at work, ${cap === undefined ? "from the box's config, which sets no cap" : `with the cap of ${String(cap)} the image ships`}`, async () => {
+  let calls = 0;
+  const third = (body: Parameters<Parameters<typeof scriptedModel>[0]>[0], last: string): { role: string; answer: Answer } => {
+    const task = /HELPER-TASK-(\d)/.exec(firstUser(body))?.[1];
+    if (task !== undefined) {
+      if (last.startsWith("[bash]")) return { role: `helper-${task}`, answer: { parts: [{ text: `HELPER-${task}-DONE` }] } };
+      return { role: `helper-${task}`, answer: { parts: [{ functionCall: { name: "bash", args: { command: "sleep 40; echo checked" } } }] } };
+    }
+    if (calls < 3) { calls++; return { role: "parent", answer: { parts: [{ functionCall: { name: "subagent", args: { agent: ["delegate", "oracle", "scout"][calls - 1], task: `HELPER-TASK-${String(calls)}: check one store's listings.` } } }] } }; }
+    return { role: "parent", answer: { parts: [{ text: "THREE-HANDED" }] } };
+  };
+  const model = await scriptedModel(third);
+  closers.push(model.close);
+  const box = new Box(model.url, cap === undefined ? {} : { subagent: { maxActiveAsyncRunsPerSession: cap } });
+  boxes.push(box);
+  box.prompt("Check three stores' listings, each with its own helper.");
+  await box.until(said("THREE-HANDED"), 90_000);
+  const handed = box.frames.filter(({ frame }) => frame["type"] === "tool_execution_end" && frame["toolName"] === "subagent").map(({ frame }) => JSON.stringify(frame));
+  expect(handed).toHaveLength(3);
+  expect(handed.map((one) => /Async: (delegate|oracle|scout)/.test(one) && !/capacity exhausted/.test(one))).toEqual([true, true, true]);
+  await box.until(() => model.asked.some((one) => one.role === "helper-3"), 30_000);
 }, 180_000);

@@ -1359,10 +1359,22 @@
   let reading = Promise.resolve();
   let waiting = null;
   let reads = 0;
+  /**
+   * A read that fails, its list or a file it needs, arms one timer if none is armed, and it reads again AGAIN_MS later; a whole read
+   * disarms it. Every ask (the opening, an answer, the board's word that the files changed) starts a read or waits on the next, so only a
+   * failed read leaves the page short. One list and a read of each file are each a job of their own on the computer, bounded at 10 s
+   * there: a few seconds apart, a computer that answers slowly is not asked faster than it answers.
+   */
+  const AGAIN_MS = 3000;
+  let again = null;
+  const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
   const read = () => (reading = reading.then(async () => {
     const mine = ++reads;
     let listed;
-    try { listed = await tab.list(); } catch { return; }
+    // A list not read keeps the card as drawn, each press out still over its task.
+    try { listed = await tab.list(); } catch { arm(); return; }
+    // A file not read keeps what was last read of it, so the rest are drawn; the read is not whole.
+    let missed = false;
     const own = listed.filter((one) => !one.file.includes("/"));
     const want = new Map(own.filter((one) => OURS.test(one.file) || HELPER_FILE.test(one.file)).map((one) => [one.file, one]));
     // A task copy is drawn under its card's own name, `schedule-<id>.md`, as the 后台任务 page draws the card.
@@ -1377,7 +1389,7 @@
         const had = tkTasks.get(file);
         if (had !== undefined && had.modified === listedOne.modified) return;
         let raw;
-        try { raw = await tab.read(listedOne.file); } catch { return; }
+        try { raw = await tab.read(listedOne.file); } catch { missed = true; return; }
         const one = rows.readTask(file, raw);
         if (one === undefined || one.runner === undefined) return;
         tkTasks.set(file, { ...one, modified: listedOne.modified });
@@ -1388,7 +1400,7 @@
           const had = [...helpers.values()].find((one) => one.file === listedOne.file);
           if (had !== undefined && had.modified === listedOne.modified) return;
           let raw;
-          try { raw = await tab.read(listedOne.file); } catch { return; }
+          try { raw = await tab.read(listedOne.file); } catch { missed = true; return; }
           const one = readHelper(listedOne.file, raw);
           if (one === undefined) return;
           helpers.set(one.agent, { ...one, modified: listedOne.modified });
@@ -1398,7 +1410,7 @@
         const had = cards.get(listedOne.file);
         if (had !== undefined && had.modified === listedOne.modified) return;
         let raw;
-        try { raw = await tab.read(listedOne.file); } catch { return; }
+        try { raw = await tab.read(listedOne.file); } catch { missed = true; return; }
         const one = readCard(listedOne.file, raw);
         if (one === undefined || one.press === "remove") { if (had !== undefined) { cards.delete(listedOne.file); changed = true; } return; }
         if (had !== undefined && naming.has(listedOne.file)) one.name = had.name;
@@ -1413,6 +1425,7 @@
       if (left.length === 0) tkCalling.delete(file); else tkCalling.set(file, left);
       changed = true;
     }
+    if (missed) arm(); else { clearTimeout(again); again = null; }
     if (changed || page.childElementCount === 0) draw();
     if (waiting !== null) { const file = waiting; waiting = null; focusOn_(file); }
   }));

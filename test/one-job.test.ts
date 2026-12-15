@@ -111,6 +111,9 @@ it("reads the job a call starts, the run a resume continues, and what a status r
   expect([...read.held].sort()).toEqual(["buy-box", "delegate", GENERAL]);
   expect(read.runs.get("w")).toEqual({ state: "running", agents: new Set(["delegate", GENERAL]) });
   expect(read.full).toBe(true);
+  // With no cap set, pi-subagents 0.90.0 answers a limit of 0 (`src/extension/index.js:892`, `rpc.js:201`).
+  const capped = (used: number, limit: number) => readStatus({ success: true, data: { fleet: { ...reply.data.fleet, topLevelAsyncCapacity: { used, limit } }, asyncSnapshot: { runs: [] } } })!.full;
+  expect([capped(0, 0), capped(3, 0), capped(1, 2), capped(19, 20), capped(20, 20)]).toEqual([false, false, false, false, true]);
   expect(read.runs.get("c")).toEqual({ state: "complete", agents: new Set(["oracle"]) });
   expect([readStatus({ success: false }), readStatus({ success: true, data: {} })]).toEqual([undefined, undefined]);
 });
@@ -361,7 +364,7 @@ for (const one of SHORT) {
 }
 
 it("keeps a due job in line while both slots are taken and starts it when one frees, and tells cx once of a helper that cannot start", async () => {
-  const { box, model, tab } = await boxWith((body) => helpers({ "JOB-F1": 6, "JOB-F2": 30, "JOB-F3": 2 })(body) ?? { role: "parent", answer: text("NOTED") });
+  const { box, model, tab } = await boxWith((body) => helpers({ "JOB-F1": 6, "JOB-F2": 30, "JOB-F3": 2 })(body) ?? { role: "parent", answer: text("NOTED") }, { slots: 2 });
   box.prompt("/fire delegate kf1 JOB-F1: check B0F");
   box.prompt(`/fire ${GENERAL} kf2 JOB-F2: titles of B0F`);
   await eventually(() => cards(tab), (all) => all.length === 2, 30_000);

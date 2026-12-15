@@ -1,5 +1,4 @@
 {
   "asyncByDefault": true,
-  "toolActivation": "eager",
-  "maxActiveAsyncRunsPerSession": 2
+  "toolActivation": "eager"
 }
