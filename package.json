@@ -122,7 +122,7 @@
     }
   },
   "devDependencies": {
-    "@comchatx/cx-schedule": "0.10.3",
+    "@comchatx/cx-schedule": "0.10.4",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.2.0",
     "@vitest/coverage-v8": "4.1.11",
