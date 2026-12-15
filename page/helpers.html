@@ -588,7 +588,19 @@
      * A row as the page draws it: its card, then each press out over it in the order pressed. Every press is sent at the press itself,
      * since the board refuses a command a page makes later than a press; pi runs a row's commands in the order they come.
      */
-    const shown = (one, busy = false) => (state.calling.get(one.file) ?? []).reduce((row, each) => pressedAs(row, each.press, busy), one);
+    const shown = (one, busy = false) => {
+      const drawn = (state.calling.get(one.file) ?? []).reduce((row, each) => pressedAs(row, each.press, busy), one);
+      return makerLeft(one) ? { ...drawn, enabled: false, next: undefined, makerLeft: true } : drawn;
+    };
+    /**
+     * On the organisation's board, a task whose maker the board no longer names among its members is drawn off, whatever its card says:
+     * the platform stops a removed member's cx. Until the board has read its members it names none, and every row is drawn as its card says.
+     */
+    const makerLeft = (one) => {
+      const context = host.context?.() ?? {};
+      const people = Array.isArray(context.people) ? context.people : [];
+      return context.board === "organization" && one.owner !== undefined && people.length > 0 && !people.some((each) => each?.person === one.owner);
+    };
 
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
     /**
@@ -614,7 +626,8 @@
       // ▶ stands only on a task that is on and neither at work nor waiting in its helper's line.
       // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
       // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
-      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued" && !waits(one, "on", "off");
+      // A task whose maker left the organisation is drawn off with no ▶ and no switch; × stays, for whoever may delete it.
+      const runs = one.makerLeft !== true && one.enabled && standsAs !== "running" && standsAs !== "queued" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
@@ -636,7 +649,7 @@
       const keys = !host.keyed() || !one.agrees ? (made ? [made] : []) : [made, move,
         runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
           onclick: () => { if (waits(one, "delete", "move")) return; void host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
-        h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
+        one.makerLeft !== true && h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
           onclick: (event) => turn(one, event),
           onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
           onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
