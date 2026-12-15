@@ -159,7 +159,7 @@ it("draws a helper's scheduled tasks on its card as the 后台任务 page draws 
   const run = block()!.querySelector('[data-act="tk-run"]') as unknown as Press;
   run.click();
   await settle();
-  expect(p.called).toEqual(["cron run t1", "cx-schedule sync"]);
+  expect(p.called).toEqual(["cron run t1"]);
   await new Promise((done) => setTimeout(done, 80));
   expect(p.document.getElementById("said")?.textContent).toBe("排队中");
   (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();

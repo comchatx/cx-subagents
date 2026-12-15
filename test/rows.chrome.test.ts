@@ -30,7 +30,9 @@ const bridge = `<script>
     list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
     read: async (file) => files.get(file).text,
     write: async (file, text) => { files.set(file, { modified: ++stamp, text }); return { file, modified: stamp, size: text.length }; },
+    // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
     command: async (name, args) => {
+      if (navigator.userActivation?.isActive !== true) { (window.refused ??= []).push(name + " " + args); throw new Error("no_press"); }
       window.called.push(name + " " + args);
       await new Promise((done) => setTimeout(done, 40));
       if (name === "cron") { const [verb, id] = String(args).split(" "); task(id, verb === "enable"); }

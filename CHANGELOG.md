@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.3
+
+- A press on a helper's scheduled task sends its `/cron` at the press itself, and no `/cx-schedule sync` (the board's `commands` is `["cron"]` alone), another press of the same task out or not, from cx-schedule 0.10.3's row module: the board refuses a command a page makes more than a few seconds after a press, so a press kept waiting behind a slow answer was never sent. The row is drawn with each press out over the task's copy until the read after its answer, with no ▶ while a switch press is out.
+- The dev pin follows cx-schedule 0.10.3.
+
 ## 0.16.2
 
 - A press on a helper's scheduled task answers by its scheduler command: a `/cx-schedule sync` refused or cut off after a `/cron` that pi took no longer fails it or says it did not go through. From cx-schedule 0.10.2's row module, the copy of the task is read again after every answer, granted or refused, and decides what waits: switched off, and on again a few seconds later while the off is out, the task ends on, and a refused press no longer drops what waits behind it.
