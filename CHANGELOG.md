@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.1
+
+- A helper whose tool has been open four minutes no longer starts a turn of cx's that prints the run's status into the chat: each run this package starts, by cx's own call or as a job another package asks for, carries pi-subagents' `control.activeNoticeAfterMs` at thirty minutes: a tool open that long is stuck, and cx is told and may look, while a check's own tools end long before. The notice for a helper whose model has gone silent for `needsAttentionAfterMs` still comes. A call that names its own `control` keeps it.
+- On the 帮手 page and on a card another package's page draws, a press that did not go through puts its row back at once, as it stood before the press, without waiting for another read: a job's pause, stop or remove whose write the board refuses, and a task row's switch, run or delete whose command it refuses. 「没有成功，请重试。」 / "That did not go through. Try again." stands under the row, in the task rows' form, said once as an alert; it stays until the row's next press or a read, begun after the press was refused, that finds the row's card changed. A row not drawn at the refusal keeps its line for when it is, and a screen reader hears the line at once. What the press said at once is taken back. A remove refused from the job's own view brings that view back. Before, the row stayed drawn as pressed until a read came, and only a screen reader heard the line.
+
 ## 0.17.0
 
 - The helper's card is a module of its own, `page/helper-card.js`, which the 帮手 page is filled from and draws as before. A page of a package that requires this one takes it in whole and mounts it for its helper: it reads and writes the 帮手 tab by name, as the board lets a page reach a required package's tab, every key works as on the 帮手 page, 「已完成 N 项」 and a job open in place, and under 定时任务 it prints the line signed for it. Where the board does not let the page reach the 帮手 tab, it draws nothing and answers false. `scripts/fill-helper-card.mjs` fills it into a page.

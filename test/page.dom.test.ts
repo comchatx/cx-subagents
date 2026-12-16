@@ -30,14 +30,14 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
-  const refuse = { write: false, send: false };
+  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined; writeGate?: Promise<void> | undefined } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
-    list: async () => { asked.push("list"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
+    list: async () => { asked.push("list"); await refuse.listGate; if (refuse.list) throw new Error("board_unreadable"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
     read: async (file: string) => { asked.push(`read ${file}`); const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
-    write: async (file: string, text: string) => { asked.push(`write ${file}`); if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
+    write: async (file: string, text: string) => { asked.push(`write ${file}`); await refuse.writeGate; if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     // The board's two answers: sent, or put in the chat's box where it could not send now.
     send: async (text: string, options?: { card?: string }) => { asked.push(`send ${options?.card} ${text}`); return refuse.send ? "drafted" : "sent"; },
     // The chat's message box as the board hands it: a field and its control; Enter sends the field's words, emptied once they went.
@@ -63,7 +63,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
       return box;
     },
   };
-  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); return "handled"; };
+  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); await refuse.gate; if (refuse.command !== undefined) throw new Error(refuse.command); return "handled"; };
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
   const ticks: (() => void)[] = [];
@@ -698,4 +698,144 @@ it("names by their letter a member the board gives no name, in both languages, n
   const en = page(files, "en", true, { board: "organization", person: "acct-ada", people });
   await settle();
   expect(mark(en.document)).toEqual(["S", "Started by S", "Started by S"]);
+});
+
+/** The line under a job or a task row whose press did not go through: its words and its role; null where none stands. */
+const bad = (row: { querySelector(selector: string): { textContent: string | null; getAttribute(name: string): string | null } | null } | null | undefined) => {
+  const line = row?.querySelector(".tk-bad");
+  return line === null || line === undefined ? null : [line.textContent, line.getAttribute("role")];
+};
+
+for (const press of ["pause", "stop", "remove"] as const) {
+  it(`a job's ${press} the board does not take puts the job back at once as it stood, with main's line under it, though the board cannot be read after it`, async () => {
+    const p = page([card("a-subagent-1.md", { name: "A", state: press === "remove" ? "done" : "working", ...(press === "remove" ? { ended: T0 + 60_000, took: 60 } : {}) })]);
+    await settle();
+    if (press === "remove") { (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click(); await settle(); (p.document.querySelector('[data-act="open"]') as unknown as Press).click(); await settle(); }
+    p.refuse.write = true;
+    p.refuse.list = true;
+    // By the keyboard: the key has it when it is pressed.
+    const key = (act: string) => { const one = p.document.querySelector(`[data-act="${act}"]`) as unknown as Press & { focus(): void }; one.focus(); one.click(); };
+    if (press === "stop") { key("stop"); key("stop-yes"); }
+    else key(press);
+    await settle();
+    await new Promise((done) => setTimeout(done, 80));
+    const job = p.document.getElementById("a-subagent-1.md");
+    // The keyboard is back on the key where it was pressed.
+    expect([job?.getAttribute("data-state"), bad(job), p.document.getElementById("said")?.textContent, pressIn(p, "a-subagent-1.md"), focused(p)])
+      .toEqual([press === "remove" ? "done" : "working", ["没有成功，请重试。", "alert"], "", undefined, press]);
+    // A whole read leaves it there to be read.
+    p.refuse.list = false;
+    await p.hear("files");
+    expect(bad(p.document.getElementById("a-subagent-1.md"))?.[0]).toBe("没有成功，请重试。");
+    // A read that finds the job's card changed takes it away.
+    await p.change(card("a-subagent-1.md", { name: "A", state: "done", ended: T0 + 90_000, took: 90 }));
+    expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
+  });
+}
+
+it("a job's pause the board refuses leaves the keyboard where the seller took it while the write was out", async () => {
+  const p = page([card("a-subagent-1.md", { name: "A", state: "working" })]);
+  await settle();
+  let open = () => {};
+  p.refuse.writeGate = new Promise<void>((done) => { open = done; });
+  p.refuse.write = true;
+  p.refuse.list = true;
+  const pause = p.document.querySelector('[data-act="pause"]') as unknown as Press & { focus(): void };
+  pause.focus(); pause.click();
+  await settle();
+  (p.document.querySelector('[data-act="tell"]') as unknown as { focus(): void }).focus();
+  open();
+  await settle();
+  await new Promise((done) => setTimeout(done, 80));
+  expect([bad(p.document.getElementById("a-subagent-1.md"))?.[0], focused(p)]).toEqual(["没有成功，请重试。", "tell"]);
+});
+
+it("a job's press after one that did not go through takes the line away at the press", async () => {
+  const p = page([card("a-subagent-1.md", { name: "A", state: "working" })]);
+  await settle();
+  p.refuse.write = true;
+  p.refuse.list = true;
+  (p.document.querySelector('[data-act="pause"]') as unknown as Press).click();
+  await settle();
+  expect(bad(p.document.getElementById("a-subagent-1.md"))).toEqual(["没有成功，请重试。", "alert"]);
+  p.refuse.write = false;
+  (p.document.querySelector('[data-act="pause"]') as unknown as Press).click();
+  expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
+});
+
+for (const press of ["tk-switch", "tk-run", "tk-delete"] as const) {
+  it(`a task row's ${press.slice(3)} the board refuses puts the row back at once as the last whole read had it, with main's line under it, though the board cannot be read after it`, async () => {
+    const p = page([card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "done", at: T0, ended: T0 + 60_000, took: 60 })], "zh", true, {},
+      Object.fromEntries([helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1), taskCopy("t1", "每天守护 Buy Box", "buy-box")]), true);
+    await settle();
+    const row = () => p.document.querySelector("#helper-buy-box .tk-row");
+    const before = [row()?.querySelector('[data-act="tk-switch"]')?.getAttribute("aria-checked"), row()?.querySelectorAll(".hc-spin").length];
+    p.refuse.command = "box_not_running";
+    p.refuse.list = true;
+    (row()!.querySelector(`[data-act="${press}"]`) as unknown as Press).click();
+    await settle();
+    if (press === "tk-delete") { (row()!.querySelector('[data-act="tk-delete-yes"]') as unknown as Press).click(); await settle(); }
+    await new Promise((done) => setTimeout(done, 80));
+    expect([[row()?.querySelector('[data-act="tk-switch"]')?.getAttribute("aria-checked"), row()?.querySelectorAll(".hc-spin").length], bad(row()), p.document.getElementById("said")?.textContent])
+      .toEqual([before, ["没有成功，请重试。", "alert"], ""]);
+    p.refuse.list = false;
+    await p.hear("files");
+    expect(bad(row())?.[0]).toBe("没有成功，请重试。");
+    const [file, text] = taskCopy("t1", "每天守护 Buy Box", "buy-box", false);
+    p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
+    await p.hear("files");
+    expect(bad(row())).toBeNull();
+  });
+}
+
+it("a task row's press refused while its row is not drawn is said at once, and its line stands under the row when it is drawn again", async () => {
+  const p = page([card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "done", at: T0, ended: T0 + 60_000, took: 60 })], "zh", true, {},
+    Object.fromEntries([helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1), taskCopy("t1", "每天守护 Buy Box", "buy-box")]), true);
+  await settle();
+  const row = () => p.document.querySelector("#helper-buy-box .tk-row");
+  let open!: () => void;
+  p.refuse.gate = new Promise((done) => { open = done; });
+  p.refuse.command = "box_not_running";
+  (row()!.querySelector('[data-act="tk-switch"]') as unknown as Press).click();
+  await settle();
+  // The copy goes from the tab before the command is answered: the row is not drawn.
+  const [file, text] = taskCopy("t1", "每天守护 Buy Box", "buy-box");
+  p.store.delete(file);
+  await p.hear("files");
+  expect(row()).toBeNull();
+  open();
+  await settle();
+  await new Promise((done) => setTimeout(done, 80));
+  expect(p.document.getElementById("said")?.textContent).toBe("没有成功，请重试。");
+  p.store.set(file, { text, modified: 5000 });
+  await p.hear("files");
+  expect(bad(row())).toEqual(["没有成功，请重试。", "alert"]);
+});
+
+it("a read begun before a task row's press was refused leaves the line under it, though it finds the card changed", async () => {
+  const p = page([card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "done", at: T0, ended: T0 + 60_000, took: 60 })], "zh", true, {},
+    Object.fromEntries([helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1), taskCopy("t1", "每天守护 Buy Box", "buy-box")]), true);
+  await settle();
+  const row = () => p.document.querySelector("#helper-buy-box .tk-row");
+  let answer!: () => void, list!: () => void;
+  p.refuse.gate = new Promise((done) => { answer = done; });
+  p.refuse.listGate = new Promise((done) => { list = done; });
+  p.refuse.command = "box_not_running";
+  (row()!.querySelector('[data-act="tk-switch"]') as unknown as Press).click();
+  await settle();
+  // A read begins, held, and the copy changes under it; then the press is refused.
+  void p.hear("files");
+  const [file, text] = taskCopy("t1", "每天守护 Buy Box", "buy-box", false);
+  p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
+  answer();
+  await settle();
+  expect(bad(row())).toEqual(["没有成功，请重试。", "alert"]);
+  p.refuse.listGate = undefined;
+  list();
+  await settle();
+  expect(bad(row())?.[0]).toBe("没有成功，请重试。");
+  // A read begun after it, finding the card changed again, takes it away.
+  p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
+  await p.hear("files");
+  expect(bad(row())).toBeNull();
 });
