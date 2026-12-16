@@ -100,10 +100,10 @@ it("gives each call that starts runs the largest limit upstream takes, a single 
   expect(called({ agent: "delegate", task: "t", timeoutMs: "null", maxRuntimeMs: "null", action: "null", tasks: "null", chain: "null", workflow: "false" })).toMatchObject({ timeoutMs: NO_CLOCK_MS });
 });
 
-it("keeps pi-subagents' notice for a run that stalls and drops the one at a working run's fourth minute, where cx names no control", () => {
-  expect(HELPER_CONTROL).toEqual({ notifyOn: ["needs_attention"] });
+it("moves pi-subagents' notice for a tool open four minutes out of reach and keeps the one for a stalled model, where cx names no control", () => {
+  expect(HELPER_CONTROL).toEqual({ activeNoticeAfterMs: NO_CLOCK_MS });
   // A control cx names, on the call or in its options, stays cx's.
-  for (const input of [{ agent: "delegate", task: "t", control: { notifyOn: ["active_long_running"] } }, { agent: "delegate", task: "t", options: { control: { enabled: false } } }]) {
+  for (const input of [{ agent: "delegate", task: "t", control: { activeNoticeAfterMs: 60_000 } }, { agent: "delegate", task: "t", options: { control: { enabled: false } } }]) {
     expect(called(structuredClone(input))).toEqual({ ...input, timeoutMs: NO_CLOCK_MS });
   }
   expect(called({ agent: "delegate", task: "t", control: "null" })).toMatchObject({ control: HELPER_CONTROL });

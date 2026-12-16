@@ -12,12 +12,13 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-/** pi-subagents 0.90.0's title for the notice at a working run's threshold (`formatControlNoticeMessage`). */
-const LONG_RUNNING = "Subagent active but long-running";
-/** The threshold the box's config gives, in place of 0.90.0's four minutes, so a run of a few seconds is past it. */
-const NOTICE_MS = 1_500;
-/** How long the helper works: well past the threshold and pi-subagents' checks of it, well short of a stall. */
-const WORK_MS = 8_000;
+/** pi-subagents 0.90.0's title for a notice that starts a turn of cx's (`formatControlNoticeMessage`). */
+const NOTICE = "Subagent needs attention";
+/** The thresholds the box's config gives, in place of 0.90.0's four minutes and 60 s, so a few seconds are past them. */
+const THRESHOLD_MS = 1_500;
+/** How long the helper's tool stays open, or its model stays silent: past the threshold and pi-subagents' 1 s checks of it. */
+const HOLD_S = 7;
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** `/fire <agent> <key> <task>` sends this package's start request as cx-schedule does for a scheduled task. */
 const FIRE = `export default function (pi) {
@@ -28,32 +29,46 @@ const FIRE = `export default function (pi) {
 }
 `;
 
-const ways = [
-  { name: "cx's own call", prompt: "Check the listing.", call: true },
-  { name: "a scheduled job", prompt: "/fire delegate k1 LONG-JOB: check the listing", call: false },
-] as const;
+/**
+ * A box whose helper runs one `bash` call, then answers: with `slow: "tool"` the call holds the tool open past the threshold, with
+ * `slow: "model"` the call is quick and the model is silent past it before its answer. The parent hands the work out by cx's own call,
+ * or the job is fired as a schedule fires it.
+ */
+async function run(options: { readonly call: boolean; readonly slow: "tool" | "model" }) {
+  let handed = false;
+  const model = await scriptedModel((body, last) => {
+    if (firstUser(body).includes("LONG-JOB")) {
+      if (!last.startsWith("[bash]")) return { role: "helper", answer: { parts: [{ functionCall: { name: "bash", args: { command: options.slow === "tool" ? `sleep ${HOLD_S}` : "true" } } }] } };
+      return { role: "helper-end", answer: { parts: [{ text: "LONG-JOB-DONE" }], holdMs: options.slow === "model" ? HOLD_S * 1000 : 0 } };
+    }
+    if (options.call && !handed) {
+      handed = true;
+      return { role: "parent", answer: { parts: [{ functionCall: { name: "subagent", args: { agent: "delegate", task: "LONG-JOB\ncheck the listing" } } }] } };
+    }
+    return { role: "parent", answer: { parts: [{ text: "PARENT-TURN" }] } };
+  });
+  closers.push(model.close);
+  const box = new Box(model.url, { extension: FIRE, subagent: { control: { activeNoticeAfterMs: THRESHOLD_MS, needsAttentionAfterMs: THRESHOLD_MS } } });
+  boxes.push(box);
+  mkdirSync(join(box.home, "tenant", "board", "acct_7Qm2", TAB), { recursive: true });
+  box.prompt(options.call ? "Check the listing." : "/fire delegate k1 LONG-JOB: check the listing");
+  const until = Date.now() + 60_000;
+  while (!model.asked.some((one) => one.role === "helper-end") && Date.now() < until) await pause(100);
+  expect(model.asked.some((one) => one.role === "helper-end")).toBe(true);
+  // The helper's answer, held or not, then pi-subagents' poll of the run's events and a turn of cx's it may start.
+  await pause((options.slow === "model" ? HOLD_S * 1000 : 0) + 4_000);
+  const noticed = model.asked.filter((one) => one.role === "parent" && one.last.includes(NOTICE)).length
+    + box.frames.filter(({ frame }) => frame["type"] === "message_end" && JSON.stringify(frame).includes(NOTICE)).length;
+  return { noticed };
+}
 
-for (const way of ways) {
-  it(`starts no turn of cx's while a helper works past pi-subagents' long-running threshold, a run from ${way.name}`, async () => {
-    const model = await scriptedModel((body, last) => {
-      if (firstUser(body).includes("LONG-JOB")) return { role: "helper", answer: { parts: [{ text: "LONG-JOB-DONE" }], holdMs: WORK_MS } };
-      if (way.call && firstUser(body).includes("Check the listing.") && !last.startsWith("[subagent]") && !last.includes("LONG-JOB-DONE") && !last.includes(LONG_RUNNING)) {
-        return { role: "parent", answer: { parts: [{ functionCall: { name: "subagent", args: { agent: "delegate", task: "LONG-JOB\ncheck the listing" } } }] } };
-      }
-      return { role: "parent", answer: { parts: [{ text: "PARENT-TURN" }] } };
-    });
-    closers.push(model.close);
-    const box = new Box(model.url, { extension: FIRE, subagent: { control: { activeNoticeAfterMs: NOTICE_MS } } });
-    boxes.push(box);
-    mkdirSync(join(box.home, "tenant", "board", "acct_7Qm2", TAB), { recursive: true });
-    box.prompt(way.prompt);
-    const until = Date.now() + 60_000;
-    while (!model.asked.some((one) => one.role === "parent" && one.last.includes("LONG-JOB-DONE")) && Date.now() < until) await new Promise((done) => setTimeout(done, 100));
-    // The helper's result reached cx: the run went the whole way.
-    expect(model.asked.filter((one) => one.role === "helper").length).toBeGreaterThan(0);
-    expect(model.asked.some((one) => one.role === "parent" && one.last.includes("LONG-JOB-DONE"))).toBe(true);
-    // No notice of the threshold reached cx, as a turn or on the session's stream.
-    expect(model.asked.filter((one) => one.last.includes(LONG_RUNNING)).map((one) => one.last.slice(0, 120))).toEqual([]);
-    expect(box.frames.filter(({ frame }) => JSON.stringify(frame).includes(LONG_RUNNING)).length).toBe(0);
+for (const call of [true, false]) {
+  const from = call ? "cx's own call" : "a scheduled job";
+  it(`starts no turn of cx's while a helper's tool is open past pi-subagents' threshold, a run from ${from}`, async () => {
+    expect((await run({ call, slow: "tool" })).noticed).toBe(0);
   }, 120_000);
 }
+
+it("still tells cx of a helper whose model is silent past pi-subagents' threshold", async () => {
+  expect((await run({ call: true, slow: "model" })).noticed).toBeGreaterThan(0);
+}, 120_000);
