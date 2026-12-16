@@ -45,6 +45,18 @@ export const FORK =
 export const NO_CLOCK_MS = 2_147_483_647;
 
 /**
+ * pi-subagents 0.90.0 tells cx that a run "needs attention" when one tool has been open for `activeNoticeAfterMs` (four minutes by
+ * default), which starts a turn of cx's that only prints the run's status into the seller's chat; it tells the same when the model has
+ * been silent for `needsAttentionAfterMs`, a helper that stalls, and that one stays. The threshold takes no value that turns it off,
+ * only a whole number of at least 1, so it is given the largest a timer holds. It goes on each call of cx's that starts runs and names
+ * no `control`, and on each job this package starts; a resumed run keeps the control it started with.
+ */
+export const HELPER_CONTROL = { activeNoticeAfterMs: NO_CLOCK_MS } as const;
+
+/** A fresh copy for a call, which pi-subagents may hold and change. */
+export const helperControl = (): { activeNoticeAfterMs: number } => ({ ...HELPER_CONTROL });
+
+/**
  * A field of cx's call as pi-subagents reads it after this hook: a value of `"null"`, and a `workflow` of `"false"`, it reads as not
  * given, since some models fill each unset field so (`flattenSubagentToolOptions`, `src/extension/subagent-options.js:18–20` in
  * 0.90.0, not exported by the package, so its one rule is mirrored here).
@@ -66,7 +78,9 @@ export function handOut(pi: ExtensionAPI): void {
     const input = event.input as Record<string, unknown>;
     const named = [input, input["options"]].some((bag) => given(bag, "timeoutMs") || given(bag, "maxRuntimeMs"));
     // A call with no `action` starts runs; one with an action manages them, and a resume is given no limit by pi-subagents.
-    if (!given(input, "action") && !named) input["timeoutMs"] = NO_CLOCK_MS;
+    if (given(input, "action")) return;
+    if (!named) input["timeoutMs"] = NO_CLOCK_MS;
+    if (![input, input["options"]].some((bag) => given(bag, "control"))) input["control"] = helperControl();
   });
 }
 

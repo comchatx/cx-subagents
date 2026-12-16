@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { NO_CLOCK_MS, SUBAGENT_TOOL } from "./hand-out.js";
+import { helperControl, NO_CLOCK_MS, SUBAGENT_TOOL } from "./hand-out.js";
 
 /**
  * What another package sends on the session's bus to have a named helper do a job, as cx-schedule does for a task whose first line
@@ -258,7 +258,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
       keyOf.set(by, next);
       kept(keyOf);
       pi.events.emit(JOB, { toolCallId: by, task: next.task });
-      const reply = await ask(requestId, "spawn", { agent: next.agent, task: next.task, context: "fresh", timeoutMs: NO_CLOCK_MS });
+      const reply = await ask(requestId, "spawn", { agent: next.agent, task: next.task, context: "fresh", timeoutMs: NO_CLOCK_MS, control: helperControl() });
       // No answer to the start: its run may still begin, so the helper stays held until it is seen, or found not to have begun.
       if (reply === undefined) return;
       if (reply["success"] !== true) {
