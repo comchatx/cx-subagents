@@ -30,7 +30,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
-  const refuse: { write: boolean; send: boolean; list: boolean; command?: string } = { write: false, send: false, list: false };
+  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void> } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
@@ -63,7 +63,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
       return box;
     },
   };
-  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); if (refuse.command !== undefined) throw new Error(refuse.command); return "handled"; };
+  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); await refuse.gate; if (refuse.command !== undefined) throw new Error(refuse.command); return "handled"; };
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
   const ticks: (() => void)[] = [];
@@ -720,11 +720,12 @@ for (const press of ["pause", "stop", "remove"] as const) {
     const job = p.document.getElementById("a-subagent-1.md");
     expect([job?.getAttribute("data-state"), bad(job), p.document.getElementById("said")?.textContent, pressIn(p, "a-subagent-1.md")])
       .toEqual([press === "remove" ? "done" : "working", ["没有成功，请重试。", "alert"], "", undefined]);
-    // Drawn again, the line stands without its role, so a reader hears it once; a whole read takes it away.
-    p.tick();
-    await settle();
+    // A whole read draws it again without its role, so a reader hears it once, and leaves it there to be read.
     p.refuse.list = false;
     await p.hear("files");
+    expect(bad(p.document.getElementById("a-subagent-1.md"))).toEqual(["没有成功，请重试。", null]);
+    // A read that finds the job's card changed takes it away.
+    await p.change(card("a-subagent-1.md", { name: "A", state: "done", ended: T0 + 90_000, took: 90 }));
     expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
   });
 }
@@ -759,6 +760,34 @@ for (const press of ["tk-switch", "tk-run", "tk-delete"] as const) {
       .toEqual([before, ["没有成功，请重试。", "alert"], ""]);
     p.refuse.list = false;
     await p.hear("files");
+    expect(bad(row())).toEqual(["没有成功，请重试。", null]);
+    const [file, text] = taskCopy("t1", "每天守护 Buy Box", "buy-box", false);
+    p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
+    await p.hear("files");
     expect(bad(row())).toBeNull();
   });
 }
+
+it("a task row's press refused while its row is not drawn is said at once, and its line stands under the row when it is drawn again", async () => {
+  const p = page([card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "done", at: T0, ended: T0 + 60_000, took: 60 })], "zh", true, {},
+    Object.fromEntries([helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1), taskCopy("t1", "每天守护 Buy Box", "buy-box")]), true);
+  await settle();
+  const row = () => p.document.querySelector("#helper-buy-box .tk-row");
+  let open!: () => void;
+  p.refuse.gate = new Promise((done) => { open = done; });
+  p.refuse.command = "box_not_running";
+  (row()!.querySelector('[data-act="tk-switch"]') as unknown as Press).click();
+  await settle();
+  // The copy goes from the tab before the command is answered: the row is not drawn.
+  const [file, text] = taskCopy("t1", "每天守护 Buy Box", "buy-box");
+  p.store.delete(file);
+  await p.hear("files");
+  expect(row()).toBeNull();
+  open();
+  await settle();
+  await new Promise((done) => setTimeout(done, 80));
+  expect(p.document.getElementById("said")?.textContent).toBe("没有成功，请重试。");
+  p.store.set(file, { text, modified: 5000 });
+  await p.hear("files");
+  expect(bad(row())).toEqual(["没有成功，请重试。", "alert"]);
+});
