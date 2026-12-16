@@ -47,11 +47,12 @@ export const NO_CLOCK_MS = 2_147_483_647;
 /**
  * pi-subagents 0.90.0 tells cx that a run "needs attention" when one tool has been open for `activeNoticeAfterMs` (four minutes by
  * default), which starts a turn of cx's that only prints the run's status into the seller's chat; it tells the same when the model has
- * been silent for `needsAttentionAfterMs`, a helper that stalls, and that one stays. The threshold takes no value that turns it off,
- * only a whole number of at least 1, so it is given the largest a timer holds. It goes on each call of cx's that starts runs and names
- * no `control`, and on each job this package starts; a resumed run keeps the control it started with.
+ * been silent for `needsAttentionAfterMs`, a helper that stalls, and that one stays. The tool's notice comes at thirty minutes: a run
+ * here has no clock of its own and pi-subagents gives a `bash` or an MCP tool none, so one open that long is stuck and cx may look, while
+ * a check's own tools end long before. It goes on each call of cx's that starts runs and names no `control`, and on each job this
+ * package starts; a resumed run keeps the control it started with.
  */
-export const HELPER_CONTROL = { activeNoticeAfterMs: NO_CLOCK_MS } as const;
+export const HELPER_CONTROL = { activeNoticeAfterMs: 30 * 60_000 } as const;
 
 /** A fresh copy for a call, which pi-subagents may hold and change. */
 export const helperControl = (): { activeNoticeAfterMs: number } => ({ ...HELPER_CONTROL });
