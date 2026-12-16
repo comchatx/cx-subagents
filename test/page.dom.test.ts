@@ -30,12 +30,12 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
-  const refuse = { write: false, send: false };
+  const refuse: { write: boolean; send: boolean; list: boolean; command?: string } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
-    list: async () => { asked.push("list"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
+    list: async () => { asked.push("list"); if (refuse.list) throw new Error("board_unreadable"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
     read: async (file: string) => { asked.push(`read ${file}`); const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async (file: string, text: string) => { asked.push(`write ${file}`); if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     // The board's two answers: sent, or put in the chat's box where it could not send now.
@@ -63,7 +63,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
       return box;
     },
   };
-  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); return "handled"; };
+  if (commands) cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); if (refuse.command !== undefined) throw new Error(refuse.command); return "handled"; };
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
   const ticks: (() => void)[] = [];
@@ -699,3 +699,66 @@ it("names by their letter a member the board gives no name, in both languages, n
   await settle();
   expect(mark(en.document)).toEqual(["S", "Started by S", "Started by S"]);
 });
+
+/** The line under a job or a task row whose press did not go through: its words and its role; null where none stands. */
+const bad = (row: { querySelector(selector: string): { textContent: string | null; getAttribute(name: string): string | null } | null } | null | undefined) => {
+  const line = row?.querySelector(".tk-bad");
+  return line === null || line === undefined ? null : [line.textContent, line.getAttribute("role")];
+};
+
+for (const press of ["pause", "stop", "remove"] as const) {
+  it(`a job's ${press} the board does not take puts the job back at once as it stood, with main's line under it, though the board cannot be read after it`, async () => {
+    const p = page([card("a-subagent-1.md", { name: "A", state: press === "remove" ? "done" : "working", ...(press === "remove" ? { ended: T0 + 60_000, took: 60 } : {}) })]);
+    await settle();
+    if (press === "remove") { (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click(); await settle(); (p.document.querySelector('[data-act="open"]') as unknown as Press).click(); await settle(); }
+    p.refuse.write = true;
+    p.refuse.list = true;
+    if (press === "stop") { (p.document.querySelector('[data-act="stop"]') as unknown as Press).click(); (p.document.querySelector('[data-act="stop-yes"]') as unknown as Press).click(); }
+    else (p.document.querySelector(`[data-act="${press}"]`) as unknown as Press).click();
+    await settle();
+    await new Promise((done) => setTimeout(done, 80));
+    const job = p.document.getElementById("a-subagent-1.md");
+    expect([job?.getAttribute("data-state"), bad(job), p.document.getElementById("said")?.textContent, pressIn(p, "a-subagent-1.md")])
+      .toEqual([press === "remove" ? "done" : "working", ["没有成功，请重试。", "alert"], "", undefined]);
+    // Drawn again, the line stands without its role, so a reader hears it once; a whole read takes it away.
+    p.tick();
+    await settle();
+    p.refuse.list = false;
+    await p.hear("files");
+    expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
+  });
+}
+
+it("a job's press after one that did not go through takes the line away at the press", async () => {
+  const p = page([card("a-subagent-1.md", { name: "A", state: "working" })]);
+  await settle();
+  p.refuse.write = true;
+  p.refuse.list = true;
+  (p.document.querySelector('[data-act="pause"]') as unknown as Press).click();
+  await settle();
+  expect(bad(p.document.getElementById("a-subagent-1.md"))).toEqual(["没有成功，请重试。", "alert"]);
+  p.refuse.write = false;
+  (p.document.querySelector('[data-act="pause"]') as unknown as Press).click();
+  expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
+});
+
+for (const press of ["tk-switch", "tk-run", "tk-delete"] as const) {
+  it(`a task row's ${press.slice(3)} the board refuses puts the row back at once as the last whole read had it, with main's line under it, though the board cannot be read after it`, async () => {
+    const p = page([card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "done", at: T0, ended: T0 + 60_000, took: 60 })], "zh", true, {},
+      Object.fromEntries([helperFile("buy-box", "Buy Box 帮手", 0, T0 - 1), taskCopy("t1", "每天守护 Buy Box", "buy-box")]), true);
+    await settle();
+    const row = () => p.document.querySelector("#helper-buy-box .tk-row");
+    const before = [row()?.querySelector('[data-act="tk-switch"]')?.getAttribute("aria-checked"), row()?.querySelectorAll(".hc-spin").length];
+    p.refuse.command = "box_not_running";
+    p.refuse.list = true;
+    (row()!.querySelector(`[data-act="${press}"]`) as unknown as Press).click();
+    await settle();
+    if (press === "tk-delete") { (row()!.querySelector('[data-act="tk-delete-yes"]') as unknown as Press).click(); await settle(); }
+    await new Promise((done) => setTimeout(done, 80));
+    expect([[row()?.querySelector('[data-act="tk-switch"]')?.getAttribute("aria-checked"), row()?.querySelectorAll(".hc-spin").length], bad(row()), p.document.getElementById("said")?.textContent])
+      .toEqual([before, ["没有成功，请重试。", "alert"], ""]);
+    p.refuse.list = false;
+    await p.hear("files");
+    expect(bad(row())).toBeNull();
+  });
+}
