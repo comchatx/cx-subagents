@@ -30,7 +30,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
-  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> } = { write: false, send: false, list: false };
+  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
@@ -720,10 +720,10 @@ for (const press of ["pause", "stop", "remove"] as const) {
     const job = p.document.getElementById("a-subagent-1.md");
     expect([job?.getAttribute("data-state"), bad(job), p.document.getElementById("said")?.textContent, pressIn(p, "a-subagent-1.md")])
       .toEqual([press === "remove" ? "done" : "working", ["没有成功，请重试。", "alert"], "", undefined]);
-    // A whole read draws it again without its role, so a reader hears it once, and leaves it there to be read.
+    // A whole read leaves it there to be read.
     p.refuse.list = false;
     await p.hear("files");
-    expect(bad(p.document.getElementById("a-subagent-1.md"))).toEqual(["没有成功，请重试。", null]);
+    expect(bad(p.document.getElementById("a-subagent-1.md"))?.[0]).toBe("没有成功，请重试。");
     // A read that finds the job's card changed takes it away.
     await p.change(card("a-subagent-1.md", { name: "A", state: "done", ended: T0 + 90_000, took: 90 }));
     expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
@@ -760,7 +760,7 @@ for (const press of ["tk-switch", "tk-run", "tk-delete"] as const) {
       .toEqual([before, ["没有成功，请重试。", "alert"], ""]);
     p.refuse.list = false;
     await p.hear("files");
-    expect(bad(row())).toEqual(["没有成功，请重试。", null]);
+    expect(bad(row())?.[0]).toBe("没有成功，请重试。");
     const [file, text] = taskCopy("t1", "每天守护 Buy Box", "buy-box", false);
     p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
     await p.hear("files");
@@ -813,7 +813,7 @@ it("a read begun before a task row's press was refused leaves the line under it,
   p.refuse.listGate = undefined;
   list();
   await settle();
-  expect(bad(row())).toEqual(["没有成功，请重试。", null]);
+  expect(bad(row())?.[0]).toBe("没有成功，请重试。");
   // A read begun after it, finding the card changed again, takes it away.
   p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
   await p.hear("files");

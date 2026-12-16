@@ -934,10 +934,24 @@
     /** What a press said at once, taken back where the press did not go through: the line under its row says what did. */
     const hush = () => { clearTimeout(sayTimer); said.textContent = ""; };
     /**
-     * The jobs and the task rows whose last press did not go through: file → whether its line was said. The line is drawn under the row,
-     * an alert where it is first drawn, until the row's next press or the next whole read (`task-row.js` \`failedLine\` for a task row).
+     * The jobs and the task rows whose last press did not go through: file → whether its line was drawn. The line is drawn under the row,
+     * an alert where it is first drawn, until the row's next press or a read that finds its card changed (`task-row.js` `failedLine` for a
+     * task row); a row not drawn keeps it until it is, and the reader hears it at once.
      */
     const jobFailed = new Map(), tkFailed = new Map();
+    /** Each refusal's read count: only a read begun after it, which finds the card changed, takes its line away. */
+    const failedAt = new Map();
+    /** A refusal: its line under its row; a row not drawn now (its line not yet drawn) is said at once, its line kept for when it is. */
+    const refusedOn = (failed, file) => {
+      failed.set(file, false);
+      failedAt.set(file, reads);
+      draw();
+      if (failed.get(file) === false) say(rows.words().notDone);
+    };
+    /** A row pressed again: its line goes. */
+    const pressedAgain = (failed, file) => { failed.delete(file); failedAt.delete(file); };
+    /** A read found this row's card changed: its line goes where the read began after the refusal. */
+    const changedSince = (failed, file, mine) => { const since = failedAt.get(file); if (since !== undefined && mine > since) pressedAgain(failed, file); };
     /** A file of the 帮手 tab as the board's calls name it: by its path on the module's own page, with the tab's name on another's. */
     const at = (file) => (tab === undefined ? file : { tab, file });
 
@@ -1001,21 +1015,22 @@
     /** A card's file with the press in its head, in place of any it held: the task under the head is left as it is. */
     const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)/, (_, open, head, close) =>
       `${open}${head.split(/\r?\n/).filter((line) => !line.startsWith("press: ")).join("\n")}\npress: ${JSON.stringify(press)}${close}`);
-    async function pressOn(one, press) {
+    async function pressOn(one, press, back = () => {}) {
       const was = cards.get(one.file);
       if (press === "remove") cards.delete(one.file);
       else if (was !== undefined) cards.set(one.file, { ...pressedAs({ ...was, press }), modified: was.modified });
-      jobFailed.delete(one.file);
+      pressedAgain(jobFailed, one.file);
       draw();
       try {
         const raw = await board.read(at(one.file));
         await board.write(at(one.file), withPress(raw, press));
         return true;
       } catch {
-        if (was !== undefined) cards.set(one.file, { ...was, modified: undefined });
+        // As the last whole read had it: a later read draws it again only where its file changed.
+        if (was !== undefined) cards.set(one.file, was);
+        back();
         hush();
-        jobFailed.set(one.file, false);
-        draw();
+        refusedOn(jobFailed, one.file);
         read();
         return false;
       }
@@ -1179,15 +1194,10 @@
       const at = listed.findIndex((each) => each.file === one.file);
       view = back;
       // Refused, the job comes back where it was pressed, the keyboard on its remove key, the line under it; unless the seller moved on.
-      const pressed = pressOn(one, "remove");
-      // The press's own draw may close a list it emptied: the view as it stands now is the one the seller has not left.
-      const left = view;
-      void pressed.then((done) => {
-        if (done || view !== left) return;
-        view = before;
-        draw();
-        landStopped(one);
-      });
+      // The press's own draw may close a list it emptied: the view as it stands then is the one the seller has not left.
+      let left;
+      void pressOn(one, "remove", () => { if (view !== left) return; view = before; queueMicrotask(() => landStopped(one)); });
+      left = view;
       const rows = [...page.querySelectorAll(".hc-all .hc-run")];
       const next = rows[Math.min(Math.max(at, 0), rows.length - 1)]?.querySelector('[data-act="open"]');
       const card = document.getElementById(`helper-${one.agent}`);
@@ -1258,17 +1268,16 @@
       if (!tkKeyed) return false;
       const mine = { press, done: false };
       tkCalling.set(one.file, [...(tkCalling.get(one.file) ?? []), mine]);
-      tkFailed.delete(one.file);
+      pressedAgain(tkFailed, one.file);
       draw();
       let granted = true;
       try { await board.command("cron", `${VERBS[press]} ${one.id}`); } catch (error) { granted = false; tkRefused(error); }
       if (!granted) {
         // What the press said at once (▶'s 正在运行) did not happen: the line under the row says what did.
         hush();
-        tkFailed.set(one.file, false);
         const left = (tkCalling.get(one.file) ?? []).filter((each) => each !== mine);
         if (left.length === 0) tkCalling.delete(one.file); else tkCalling.set(one.file, left);
-        draw();
+        refusedOn(tkFailed, one.file);
         return false;
       }
       if (granted && press === "delete") tkGone.add(one.file);
@@ -1480,6 +1489,7 @@
           const one = rows.readTask(file, raw);
           if (one === undefined || one.runner === undefined) return;
           tkTasks.set(file, { ...one, modified: listedOne.modified });
+          if (had !== undefined) changedSince(tkFailed, file, mine);
           changed = true;
         }),
         ...[...want.values()].map(async (listedOne) => {
@@ -1502,6 +1512,7 @@
           if (one === undefined || one.press === "remove") { if (had !== undefined) { cards.delete(listedOne.file); changed = true; } return; }
           if (had !== undefined && naming.has(listedOne.file)) one.name = had.name;
           cards.set(listedOne.file, { ...one, modified: listedOne.modified });
+          if (had !== undefined) changedSince(jobFailed, listedOne.file, mine);
           changed = true;
         }),
       ]);
@@ -1512,11 +1523,7 @@
         if (left.length === 0) tkCalling.delete(file); else tkCalling.set(file, left);
         changed = true;
       }
-      if (missed) arm();
-      else {
-        clearTimeout(again); again = null;
-        if (jobFailed.size > 0 || tkFailed.size > 0) { jobFailed.clear(); tkFailed.clear(); changed = true; }
-      }
+      if (missed) arm(); else { clearTimeout(again); again = null; }
       if (changed || page.childElementCount === 0) draw();
       if (waiting !== null) { const file = waiting; waiting = null; focusOn_(file); }
     }));
