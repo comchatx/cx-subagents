@@ -929,7 +929,15 @@
     const boxes = new Map();
     const said = h("span", { class: "unseen", role: "status", id: "said" });
     page.after(said);
-    const say = (words) => { said.textContent = ""; setTimeout(() => { said.textContent = words; }, 50); };
+    let sayTimer;
+    const say = (words) => { clearTimeout(sayTimer); said.textContent = ""; sayTimer = setTimeout(() => { said.textContent = words; }, 50); };
+    /** What a press said at once, taken back where the press did not go through: the line under its row says what did. */
+    const hush = () => { clearTimeout(sayTimer); said.textContent = ""; };
+    /**
+     * The jobs and the task rows whose last press did not go through: file → whether its line was said. The line is drawn under the row,
+     * an alert where it is first drawn, until the row's next press or the next whole read (`task-row.js` \`failedLine\` for a task row).
+     */
+    const jobFailed = new Map(), tkFailed = new Map();
     /** A file of the 帮手 tab as the board's calls name it: by its path on the module's own page, with the tab's name on another's. */
     const at = (file) => (tab === undefined ? file : { tab, file });
 
@@ -987,7 +995,8 @@
 
     /**
      * Writes the seller's press into the card's file, read again first, for the package to do; the card is drawn as the press leaves it at
-     * once. Where the board does not take the write, the card is read again and drawn as its file stands.
+     * once. Where the board does not take the read or the write, the press did not happen: the card is drawn at once as it stood before it,
+     * with main's line under it, and read again; a read may not come while a board that refused the press cannot be read either.
      */
     /** A card's file with the press in its head, in place of any it held: the task under the head is left as it is. */
     const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)/, (_, open, head, close) =>
@@ -996,15 +1005,19 @@
       const was = cards.get(one.file);
       if (press === "remove") cards.delete(one.file);
       else if (was !== undefined) cards.set(one.file, { ...pressedAs({ ...was, press }), modified: was.modified });
+      jobFailed.delete(one.file);
       draw();
       try {
         const raw = await board.read(at(one.file));
         await board.write(at(one.file), withPress(raw, press));
+        return true;
       } catch {
-        const now = cards.get(one.file);
-        if (now !== undefined) now.modified = undefined;
-        else if (was !== undefined) cards.set(one.file, { ...was, modified: undefined });
+        if (was !== undefined) cards.set(one.file, { ...was, modified: undefined });
+        hush();
+        jobFailed.set(one.file, false);
+        draw();
         read();
+        return false;
       }
     }
 
@@ -1160,11 +1173,21 @@
     // was opened from, the keyboard on the row that now stands in its place, else the one before; from the card, or with none left, on the
     // card's folded line, else the card's first key.
     function removeJob(one) {
+      const before = view;
       const back = view?.kind === "job" && view.file === one.file ? view.back ?? null : view;
       const listed = back?.kind === "list" ? pastOf(one.agent) : [];
       const at = listed.findIndex((each) => each.file === one.file);
       view = back;
-      pressOn(one, "remove");
+      // Refused, the job comes back where it was pressed, the keyboard on its remove key, the line under it; unless the seller moved on.
+      const pressed = pressOn(one, "remove");
+      // The press's own draw may close a list it emptied: the view as it stands now is the one the seller has not left.
+      const left = view;
+      void pressed.then((done) => {
+        if (done || view !== left) return;
+        view = before;
+        draw();
+        landStopped(one);
+      });
       const rows = [...page.querySelectorAll(".hc-all .hc-run")];
       const next = rows[Math.min(Math.max(at, 0), rows.length - 1)]?.querySelector('[data-act="open"]');
       const card = document.getElementById(`helper-${one.agent}`);
@@ -1191,16 +1214,24 @@
           h("button", { type: "button", "data-act": "keep", onclick: () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } }, w().cancel),
           h("button", { type: "button", "data-act": "stop-yes", onclick: () => { asking.delete(one.file); saying.delete(one.file); notes.delete(one.file); pressOn(one, "stop"); landStopped(one); say(w().stopped(clock(Date.now()))); } }, w().stop)));
       const note = notes.has(one.file) && !says && h("p", { class: "hc-note" }, w().sent);
+      const bad = badLine(one);
       const box = says && sayBox(one);
       const label = naming.has(one.file) ? { "aria-label": one.name } : { "aria-labelledby": mode === "view" ? "whole-name" : `${one.file}-name` };
       if (mode === "row") {
         return h("li", { class: "hc-card hc-run", id: one.file, "data-state": one.state },
           h("div", { class: "hc-top" }, h("button", { type: "button", class: "hc-open", "data-act": "open", "aria-labelledby": `${one.file}-name`, "aria-describedby": `${one.file}-now`, onclick: () => openJob(one) }, h("span", { class: "hc-run-name", id: `${one.file}-name`, dir: "auto", title: one.name }, one.name), now), acts),
-          ask, box, note);
+          ask, bad, box, note);
       }
       const top = h("div", { class: "hc-top" }, nameOf(one, mode), acts);
-      if (mode === "view") return h("article", { class: "hc-card hc-whole", id: one.file, "data-state": one.state, ...label }, h("div", { class: "hc-head" }, face({ face: helperOf(one).face, state: one.state }), h("div", { class: "hc-id" }, top, now)), ask, stepsOf(one), wholeLists(one), box, note);
-      return h("section", { class: "hc-card hc-job", id: one.file, "data-state": one.state, ...label }, top, now, ask, stepsOf(one), lists(one), box, note);
+      if (mode === "view") return h("article", { class: "hc-card hc-whole", id: one.file, "data-state": one.state, ...label }, h("div", { class: "hc-head" }, face({ face: helperOf(one).face, state: one.state }), h("div", { class: "hc-id" }, top, now)), ask, bad, stepsOf(one), wholeLists(one), box, note);
+      return h("section", { class: "hc-card hc-job", id: one.file, "data-state": one.state, ...label }, top, now, ask, bad, stepsOf(one), lists(one), box, note);
+    }
+    /** The line under a job whose last press did not go through, in the task rows' form (`.tk-bad`): an alert once, then drawn plain. */
+    function badLine(one) {
+      const said = jobFailed.get(one.file);
+      if (said === undefined) return null;
+      jobFailed.set(one.file, true);
+      return h("p", { class: "tk-bad", role: said ? undefined : "alert" }, rows.words().notDone);
     }
 
     // ---- 「定时任务」 on a helper's card ----
@@ -1216,26 +1247,37 @@
     const tkAsking = new Set(), tkOpen = new Set(), tkEvery = new Set(), tkGone = new Set();
     const tkFocus = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
     const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
-    const tkRefused = (error) => { say(rows.words().notDone); if (error?.message === "unavailable") tkKeyed = false; };
+    const tkRefused = (error) => { if (error?.message === "unavailable") tkKeyed = false; };
     /**
      * A press: the scheduler's command at the press itself, since the board refuses a command a page makes later than a press; pi runs a
-     * row's commands in the order they come. A row takes each press as it comes and is drawn with each press out over its copy; then,
-     * refused or not, drawn as the next read finds it. A refused command is said.
+     * row's commands in the order they come. A row takes each press as it comes and is drawn with each press out over its copy; answered,
+     * drawn as the next read finds it; refused, the press leaves the row at once, which is drawn as the last whole read had it, with main's
+     * line under it.
      */
     async function tkPress(one, press) {
       if (!tkKeyed) return false;
       const mine = { press, done: false };
       tkCalling.set(one.file, [...(tkCalling.get(one.file) ?? []), mine]);
+      tkFailed.delete(one.file);
       draw();
       let granted = true;
       try { await board.command("cron", `${VERBS[press]} ${one.id}`); } catch (error) { granted = false; tkRefused(error); }
+      if (!granted) {
+        // What the press said at once (▶'s 正在运行) did not happen: the line under the row says what did.
+        hush();
+        tkFailed.set(one.file, false);
+        const left = (tkCalling.get(one.file) ?? []).filter((each) => each !== mine);
+        if (left.length === 0) tkCalling.delete(one.file); else tkCalling.set(one.file, left);
+        draw();
+        return false;
+      }
       if (granted && press === "delete") tkGone.add(one.file);
       mine.done = true;
       tkAnswered.set(one.file, reads);
       await read();
       return granted;
     }
-    const rows = window.cxTaskRow({ h, icon, zh, state: { asking: tkAsking, open: tkOpen, every: tkEvery, calling: tkCalling }, keyed: () => tkKeyed,
+    const rows = window.cxTaskRow({ h, icon, zh, state: { asking: tkAsking, open: tkOpen, every: tkEvery, calling: tkCalling, failed: tkFailed }, keyed: () => tkKeyed,
       press: (one, press) => tkPress(one, press), draw: () => draw(), focusOn: tkFocus, say, page, context: () => board?.context,
       fit: "card", prefix: "tk-", level: "h5", within: (one) => document.getElementById(`tasks-${one.runner}`)?.closest("section") ?? null,
       none: (one) => document.getElementById(`helper-${one.runner}`)?.querySelector("[data-act]") ?? null });
@@ -1470,7 +1512,11 @@
         if (left.length === 0) tkCalling.delete(file); else tkCalling.set(file, left);
         changed = true;
       }
-      if (missed) arm(); else { clearTimeout(again); again = null; }
+      if (missed) arm();
+      else {
+        clearTimeout(again); again = null;
+        if (jobFailed.size > 0 || tkFailed.size > 0) { jobFailed.clear(); tkFailed.clear(); changed = true; }
+      }
       if (changed || page.childElementCount === 0) draw();
       if (waiting !== null) { const file = waiting; waiting = null; focusOn_(file); }
     }));
