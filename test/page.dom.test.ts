@@ -30,14 +30,14 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
-  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined } = { write: false, send: false, list: false };
+  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined; writeGate?: Promise<void> | undefined } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => { asked.push("list"); await refuse.listGate; if (refuse.list) throw new Error("board_unreadable"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
     read: async (file: string) => { asked.push(`read ${file}`); const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
-    write: async (file: string, text: string) => { asked.push(`write ${file}`); if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
+    write: async (file: string, text: string) => { asked.push(`write ${file}`); await refuse.writeGate; if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     // The board's two answers: sent, or put in the chat's box where it could not send now.
     send: async (text: string, options?: { card?: string }) => { asked.push(`send ${options?.card} ${text}`); return refuse.send ? "drafted" : "sent"; },
     // The chat's message box as the board hands it: a field and its control; Enter sends the field's words, emptied once they went.
@@ -713,13 +713,16 @@ for (const press of ["pause", "stop", "remove"] as const) {
     if (press === "remove") { (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click(); await settle(); (p.document.querySelector('[data-act="open"]') as unknown as Press).click(); await settle(); }
     p.refuse.write = true;
     p.refuse.list = true;
-    if (press === "stop") { (p.document.querySelector('[data-act="stop"]') as unknown as Press).click(); (p.document.querySelector('[data-act="stop-yes"]') as unknown as Press).click(); }
-    else (p.document.querySelector(`[data-act="${press}"]`) as unknown as Press).click();
+    // By the keyboard: the key has it when it is pressed.
+    const key = (act: string) => { const one = p.document.querySelector(`[data-act="${act}"]`) as unknown as Press & { focus(): void }; one.focus(); one.click(); };
+    if (press === "stop") { key("stop"); key("stop-yes"); }
+    else key(press);
     await settle();
     await new Promise((done) => setTimeout(done, 80));
     const job = p.document.getElementById("a-subagent-1.md");
-    expect([job?.getAttribute("data-state"), bad(job), p.document.getElementById("said")?.textContent, pressIn(p, "a-subagent-1.md")])
-      .toEqual([press === "remove" ? "done" : "working", ["没有成功，请重试。", "alert"], "", undefined]);
+    // The keyboard is back on the key where it was pressed.
+    expect([job?.getAttribute("data-state"), bad(job), p.document.getElementById("said")?.textContent, pressIn(p, "a-subagent-1.md"), focused(p)])
+      .toEqual([press === "remove" ? "done" : "working", ["没有成功，请重试。", "alert"], "", undefined, press]);
     // A whole read leaves it there to be read.
     p.refuse.list = false;
     await p.hear("files");
@@ -729,6 +732,23 @@ for (const press of ["pause", "stop", "remove"] as const) {
     expect(bad(p.document.getElementById("a-subagent-1.md"))).toBeNull();
   });
 }
+
+it("a job's pause the board refuses leaves the keyboard where the seller took it while the write was out", async () => {
+  const p = page([card("a-subagent-1.md", { name: "A", state: "working" })]);
+  await settle();
+  let open = () => {};
+  p.refuse.writeGate = new Promise<void>((done) => { open = done; });
+  p.refuse.write = true;
+  p.refuse.list = true;
+  const pause = p.document.querySelector('[data-act="pause"]') as unknown as Press & { focus(): void };
+  pause.focus(); pause.click();
+  await settle();
+  (p.document.querySelector('[data-act="tell"]') as unknown as { focus(): void }).focus();
+  open();
+  await settle();
+  await new Promise((done) => setTimeout(done, 80));
+  expect([bad(p.document.getElementById("a-subagent-1.md"))?.[0], focused(p)]).toEqual(["没有成功，请重试。", "tell"]);
+});
 
 it("a job's press after one that did not go through takes the line away at the press", async () => {
   const p = page([card("a-subagent-1.md", { name: "A", state: "working" })]);

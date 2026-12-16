@@ -471,12 +471,17 @@
     /** A card's file with the press in its head, in place of any it held: the task under the head is left as it is. */
     const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)/, (_, open, head, close) =>
       `${open}${head.split(/\r?\n/).filter((line) => !line.startsWith("press: ")).join("\n")}\npress: ${JSON.stringify(press)}${close}`);
-    async function pressOn(one, press, back = () => {}) {
+    /**
+     * `land` puts the keyboard where the press sends it, after the press's own draw, and hands back that control. Refused, the keyboard
+     * goes back to the key pressed, which `home` focuses, if it is still where the press sent it, or nowhere since that control went.
+     */
+    async function pressOn(one, press, back = () => {}, land = () => undefined, home = undefined) {
       const was = cards.get(one.file);
       if (press === "remove") cards.delete(one.file);
       else if (was !== undefined) cards.set(one.file, { ...pressedAs({ ...was, press }), modified: was.modified });
       pressedAgain(jobFailed, one.file);
       draw();
+      const landed = land();
       try {
         const raw = await board.read(at(one.file));
         await board.write(at(one.file), withPress(raw, press));
@@ -484,9 +489,12 @@
       } catch {
         // As the last whole read had it: a later read draws it again only where its file changed.
         if (was !== undefined) cards.set(one.file, was);
+        const on = document.activeElement;
+        const stays = landed !== undefined && (on === landed || ((on === null || on === document.body) && !landed.isConnected));
         back();
         hush();
         refusedOn(jobFailed, one.file);
+        if (stays) home?.();
         read();
         return false;
       }
@@ -634,8 +642,8 @@
       return [
         hears && h("button", { type: "button", class: "hc-mark", "data-act": "tell", "aria-label": w().say(one.name), title: w().tell, "aria-expanded": String(says),
           onclick: () => { notes.delete(one.file); if (saying.has(one.file)) { saying.delete(one.file); draw(); focusOn(one, '[data-act="tell"]'); } else { saying.add(one.file); draw(); boxEnd(one); } } }, icon("M5 6h14v10h-7.5L7.5 19.5V16H5z")),
-        one.state === "working" && mark("pause", w().pause, ["M9 5.5v13", "M15 5.5v13"], () => { pressOn(one, "pause"); focusOn(one, '[data-act="resume"]'); say(w().paused); }),
-        one.state === "paused" && mark("resume", w().resume, ["M8 5.5v13l10.5-6.5z"], () => { pressOn(one, "resume"); focusOn(one, '[data-act="pause"]'); }),
+        one.state === "working" && mark("pause", w().pause, ["M9 5.5v13", "M15 5.5v13"], () => { pressOn(one, "pause", undefined, () => focusOn(one, '[data-act="resume"]'), () => focusOn(one, '[data-act="pause"]')); say(w().paused); }),
+        one.state === "paused" && mark("resume", w().resume, ["M8 5.5v13l10.5-6.5z"], () => { pressOn(one, "resume", undefined, () => focusOn(one, '[data-act="pause"]'), () => focusOn(one, '[data-act="resume"]')); }),
         atWork(one) && mark("stop", w().stop, ["M6.5 6.5h11v11h-11z"], () => { asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); }),
       ];
     }
@@ -652,12 +660,15 @@
       // Refused, the job comes back where it was pressed, the keyboard on its remove key, the line under it; unless the seller moved on.
       // The press's own draw may close a list it emptied: the view as it stands then is the one the seller has not left.
       let left;
-      void pressOn(one, "remove", () => { if (view !== left) return; view = before; queueMicrotask(() => landStopped(one)); });
-      left = view;
-      const rows = [...page.querySelectorAll(".hc-all .hc-run")];
-      const next = rows[Math.min(Math.max(at, 0), rows.length - 1)]?.querySelector('[data-act="open"]');
-      const card = document.getElementById(`helper-${one.agent}`);
-      (next ?? card?.querySelector('[data-act="jobs"]') ?? card?.querySelector("[data-act]") ?? page.querySelector('[data-act="back"], .hc-helper [data-act], .board-empty'))?.focus({ preventScroll: true });
+      void pressOn(one, "remove", () => { if (view === left) view = before; }, () => {
+        left = view;
+        const rows = [...page.querySelectorAll(".hc-all .hc-run")];
+        const next = rows[Math.min(Math.max(at, 0), rows.length - 1)]?.querySelector('[data-act="open"]');
+        const card = document.getElementById(`helper-${one.agent}`);
+        const to = next ?? card?.querySelector('[data-act="jobs"]') ?? card?.querySelector("[data-act]") ?? page.querySelector('[data-act="back"], .hc-helper [data-act], .board-empty') ?? undefined;
+        to?.focus({ preventScroll: true });
+        return to;
+      }, () => landStopped(one));
       say(w().unlisted);
     }
     /** A helper's finished jobs, newest first, as its list draws them. */
@@ -678,7 +689,7 @@
       const ask = asks && h("div", { class: "hc-ask", role: "group", "aria-label": w().stopAsk(one.name), onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } } },
         h("p", {}, w().stopAsk(one.name)), h("div", {},
           h("button", { type: "button", "data-act": "keep", onclick: () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } }, w().cancel),
-          h("button", { type: "button", "data-act": "stop-yes", onclick: () => { asking.delete(one.file); saying.delete(one.file); notes.delete(one.file); pressOn(one, "stop"); landStopped(one); say(w().stopped(clock(Date.now()))); } }, w().stop)));
+          h("button", { type: "button", "data-act": "stop-yes", onclick: () => { asking.delete(one.file); saying.delete(one.file); notes.delete(one.file); pressOn(one, "stop", undefined, () => landStopped(one), () => focusOn(one, '[data-act="stop"]')); say(w().stopped(clock(Date.now()))); } }, w().stop)));
       const note = notes.has(one.file) && !says && h("p", { class: "hc-note" }, w().sent);
       const bad = badLine(one);
       const box = says && sayBox(one);
@@ -823,10 +834,15 @@
           onclick: () => removeJob(one) }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11"), h("span", {}, w().unlist))));
     }
 
-    const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
+    /** The keyboard on a control of the job's: the control, where it stands. */
+    const focusOn = (one, selector) => { const to = document.getElementById(one.file)?.querySelector(selector) ?? undefined; to?.focus({ preventScroll: true }); return to; };
     /** A job stopped leaves the card for the folded line: the keyboard goes there, or, in its view, to the view's removal. */
-    const landStopped = (one) => ((view?.kind === "job" && view.file === one.file ? page.querySelector('.hc-unlist [data-act="remove"]') : null)
-      ?? document.getElementById(`helper-${one.agent}`)?.querySelector('[data-act="jobs"]') ?? document.getElementById(one.file)?.querySelector("[data-act]"))?.focus({ preventScroll: true });
+    const landStopped = (one) => {
+      const to = (view?.kind === "job" && view.file === one.file ? page.querySelector('.hc-unlist [data-act="remove"]') : null)
+        ?? document.getElementById(`helper-${one.agent}`)?.querySelector('[data-act="jobs"]') ?? document.getElementById(one.file)?.querySelector("[data-act]") ?? undefined;
+      to?.focus({ preventScroll: true });
+      return to;
+    };
 
     /**
      * The helpers as the page draws them: each with its jobs, at work first and then newest first. A helper stands where it has a job or an
