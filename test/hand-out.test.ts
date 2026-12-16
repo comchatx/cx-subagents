@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
-import handOutDefault, { FORK, GO_ON, HAND_OUT, NO_CLOCK_MS, SUBAGENT_TOOL, TO_HELPER } from "../extensions/hand-out.js";
+import handOutDefault, { FORK, GO_ON, HAND_OUT, HELPER_CONTROL, NO_CLOCK_MS, SUBAGENT_TOOL, TO_HELPER } from "../extensions/hand-out.js";
 import { Box, firstUser, scriptedModel } from "./world.js";
 
 type Options = { toolGuidelines?: Record<string, string[]> };
@@ -84,14 +84,31 @@ function called(input: Record<string, unknown>, toolName = SUBAGENT_TOOL): Recor
 it("gives each call that starts runs the largest limit upstream takes, a single run or a workflow, where cx names none", () => {
   expect(NO_CLOCK_MS).toBe(2_147_483_647);
   for (const input of [{ agent: "delegate", task: "t" }, { agent: "helper", task: "t" }, { workflow: true }, { workflow: true, async: false }, { workflow: "./review.js" }]) {
-    expect(called(structuredClone(input)), JSON.stringify(input)).toEqual({ ...input, timeoutMs: NO_CLOCK_MS });
+    expect(called(structuredClone(input)), JSON.stringify(input)).toEqual({ ...input, timeoutMs: NO_CLOCK_MS, control: HELPER_CONTROL });
   }
-  // A call that manages runs starts none, a resume is given no limit by pi-subagents, and a limit cx names stays cx's.
-  for (const input of [{ action: "resume", id: "r", message: "m" }, { action: "status" }, { action: "validate", workflow: true }, { agent: "delegate", task: "t", timeoutMs: 60_000 }, { agent: "delegate", task: "t", maxRuntimeMs: 60_000 }, { agent: "delegate", task: "t", options: { timeoutMs: 60_000 } }]) {
+  // A call that manages runs starts none, and a resume is given no limit by pi-subagents.
+  for (const input of [{ action: "resume", id: "r", message: "m" }, { action: "status" }, { action: "validate", workflow: true }]) {
     expect(called(structuredClone(input))).toEqual(input);
+  }
+  // A limit cx names stays cx's.
+  for (const input of [{ agent: "delegate", task: "t", timeoutMs: 60_000 }, { agent: "delegate", task: "t", maxRuntimeMs: 60_000 }, { agent: "delegate", task: "t", options: { timeoutMs: 60_000 } }]) {
+    expect(called(structuredClone(input))).toEqual({ ...input, control: HELPER_CONTROL });
   }
   expect(called({ agent: "delegate", task: "t" }, "bash")).toEqual({ agent: "delegate", task: "t" });
   // A field pi-subagents reads as not given, as some models fill each unset one, is not given here either.
-  expect(called({ agent: "delegate", task: "t", options: { timeoutMs: "null" } })).toEqual({ agent: "delegate", task: "t", options: { timeoutMs: "null" }, timeoutMs: NO_CLOCK_MS });
+  expect(called({ agent: "delegate", task: "t", options: { timeoutMs: "null" } })).toEqual({ agent: "delegate", task: "t", options: { timeoutMs: "null" }, timeoutMs: NO_CLOCK_MS, control: HELPER_CONTROL });
   expect(called({ agent: "delegate", task: "t", timeoutMs: "null", maxRuntimeMs: "null", action: "null", tasks: "null", chain: "null", workflow: "false" })).toMatchObject({ timeoutMs: NO_CLOCK_MS });
+});
+
+it("keeps pi-subagents' notice for a run that stalls and drops the one at a working run's fourth minute, where cx names no control", () => {
+  expect(HELPER_CONTROL).toEqual({ notifyOn: ["needs_attention"] });
+  // A control cx names, on the call or in its options, stays cx's.
+  for (const input of [{ agent: "delegate", task: "t", control: { notifyOn: ["active_long_running"] } }, { agent: "delegate", task: "t", options: { control: { enabled: false } } }]) {
+    expect(called(structuredClone(input))).toEqual({ ...input, timeoutMs: NO_CLOCK_MS });
+  }
+  expect(called({ agent: "delegate", task: "t", control: "null" })).toMatchObject({ control: HELPER_CONTROL });
+  // Each call gets its own copy.
+  const one = called({ agent: "delegate", task: "t" })["control"];
+  const two = called({ agent: "delegate", task: "t" })["control"];
+  expect(one).not.toBe(two);
 });
