@@ -648,3 +648,30 @@ it("names a helper as the package that brings it says on the bus, heard before o
   s.started({ id: "run-2", agent: "late", toolCallId: "call-2" });
   expect(s.helper("late")).toMatch(/^title: "late"$/m);
 });
+
+it("a job a scheduled task started is titled with the task's name; one with no name given keeps the task's first line, as one cx hands out does", () => {
+  const s = session();
+  s.start();
+  s.bus.emit(JOB, { toolCallId: "rpc-spawn-1", task: "Buy Box check of B0EXAMPLE1.\nSay who holds it.", name: "Buy Box guard" });
+  s.started({ id: "run-1", agent: "buy-box", toolCallId: "rpc-spawn-1" });
+  s.bus.emit(JOB, { toolCallId: "rpc-spawn-2", task: "Buy Box check of B0EXAMPLE2.\nSay who holds it." });
+  s.clock.at += 1000;
+  s.started({ id: "run-2", agent: "buy-box", toolCallId: "rpc-spawn-2" });
+  s.call("call-3", { agent: "helper", task: "Compare rivals' titles.\nList three." });
+  s.clock.at += 1000;
+  s.started({ id: "run-3", agent: "helper", toolCallId: "call-3" });
+  const names = Object.fromEntries(s.files().map((file) => [s.card(file)!.run, s.card(file)!.name]));
+  expect(names).toEqual({ "run-1": "Buy Box guard", "run-2": "Buy Box check of B0EXAMPLE2.", "run-3": "Compare rivals' titles." });
+});
+
+it("a job's card made before keeps its title: a name the seller gave it, or a run started before the task's name was handed", () => {
+  const s = session();
+  s.start();
+  s.bus.emit(JOB, { toolCallId: "rpc-spawn-1", task: "Buy Box check of B0EXAMPLE1." });
+  s.started({ id: "run-1", agent: "buy-box", toolCallId: "rpc-spawn-1" });
+  const [file] = s.files();
+  writeFileSync(join(s.tab, file!), readFileSync(join(s.tab, file!), "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("My guard")}`));
+  s.bus.emit(JOB, { toolCallId: "rpc-spawn-1", task: "Buy Box check of B0EXAMPLE1.", name: "Buy Box guard" });
+  s.started({ id: "run-1", agent: "buy-box", toolCallId: "rpc-spawn-1" });
+  expect(s.card(file!)).toMatchObject({ run: "run-1", name: "My guard" });
+});

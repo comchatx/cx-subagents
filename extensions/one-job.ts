@@ -3,11 +3,11 @@ import { helperControl, NO_CLOCK_MS, SUBAGENT_TOOL } from "./hand-out.js";
 
 /**
  * What another package sends on the session's bus to have a named helper do a job, as cx-schedule does for a task whose first line
- * names one: `key` is the task's id. The bus calls each listener before `emit` returns, so the request comes back with `taken` set where
+ * names one: `key` is the task's id, and `name`, where given, the task's own name, the job's title in its helper's list. The bus calls each listener before `emit` returns, so the request comes back with `taken` set where
  * this package is installed, and the sender, finding it unset, gives the work to cx itself.
  */
 export const RUN = "cx-subagents:run:v1";
-export type RunRequest = { readonly version: 1; readonly agent: string; readonly task: string; readonly key?: string; taken?: boolean };
+export type RunRequest = { readonly version: 1; readonly agent: string; readonly task: string; readonly key?: string; readonly name?: string; taken?: boolean };
 
 /**
  * How a job another package asked for stands, sent on the session's bus under its key: `waiting` in its helper's line since `at`;
@@ -156,7 +156,7 @@ export function readStatus(reply: unknown): Status | undefined {
   return { held, full, runs };
 }
 
-type Waiting = { readonly key: string; readonly agent: string; readonly task: string; readonly since: number };
+type Waiting = { readonly key: string; readonly agent: string; readonly task: string; readonly since: number; readonly name?: string };
 
 /** How long a question to pi-subagents waits for its answer, and how old a start not yet seen running must be before it is asked about. */
 export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
@@ -257,7 +257,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
       waiting(agent).shift();
       keyOf.set(by, next);
       kept(keyOf);
-      pi.events.emit(JOB, { toolCallId: by, task: next.task });
+      pi.events.emit(JOB, { toolCallId: by, task: next.task, ...(next.name === undefined ? {} : { name: next.name }) });
       const reply = await ask(requestId, "spawn", { agent: next.agent, task: next.task, context: "fresh", timeoutMs: NO_CLOCK_MS, control: helperControl() });
       // No answer to the start: its run may still begin, so the helper stays held until it is seen, or found not to have begun.
       if (reply === undefined) return;
@@ -361,7 +361,8 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     const key = text(request.key) ?? request.task;
     // A task has one occurrence at a time: one still waiting, being started or at work stands, and this one is not started.
     if (onItsWay(key)) { void kick(agent); return; }
-    const job = { key, agent, task: request.task, since: Date.now() };
+    const name = text(request.name)?.trim();
+    const job = { key, agent, task: request.task, since: Date.now(), ...(name === undefined ? {} : { name }) };
     line.set(agent, [...waiting(agent), job]);
     report(job, "waiting", job.since);
     void kick(agent);
