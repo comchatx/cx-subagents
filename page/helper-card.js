@@ -214,10 +214,10 @@
         page: "帮手",
         allFiles: (n) => `查看全部 ${n} 个文件`, references: (n) => `${n} 份参考资料`, createdFiles: (n) => `生成的 ${n} 个文件`,
         back: (name) => `← ${name}`, fileOpen: (name) => `${name}，在看板中查看`, newTab: "（在新标签页打开）",
-        // The 指令 heading and its lines, as the Buy Box drawing has them (Jack, 2026-12-09 「el——指令」).
+        // The 指令 heading and its lines, as the Buy Box drawing has them (ruled 2026-12-09).
         rules: "指令", noRules: "未设置指令", more: (n) => `查看其余 ${n} 项`, quote: "引用", ruleTitle: (helper) => `${helper} · 指令`,
         // A helper's finished jobs folded into one line, the word the × carries in an opened job, and what a screen reader hears after it
-        // (Jack, 2026-12-14 「re——签」); one kind alone prints alone.
+        // (signed 2026-12-14); one kind alone prints alone.
         ended: (done, cut) => [done > 0 && `已完成 ${done} 项`, cut > 0 && `未完成 ${cut} 项`].filter(Boolean).join("，"),
         unlist: "从列表中移除", unlisted: "已从列表中移除",
         // cx's own helper, where no package names it: the name the signed card draws.
@@ -648,7 +648,7 @@
       ];
     }
     /** A piece removed: the keyboard on what now stands in its place, or, from its view, back where the seller came from. */
-    // Pressed in the opened job alone (its × moved there with its word, Jack 12-10 「它的“移除”键也不明所以」): back to the list it
+    // Pressed in the opened job alone (its × moved there with its word, ruled 2026-12-10: on the list, what its remove would remove was unclear): back to the list it
     // was opened from, the keyboard on the row that now stands in its place, else the one before; from the card, or with none left, on the
     // card's folded line, else the card's first key.
     function removeJob(one) {

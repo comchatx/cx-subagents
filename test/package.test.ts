@@ -44,7 +44,7 @@ it("ships its extensions, its one helper, its page and the card module with its 
     // 定时任务 is optional: with it, a helper's card draws the tasks it runs; without it, there are none to draw.
     { on: "@comchatx/cx-schedule", need: "optional" },
   ]);
-  // A notice of a helper's is headed in the seller's inbox by these words (Jack, 2026-12-14 「re——签」).
+  // A notice of a helper's is headed in the seller's inbox by these words (signed 2026-12-14).
   expect(manifest.comchatx["notices"]).toEqual({ "subagent-notify": { zh: "帮手的消息", en: "Message from a helper" } });
   expect(manifest.devDependencies["@earendil-works/pi-coding-agent"]).toBe("1.8.0");
   // The Plugins page lists a package's skills from this field alone; with no skill there is none.
