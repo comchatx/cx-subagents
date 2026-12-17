@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { expect, it } from "vitest";
-import { oneJob, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+import { JOB, oneJob, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
 /**
  * pi as the extension meets it, on a bus whose listeners run before `emit` returns, and a stand-in for pi-subagents' control: its runs
@@ -33,11 +33,13 @@ function world(options: { readonly announce?: boolean } = {}) {
     }
   });
   bus.on(RUN_STATE, (state: RunState) => { states.push(state); });
+  const jobs: Record<string, unknown>[] = [];
+  bus.on(JOB, (job: Record<string, unknown>) => { jobs.push({ ...job }); });
   const pi = { events, on: (name: string, hook: (event: unknown, ctx: unknown) => unknown) => { hooks.set(name, hook); }, sendMessage: (message: { content: string }) => { told.push(message.content); } };
   oneJob(pi as never, { askMs: 50, staleMs: 100 });
   const fire = (key: string, task: string): void => { events.emit(RUN, { version: 1, agent: "buy-box", key, task }); };
   const end = (id: string, announce: boolean): void => { runs.get(id)!.state = "complete"; if (announce) bus.emit("subagent:async-complete", { id, state: "complete", timestamp: Date.now() }); };
-  return { runs, spawns, states, told, fire, end, answer: (on: boolean) => { answering = on; } };
+  return { runs, spawns, states, told, fire, end, jobs, events, answer: (on: boolean) => { answering = on; } };
 }
 const settle = (ms = 30): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -116,4 +118,21 @@ it("a task due again while its earlier run waits or works is not started again a
   w.fire("k1", "Check A");
   await settle(60);
   expect(w.spawns).toEqual(["Check A", "Check B", "Check A"]);
+});
+
+it("a job asked for with its task's name hands that name on with the task for its card; a request with none, as cx-schedule sent before, hands the task alone", async () => {
+  const w = world();
+  const named = { version: 1, agent: "buy-box", key: "k1", task: "Buy Box check of B0EXAMPLE1.", name: "  Buy Box guard " } as Record<string, unknown>;
+  w.events.emit(RUN, named);
+  await settle();
+  w.end("run-1", true);
+  await settle(60);
+  w.fire("k2", "Buy Box check of B0EXAMPLE2.");
+  await settle(60);
+  expect(named["taken"]).toBe(true);
+  expect(w.spawns).toEqual(["Buy Box check of B0EXAMPLE1.", "Buy Box check of B0EXAMPLE2."]);
+  expect(w.jobs).toEqual([
+    { toolCallId: expect.stringMatching(/^rpc-spawn-/), task: "Buy Box check of B0EXAMPLE1.", name: "Buy Box guard" },
+    { toolCallId: expect.stringMatching(/^rpc-spawn-/), task: "Buy Box check of B0EXAMPLE2." },
+  ]);
 });

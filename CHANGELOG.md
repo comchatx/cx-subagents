@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+
+- A job a scheduled task starts is titled with the task's own name in its helper's list, where cx-schedule hands it one. Before, it was titled with the first line of the task's instructions. A job cx hands out itself keeps its first line, a job finished before keeps its title, and a name you gave a job's card stands.
+
 ## 0.17.1
 
 - A helper whose tool has been open four minutes no longer starts a turn of cx's that prints the run's status into the chat: each run this package starts, by cx's own call or as a job another package asks for, carries pi-subagents' `control.activeNoticeAfterMs` at thirty minutes: a tool open that long is stuck, and cx is told and may look, while a check's own tools end long before. The notice for a helper whose model has gone silent for `needsAttentionAfterMs` still comes. A call that names its own `control` keeps it.

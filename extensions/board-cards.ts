@@ -516,6 +516,8 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   const now = options.now ?? Date.now;
   const boot = options.boot ?? linuxBoot;
   const asked = new Map<string, string>();
+  /** The name a job another package asked for is titled by, its task's own, under the run's call id. */
+  const titled = new Map<string, string>();
   const running = new Set<string>();
   const followers = new Map<string, Follower>();
   /** The runs whose `events.jsonl` reached its bound: their lists are filled from the helper's session file at the end. */
@@ -703,7 +705,9 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const job = record(data);
     const id = text(job["toolCallId"]);
     if (id !== undefined && typeof job["task"] === "string") asked.set(id, job["task"]);
+    if (id !== undefined && typeof job["name"] === "string") titled.set(id, job["name"]);
     for (const old of asked.keys()) if (asked.size > ASKED_KEPT) asked.delete(old);
+    for (const old of titled.keys()) if (titled.size > ASKED_KEPT) titled.delete(old);
   });
 
   /**
@@ -767,7 +771,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent)) ?? nextFace(person);
     write(person, {
       file: before?.file ?? `${stamp(at)}${suffix(run)}`, agent,
-      name: before?.name || firstLine(task) || agent,
+      name: before?.name || firstLine((toolCallId === undefined ? undefined : titled.get(toolCallId)) ?? "") || firstLine(task) || agent,
       face, state: "working", at, ran: 0, since: at, run, task, ...(dir === undefined ? {} : { dir }),
     });
     if (dir !== undefined) follow(person, run, dir);
