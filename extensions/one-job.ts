@@ -59,9 +59,16 @@ export const unknownRun = (id: string): string =>
 export const unread = (agent: string): string =>
   `Whether ${agent} is on a job could not be read just now, so this job was not started.`;
 
-/** The words cx is told with when a job another package asked for was not started, the reason after them. */
-export const notStarted = (agent: string, reason: string): string =>
-  `A scheduled task's job for ${agent} was not started: ${reason} The task runs again at its next time.`;
+/**
+ * The words cx is told with when a job another package asked for was not started: the task, its helper and pi-subagents' reason by its
+ * first line alone, whose further lines name the computer's folders and its agents; then that the same refusal comes at each due time.
+ */
+export const notStarted = (job: { readonly key: string; readonly agent: string; readonly name?: string }, reason: string): string => {
+  const first = reason.trim().split("\n")[0]!.trim();
+  const task = job.name === undefined ? `with id ${job.key}` : `“${job.name}” (id ${job.key})`;
+  return `The scheduled task ${task} named the helper ${job.agent}, and pi-subagents did not start it: ${/[.?!]$/.test(first) ? first : `${first}.`} ` +
+    `The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines ${job.agent} is installed.`;
+};
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {});
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" && value !== "null" ? value : undefined);
@@ -210,8 +217,8 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const report = (job: Waiting, state: RunState["state"], at: number, started?: number): void => {
     pi.events.emit(RUN_STATE, { version: 1, key: job.key, agent: job.agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState);
   };
-  const tell = (agent: string, reason: string): void => {
-    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(agent, reason), display: false }, { triggerTurn: true, deliverAs: "followUp" });
+  const tell = (job: Waiting, reason: string): void => {
+    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, reason), display: false }, { triggerTurn: true, deliverAs: "followUp" });
   };
   /** A run that ended, as this package then tells it: its end, from pi-subagents' event or its status. */
   const ended = (run: string, state: EndState, at: number): void => {
@@ -265,7 +272,7 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
         letGo(by);
         keyOf.delete(by);
         report(next, "not-started", Date.now());
-        tell(next.agent, text(record(reply["error"])["message"]) ?? "pi-subagents gave no reason.");
+        tell(next, text(record(reply["error"])["message"]) ?? "pi-subagents gave no reason.");
         drain(agent);
       }
     })();

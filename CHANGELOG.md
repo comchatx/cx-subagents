@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1
+
+- When a scheduled task's helper cannot be started, cx is told in two sentences which task, which helper and pi-subagents' reason in its first line, and that the same refusal comes at each due time until the task is paused or changed, or a plugin that defines the helper is installed. Before, the notice carried pi-subagents' whole refusal, with the computer's folders and its list of agents.
+
 ## 0.18.0
 
 - The 帮手 page and a helper's card on another package's page open as fast with many finished runs as with few. At the open each helper's eight newest runs are read; its older ones are counted in its folded line from the tab's list and read when the line is pressed, eight more each time the end of the list comes into view. No more than eight reads are asked for at once.
