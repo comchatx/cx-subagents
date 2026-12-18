@@ -27,13 +27,13 @@ it("lists no skill and loads its three extensions: the helpers' cards on pi's to
   expect(skills).toEqual([]);
   expect(extensions.errors).toEqual([]);
   expect(extensions.extensions.map((one) => one.resolvedPath)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "hand-out.ts"), join(ROOT, "extensions", "one-job.ts")]);
-  expect(extensions.extensions.map((one) => [...one.handlers.keys()].sort())).toEqual([["agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"], ["before_agent_start", "tool_call"], ["session_shutdown", "tool_call", "tool_result"]]);
+  expect(extensions.extensions.map((one) => [...one.handlers.keys()].sort())).toEqual([["agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"], ["before_agent_start", "tool_call"], ["session_shutdown", "session_start", "tool_call", "tool_result"]]);
 });
 
 it("ships its extensions, its one helper, its page and the card module with its fill script, names pi-subagents at the version it is tested with and cx-board for the Plugins page", () => {
   const packed = Object.values(JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" })) as Record<string, { files: { path: string }[] }>);
   expect(packed).toHaveLength(1);
-  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/board-cards.ts", "extensions/hand-out.ts", "extensions/helper-files.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helper-card.js", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md", "scripts/fill-helper-card.mjs"]);
+  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/board-cards.ts", "extensions/hand-out.ts", "extensions/helper-files.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/removed-helper.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helper-card.js", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md", "scripts/fill-helper-card.mjs"]);
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { pi: unknown; "pi-subagents": unknown; dependencies?: unknown; peerDependencies?: unknown; devDependencies: Record<string, string>; comchatx: Record<string, unknown> };
   expect(manifest.pi).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/hand-out.ts", "./extensions/one-job.ts"], prompts: ["./prompts"] });
   expect(manifest["pi-subagents"]).toEqual({ agents: ["./agents"] });

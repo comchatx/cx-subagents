@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readCard, TAB, type ReadCard } from "../extensions/board-cards.js";
@@ -363,6 +363,60 @@ for (const one of SHORT) {
   }, 180_000);
 }
 
+it("does not start a helper whose plugin was removed or switched off while its files stay, as pi-subagents finds it, and tells cx as of a helper that cannot start", async () => {
+  const jobs = { "JOB-W1": 1, "JOB-W2": 1, "JOB-Q2": 1, "JOB-D2": 1, "JOB-W3": 1, "JOB-Q3": 1, "JOB-D3": 1 };
+  const { box, model, tab } = await boxWith((body) => helpers(jobs)(body) ?? { role: "parent", answer: text("NOTED") });
+  const tenant = join(box.home, "tenant");
+  // A plugin bringing three helpers as pi-subagents reads them: a plain name, a quoted name, and one in a folder under the declared one.
+  const plugin = join(tenant, ".pi", "npm", "node_modules", "@example", "guard");
+  const helper = (file: string, head: string): void => {
+    mkdirSync(join(plugin, "agents", file, ".."), { recursive: true });
+    writeFileSync(join(plugin, "agents", file), `---\n${head}\ndescription: Watches one offer.\n---\nWatch the offer the task names.\n`);
+  };
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "@example/guard", version: "1.0.0", "pi-subagents": { agents: ["./agents"] } }));
+  helper("watcher.md", "name: watcher");
+  helper("quoted.md", 'name: "quoted"');
+  helper(join("deep", "watch.md"), "name: deep-watch");
+  const list = (packages: readonly unknown[]): void => writeFileSync(join(tenant, ".pi", "settings.json"), JSON.stringify({ packages }));
+  const notices = (one: Box) => one.frames.filter(({ frame }) => frame["type"] === "message_end" && (frame["message"] as { customType?: string }).customType === "cx-subagents-job")
+    .map(({ frame }) => (frame["message"] as { content: unknown }).content);
+  const told = (key: string, agent: string): string => `The scheduled task with id ${key} named the helper ${agent}, which was not started: ${agent} came with @example/guard, which is no longer installed or is switched off. ` +
+    `The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings ${agent} is installed or switched back on.`;
+  list(["npm:@example/guard@1.0.0"]);
+  box.prompt("/fire watcher kw1 JOB-W1: check B0W");
+  await eventually(() => card(tab, "JOB-W1")?.state, (state) => state === "done", 60_000);
+  // Removed, the plugin leaves the list and its files stay; switched off, it stays listed with nothing of it loaded. pi reloads after each.
+  const off = { source: "npm:@example/guard@1.0.0", extensions: [], skills: [], prompts: [], themes: [] };
+  for (const [entries, at] of [[[], "2"], [[off], "3"]] as const) {
+    list(entries);
+    box.prompt("/reload-now");
+    await pause(3_000);
+    const fired = [["watcher", `kw${at}`, `JOB-W${at}`], ["quoted", `kq${at}`, `JOB-Q${at}`], ["deep-watch", `kd${at}`, `JOB-D${at}`]] as const;
+    for (const [agent, key, marker] of fired) {
+      const before = notices(box).length;
+      box.prompt(`/fire ${agent} ${key} ${marker}: check B0W`);
+      await eventually(() => [notices(box).length, ran(model, marker)], ([n, runs]) => n! > before || runs! > 0, 30_000);
+      await pause(2_000);
+      expect([notices(box).at(-1), ran(model, marker)]).toEqual([told(key, agent), 0]);
+    }
+  }
+  // A pi started afresh on the same files, as the computer switched off and on with its disk kept, meets the same; a seller's own helper
+  // of a removed helper's name is the one pi-subagents starts, and it starts.
+  const again = await boxWith((body) => helpers({ "JOB-W4": 1, "JOB-Q4": 1 })(body) ?? { role: "parent", answer: text("NOTED") },
+    { agents: { quoted: "---\nname: quoted\ndescription: The seller's own.\n---\nCheck what the task names.\n" } });
+  const fresh = join(again.box.home, "tenant", ".pi");
+  mkdirSync(join(fresh, "npm", "node_modules", "@example"), { recursive: true });
+  cpSync(plugin, join(fresh, "npm", "node_modules", "@example", "guard"), { recursive: true });
+  writeFileSync(join(fresh, "settings.json"), JSON.stringify({ packages: [] }));
+  again.box.prompt("/fire watcher kw4 JOB-W4: check B0W");
+  await eventually(() => [notices(again.box).length, ran(again.model, "JOB-W4")], ([n, runs]) => n! > 0 || runs! > 0, 30_000);
+  again.box.prompt("/fire quoted kq4 JOB-Q4: check B0W");
+  await eventually(() => ran(again.model, "JOB-Q4"), (runs) => runs > 0, 30_000);
+  await pause(2_000);
+  expect([notices(again.box), ran(again.model, "JOB-W4")]).toEqual([[told("kw4", "watcher")], 0]);
+}, 300_000);
+
 it("keeps a due job in line while both slots are taken and starts it when one frees, and tells cx of a helper that cannot start once at each refusal, in two sentences", async () => {
   const { box, model, tab } = await boxWith((body) => helpers({ "JOB-F1": 6, "JOB-F2": 30, "JOB-F3": 2 })(body) ?? { role: "parent", answer: text("NOTED") }, { slots: 2 });
   box.prompt("/fire delegate kf1 JOB-F1: check B0F");
@@ -378,8 +432,8 @@ it("keeps a due job in line while both slots are taken and starts it when one fr
   await eventually(() => model.asked.filter((one) => one.role === "parent").length, (n) => n > before, 30_000);
   // The notice names the task and its helper, gives pi-subagents' reason by its first line, and says the refusal recurs: no folder of the
   // computer's, no list of agents, nothing asked of cx.
-  const told = "The scheduled task with id kn named the helper nosuch-helper, and pi-subagents did not start it: Unknown agent: nosuch-helper. " +
-    "The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines nosuch-helper is installed.";
+  const told = "The scheduled task with id kn named the helper nosuch-helper, which was not started: Unknown agent: nosuch-helper. " +
+    "The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings nosuch-helper is installed or switched back on.";
   const notices = () => box.frames.filter(({ frame }) => frame["type"] === "message_end" && (frame["message"] as { customType?: string }).customType === "cx-subagents-job")
     .map(({ frame }) => (frame["message"] as { content: unknown }).content);
   expect(model.asked.filter((one) => one.role === "parent").at(-1)!.last).toContain(told);
@@ -392,6 +446,6 @@ it("keeps a due job in line while both slots are taken and starts it when one fr
   await pause(3_000);
   expect([notices(), model.asked.filter((one) => one.role === "parent").length - between]).toEqual([[told, told], 1]);
   expect(notStarted({ key: "t-1", agent: "buy-box", name: "Buy Box guard" }, "Unknown agent: buy-box. Did you mean 'buy-boxes'?\nEffective cwd: /tenant"))
-    .toBe("The scheduled task “Buy Box guard” (id t-1) named the helper buy-box, and pi-subagents did not start it: Unknown agent: buy-box. Did you mean 'buy-boxes'? " +
-      "The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines buy-box is installed.");
+    .toBe("The scheduled task “Buy Box guard” (id t-1) named the helper buy-box, which was not started: Unknown agent: buy-box. Did you mean 'buy-boxes'? " +
+      "The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings buy-box is installed or switched back on.");
 }, 180_000);
