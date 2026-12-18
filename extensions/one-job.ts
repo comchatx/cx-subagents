@@ -68,7 +68,7 @@ export const notStarted = (job: { readonly key: string; readonly agent: string; 
   const first = reason.trim().split("\n")[0]!.trim();
   const task = job.name === undefined ? `with id ${job.key}` : `“${job.name}” (id ${job.key})`;
   return `The scheduled task ${task} named the helper ${job.agent}, which was not started: ${/[.?!]$/.test(first) ? first : `${first}.`} ` +
-    `The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines ${job.agent} is installed.`;
+    `The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings ${job.agent} is installed or switched back on.`;
 };
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {});
@@ -167,7 +167,8 @@ export function readStatus(reply: unknown): Status | undefined {
 type Waiting = { readonly key: string; readonly agent: string; readonly task: string; readonly since: number; readonly name?: string };
 
 /** How long a question to pi-subagents waits for its answer, and how old a start not yet seen running must be before it is asked about. */
-export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
+/** `removed`: the package a helper would start from that is removed or switched off, as `removedWith` answers it; a check that fails answers none. */
+export type Bounds = { readonly askMs?: number; readonly staleMs?: number; readonly removed?: (cwd: string, agent: string) => Promise<string | undefined> };
 
 /**
  * One helper, one job. A helper is held from the moment a job for it is let through, before anything is awaited, until pi-subagents
@@ -182,6 +183,7 @@ export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
 export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const askMs = bounds.askMs ?? 5_000;
   const staleMs = bounds.staleMs ?? 30_000;
+  const removed = bounds.removed ?? removedWith;
   let cwd = process.cwd();
   pi.on("session_start", (_event, ctx) => { cwd = ctx.cwd; });
   /** The calls refused, by id, with the words their result is given. */
@@ -265,6 +267,16 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
       // No answer: the job stays first and is asked about again at the next start or end.
       if (now === undefined || now.held.has(agent) || now.full) { letGo(by); return; }
       waiting(agent).shift();
+      // pi-subagents would start a helper from a plugin removed or switched off, by the files left in place: it is not started, as one it
+      // refuses. A check that could not answer starts the job as before.
+      const gone = await removed(cwd, next.agent).catch(() => undefined);
+      if (gone !== undefined) {
+        letGo(by);
+        report(next, "not-started", Date.now());
+        tell(next, `${next.agent} came with ${gone}, which is no longer installed or is switched off.`);
+        drain(agent);
+        return;
+      }
       keyOf.set(by, next);
       kept(keyOf);
       pi.events.emit(JOB, { toolCallId: by, task: next.task, ...(next.name === undefined ? {} : { name: next.name }) });
@@ -373,9 +385,6 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     if (onItsWay(key)) { void kick(agent); return; }
     const name = text(request.name)?.trim();
     const job = { key, agent, task: request.task, since: Date.now(), ...(name === undefined ? {} : { name }) };
-    // pi-subagents would start a helper whose plugin was removed, from the files the removal leaves: it is not started, as one it refuses.
-    const gone = removedWith(cwd, agent);
-    if (gone !== undefined) { report(job, "not-started", job.since); tell(job, `${agent} came with ${gone}, which is no longer installed or is switched off.`); return; }
     line.set(agent, [...waiting(agent), job]);
     report(job, "waiting", job.since);
     void kick(agent);

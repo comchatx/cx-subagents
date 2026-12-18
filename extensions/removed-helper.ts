@@ -1,12 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { resolveSubagentLaunchContract } from "pi-subagents/preflight";
 
-const json = (file: string): Record<string, unknown> | undefined => {
-  try {
-    const value: unknown = JSON.parse(readFileSync(file, "utf8"));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-  } catch { return undefined; }
-};
 const npmName = (source: string): string | undefined => (source.startsWith("npm:") ? /^(@?[^@]+(?:\/[^@]+)?)/.exec(source.slice(4).trim())?.[1] : undefined);
 const OFF = ["extensions", "skills", "prompts", "themes"] as const;
 /** A list entry pi loads something of: a plain string, or an object whose filters are not all empty, as a switched-off entry's are. */
@@ -17,25 +12,26 @@ const loaded = (entry: unknown): string | undefined => {
   if (typeof one["source"] !== "string") return undefined;
   return OFF.every((type) => Array.isArray(one[type]) && (one[type] as unknown[]).length === 0) ? undefined : npmName(one["source"]);
 };
-const names = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
-/** An agent file's own name, from its head's `name:` line, else its file name. */
-const named = (file: string): string => { try { return /^name:[ \t]*(\S+)[ \t]*$/m.exec(readFileSync(file, "utf8"))?.[1] ?? file.replace(/^.*\/|\.md$/g, ""); } catch { return ""; } };
+/** The npm packages the project's list holds on. */
+const onList = (config: string): ReadonlySet<string> => {
+  let packages: unknown;
+  try { packages = (JSON.parse(readFileSync(join(config, "settings.json"), "utf8")) as { packages?: unknown } | null)?.packages; } catch { packages = undefined; }
+  return new Set((Array.isArray(packages) ? packages : []).flatMap((entry) => loaded(entry) ?? []));
+};
 
 /**
- * The package a helper came with, where no package that brings it is on the project's list or switched on. pi-subagents finds a helper
- * in every package under the project's `.pi/npm/node_modules`, listed or not, and a removed package's files stay there until npm's next
- * run. None where a package on the list brings the helper, or no package there does.
+ * The package the helper a job names would start from, where that package lies in the project's npm folder and is not on the project's
+ * list: removed, whose files stay until npm's next run, or switched off. pi-subagents finds helpers in every package there, listed or not;
+ * which definition it would start, and its file, is its own answer (`pi-subagents/preflight`). None where it would start a helper from anywhere else.
  */
-export function removedWith(cwd: string, agent: string): string | undefined {
+export async function removedWith(cwd: string, agent: string): Promise<string | undefined> {
+  const found = await resolveSubagentLaunchContract({ agent, cwd }).catch(() => undefined);
+  const chosen = found?.ok === true ? found.contract.agent : undefined;
   const config = join(cwd, ".pi");
-  const packages = json(join(config, "settings.json"))?.["packages"];
-  const on = new Set((Array.isArray(packages) ? packages : []).flatMap((entry) => loaded(entry) ?? []));
   const modules = join(config, "npm", "node_modules");
-  const roots = names(modules).flatMap((name) => (name.startsWith("@") ? names(join(modules, name)).map((one) => `${name}/${one}`) : name.startsWith(".") ? [] : [name]));
-  const bringing = roots.filter((name) => {
-    const pkg = json(join(modules, name, "package.json"));
-    const dirs = [pkg?.["pi-subagents"], (pkg?.["pi"] as Record<string, unknown> | undefined)?.["subagents"]].flatMap((one) => (one as { agents?: unknown } | undefined)?.agents ?? []);
-    return dirs.some((dir) => typeof dir === "string" && names(join(modules, name, dir)).some((file) => file.endsWith(".md") && named(join(modules, name, dir, file)) === agent));
-  });
-  return bringing.length > 0 && !bringing.some((name) => on.has(name)) ? bringing[0] : undefined;
+  if (chosen?.source !== "package" || !chosen.filePath.startsWith(modules + sep)) return undefined;
+  // The package is the folder npm installed it under, as the list names it: preflight gives no package name for one found there.
+  const [first, second] = relative(modules, chosen.filePath).split(sep);
+  const name = first!.startsWith("@") ? `${first}/${second}` : first!;
+  return onList(config).has(name) ? undefined : name;
 }

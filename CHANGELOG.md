@@ -3,7 +3,7 @@
 ## 0.18.2
 
 - A scheduled task whose helper came with a plugin that was removed, or switched off, is not started at its due time. Before, pi-subagents still found the helper in the plugin's files, which a removal leaves until npm's next run, and ran it. cx is told as for a helper that cannot start, the reason naming the plugin the helper came with.
-- The notice's first sentence says the helper was not started, without saying by whom.
+- The notice's first sentence says the helper was not started, without saying by whom; its second, that the plugin that brings the helper installed or switched back on also ends the refusal.
 
 ## 0.18.1
 

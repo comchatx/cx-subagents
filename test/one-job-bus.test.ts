@@ -6,7 +6,7 @@ import { JOB, oneJob, RUN, RUN_STATE, type RunState } from "../extensions/one-jo
  * pi as the extension meets it, on a bus whose listeners run before `emit` returns, and a stand-in for pi-subagents' control: its runs
  * as `status` reports them, each `spawn` a run that starts at once, and, where the test says so, no answer at all.
  */
-function world(options: { readonly announce?: boolean } = {}) {
+function world(options: { readonly announce?: boolean; readonly removed?: (cwd: string, agent: string) => Promise<string | undefined> } = {}) {
   const bus = new EventEmitter();
   const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const runs = new Map<string, { agent: string; state: string }>();
@@ -36,7 +36,7 @@ function world(options: { readonly announce?: boolean } = {}) {
   const jobs: Record<string, unknown>[] = [];
   bus.on(JOB, (job: Record<string, unknown>) => { jobs.push({ ...job }); });
   const pi = { events, on: (name: string, hook: (event: unknown, ctx: unknown) => unknown) => { hooks.set(name, hook); }, sendMessage: (message: { content: string }) => { told.push(message.content); } };
-  oneJob(pi as never, { askMs: 50, staleMs: 100 });
+  oneJob(pi as never, { askMs: 50, staleMs: 100, removed: options.removed ?? (async () => undefined) });
   const fire = (key: string, task: string): void => { events.emit(RUN, { version: 1, agent: "buy-box", key, task }); };
   const end = (id: string, announce: boolean): void => { runs.get(id)!.state = "complete"; if (announce) bus.emit("subagent:async-complete", { id, state: "complete", timestamp: Date.now() }); };
   return { runs, spawns, states, told, fire, end, jobs, events, answer: (on: boolean) => { answering = on; } };
@@ -135,4 +135,18 @@ it("a job asked for with its task's name hands that name on with the task for it
     { toolCallId: expect.stringMatching(/^rpc-spawn-/), task: "Buy Box check of B0EXAMPLE1.", name: "Buy Box guard" },
     { toolCallId: expect.stringMatching(/^rpc-spawn-/), task: "Buy Box check of B0EXAMPLE2." },
   ]);
+});
+
+it("a job whose helper the check says came with a removed or switched-off plugin is not started and cx is told; a check that fails or throws starts it as before", async () => {
+  const named = world({ removed: async () => "@example/guard" });
+  named.fire("k1", "Check A");
+  await settle(60);
+  expect([named.spawns, named.states.map((one) => one.state), named.told.length]).toEqual([[], ["waiting", "not-started"], 1]);
+  expect(named.told[0]).toContain("buy-box came with @example/guard, which is no longer installed or is switched off.");
+  for (const removed of [async () => { throw new Error("no answer"); }, () => Promise.reject(new Error("no answer"))]) {
+    const failing = world({ removed });
+    failing.fire("k1", "Check A");
+    await settle(60);
+    expect([failing.spawns, failing.told]).toEqual([["Check A"], []]);
+  }
 });
