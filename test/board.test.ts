@@ -58,7 +58,7 @@ it("puts a helper in its tab at work when it starts, the task's first line its n
   box.prompt("Look through our listings.");
   await box.until(said("PARENT-HANDED"), 60_000);
   const [started] = await eventually(() => cards(tab), (list) => list.length === 1, 10_000);
-  expect(started!.file).toMatch(/^\d{8}-\d{6}-subagent-[A-Za-z0-9_-]+\.md$/);
+  expect(started!.file).toMatch(/^\d{8}-\d{6}-delegate-subagent-[A-Za-z0-9_-]+\.md$/);
   expect(started).toMatchObject({ name: "CARD-TASK-41: look through the US store's listings for thin titles", face: 0, state: "working", task: TASK });
   expect(started!.at).toBeGreaterThanOrEqual(before - 1000);
   expect(started!.dir).toContain(join(box.home, "tmp"));

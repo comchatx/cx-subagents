@@ -317,6 +317,9 @@
      */
     const GENERAL = "helper";
     const OURS = /-subagent-[A-Za-z0-9_-]+\.md$/, HELPER_FILE = /^agent-[A-Za-z0-9_-]+\.md$/, TASK_COPY = /^task-([A-Za-z0-9_-]{1,80})\.md$/;
+    /** The helper a run is for, from its file's name, `<start>-<helper>-subagent-<run>.md` (cx Helpers' `runFile`); none for a name without it. */
+    const RUN_NAMED = /^\d{8}-\d{6}-(.+)-subagent-[A-Za-z0-9_-]+\.md$/;
+    const helperIn = (file) => { const named = RUN_NAMED.exec(file)?.[1]; if (named === undefined) return undefined; try { return decodeURIComponent(named); } catch { return undefined; } };
     function readHelper(file, raw) {
       const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/.exec(raw);
       if (match === null) return undefined;
@@ -778,14 +781,14 @@
      */
     function helperCard({ helper, jobs }) {
       const going = jobs.filter(atWork), past = jobs.filter((one) => !atWork(one));
-      const done = past.filter((one) => one.state === "done").length;
+      const later = unreadOf(helper.agent), done = past.filter((one) => one.state === "done").length + later;
       const id = `helper-${helper.agent}`;
       return h("li", {}, h("article", { class: "entry hc-helper", id, "data-agent": helper.agent, "data-state": jobs.some((one) => one.state === "working") ? "working" : going.length > 0 ? "going" : "rest", "aria-labelledby": `${id}-name` },
         h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" }, h("div", { class: "hc-top" }, h("h3", { class: "hc-name", id: `${id}-name`, dir: "auto" }, nameOf_(helper))))),
         rulesPart(helper),
         tkBlock(helper, going.length > 0),
         going.length > 0 && h("div", { class: "hc-going" }, going.map((one) => job(one, "open"))),
-        past.length > 0 && h("div", { class: "hc-ended" }, h("button", { type: "button", class: "hc-quiet", "data-act": "jobs", onclick: () => openList(helper.agent) }, h("span", {}, w().ended(done, past.length - done)), turn()))));
+        past.length + later > 0 && h("div", { class: "hc-ended" }, h("button", { type: "button", class: "hc-quiet", "data-act": "jobs", onclick: () => openList(helper.agent) }, h("span", {}, w().ended(done, past.length + later - done)), turn()))));
     }
     /**
      * 指令: a heading, the rules one a line, and one quote key for the whole, the quote titled by the helper. Up to three lines whole; past
@@ -818,11 +821,11 @@
      */
     function listView({ helper, jobs }) {
       const past = jobs.filter((one) => !atWork(one));
-      const done = past.filter((one) => one.state === "done").length;
+      const later = unreadOf(helper.agent), done = past.filter((one) => one.state === "done").length + later;
       return h("div", { class: "hc-all", id: `list-${helper.agent}`, onkeydown: leaveOnEscape },
         h("div", { class: "hc-back" }, h("button", { type: "button", class: "hc-quiet", "data-act": "back", onclick: leave }, w().back(tab === undefined ? w().page : nameOf_(helper)))),
         h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" }, h("h2", { class: "hc-name", id: "whole-name", tabindex: "-1", dir: "auto" }, nameOf_(helper)))),
-        h("section", { "aria-labelledby": `ended-${helper.agent}` }, h("h3", { id: `ended-${helper.agent}` }, w().ended(done, past.length - done)), h("ul", { class: "hc-runs" }, past.map((one) => job(one, "row")))));
+        h("section", { "aria-labelledby": `ended-${helper.agent}` }, h("h3", { id: `ended-${helper.agent}` }, w().ended(done, past.length + later - done)), h("ul", { class: "hc-runs" }, past.map((one) => job(one, "row")))));
     }
     /** One job in a view of its own: the way back, then the job, whole. */
     function jobView(one) {
@@ -851,11 +854,12 @@
     function groupsNow() {
       const byAgent = new Map();
       for (const one of cards.values()) { if (!byAgent.has(one.agent)) byAgent.set(one.agent, []); byAgent.get(one.agent).push(one); }
+      for (const one of unread.values()) if (!byAgent.has(one.agent)) byAgent.set(one.agent, []);
       const out = [];
       for (const agent of new Set([...helpers.keys(), ...byAgent.keys(), ...(only !== undefined && tasksOf(only).length > 0 ? [only] : [])])) {
         const helper = helpers.get(agent) ?? helperOf({ agent, face: byAgent.get(agent)?.[0]?.face ?? 0 });
         const jobs = (byAgent.get(agent) ?? []).sort((a, b) => Number(atWork(b)) - Number(atWork(a)) || b.at - a.at || (a.file < b.file ? 1 : -1));
-        if (only !== undefined ? agent !== only : jobs.length === 0 && helper.rules.length === 0) continue;
+        if (only !== undefined ? agent !== only : jobs.length === 0 && unreadOf(agent) === 0 && helper.rules.length === 0) continue;
         out.push({ helper, jobs });
       }
       // In the order the helpers came (the time their file says; else their earliest job): a card never changes its place as work comes
@@ -883,13 +887,14 @@
       const empty = !held && page.contains(focused) && focused?.classList?.contains("board-empty");
       const groups = groupsNow();
       if (view?.kind === "job" && !cards.has(view.file)) view = view.back ?? null;
-      if (view?.kind === "list" && !groups.some((group) => group.helper.agent === view.agent && group.jobs.some((one) => !atWork(one)))) view = null;
+      if (view?.kind === "list" && !groups.some((group) => group.helper.agent === view.agent && (group.jobs.some((one) => !atWork(one)) || unreadOf(view.agent) > 0))) view = null;
       page.replaceChildren(...[view?.kind === "job" ? jobView(cards.get(view.file)) : view?.kind === "list" ? listView(groups.find((group) => group.helper.agent === view.agent)) : cardsPage(groups)].flat());
       if (held && !naming.has(held.file) && held.act !== "name-field" && held.act !== "say") (findHeld(held) ?? (view ? document.getElementById("whole-name") : null))?.focus({ preventScroll: true });
       if (empty) (page.querySelector(".board-empty") ?? page.querySelector("[data-act]"))?.focus({ preventScroll: true });
       for (const act of ["name-field", "say"]) if (held?.act === act && (act === "say" ? saying : naming).has(held.file)) { const input = document.getElementById(held.file)?.querySelector(`[data-act="${act}"]`); input?.focus({ preventScroll: true }); if (caret !== undefined) input?.setSelectionRange(caret[0], caret[1]); }
       fields = new Map();
       drawing = false;
+      watchEnd();
     }
 
     /**
@@ -935,6 +940,36 @@
     const AGAIN_MS = 3000;
     let again = null;
     const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
+    /**
+     * What is read, and when. At the open each helper's newest `AT_OPEN` runs, by their last write, are read: they hold the one at work, a
+     * paused one, and the newest finished. Its older runs are counted from the tab's list as finished, by the helper their file's name
+     * gives (`helperIn`), and read only when its folded line is pressed, `AT_OPEN` more each time the end of its list comes into view. A
+     * run whose file was named before the helper was in its name is read at the open, as every run was: their number is what stood when
+     * the name changed (0.18.0), and it only falls as the seller removes them. The board is asked at most `AT_ONCE` at a time.
+     */
+    const AT_OPEN = 8, AT_ONCE = 8;
+    /** How many of each helper's newest runs are read: `AT_OPEN`, and more as its list is read on. */
+    const reach = new Map();
+    /** The runs the list names and the page has not read, by file, each with its helper: counted as finished until read. */
+    const unread = new Map();
+    const unreadOf = (agent) => { let n = 0; for (const one of unread.values()) if (one.agent === agent) n += 1; return n; };
+    /** Each ask in its turn, at most `AT_ONCE` out at once, in the order given. */
+    const inTurn = async (asks) => {
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(AT_ONCE, asks.length) }, async () => { while (next < asks.length) await asks[next++](); }));
+    };
+    /** The end of a helper's list in view, while it has runs not read: the next `AT_OPEN` of them are read, and drawn under it. */
+    const ends = typeof IntersectionObserver === "function" ? new IntersectionObserver((seen) => {
+      if (view?.kind !== "list" || !seen.some((one) => one.isIntersecting) || unreadOf(view.agent) === 0) return;
+      reach.set(view.agent, (reach.get(view.agent) ?? AT_OPEN) + AT_OPEN);
+      read();
+    }) : undefined;
+    function watchEnd() {
+      ends?.disconnect();
+      if (view?.kind !== "list" || unreadOf(view.agent) === 0) return;
+      const end = page.querySelector(".hc-all .hc-runs > li:last-child") ?? page.querySelector(".hc-all h3");
+      if (end) ends?.observe(end);
+    }
     const read = () => (reading = reading.then(async () => {
       const mine = ++reads;
       let listed;
@@ -944,7 +979,18 @@
       let missed = false;
       const own = listed.filter((one) => !one.file.includes("/"));
       inTab = new Set(own.map((one) => one.file));
-      const want = new Map(own.filter((one) => OURS.test(one.file) || HELPER_FILE.test(one.file)).map((one) => [one.file, one]));
+      // Another package's page draws its own helper alone: another helper's runs are neither read nor counted there.
+      const runs = own.filter((one) => OURS.test(one.file)).map((one) => ({ ...one, agent: helperIn(one.file) })).filter((one) => only === undefined || one.agent === undefined || one.agent === only);
+      const newest = new Map();
+      for (const one of runs) if (one.agent !== undefined) { if (!newest.has(one.agent)) newest.set(one.agent, []); newest.get(one.agent).push(one); }
+      const reached = new Set();
+      for (const [agent, theirs] of newest) for (const one of theirs.sort((a, b) => b.modified - a.modified || (a.file < b.file ? 1 : -1)).slice(0, reach.get(agent) ?? AT_OPEN)) reached.add(one.file);
+      // A run is read where it is among its helper's newest, its name names no helper, it was read before (again, if it changed), or another tab shows it.
+      const toRead = runs.filter((one) => one.agent === undefined || reached.has(one.file) || cards.has(one.file) || one.file === waiting);
+      const readNow = new Set(toRead.map((one) => one.file));
+      unread.clear();
+      for (const one of runs) if (!readNow.has(one.file)) unread.set(one.file, { agent: one.agent });
+      const want = new Map([...own.filter((one) => HELPER_FILE.test(one.file)), ...toRead].map((one) => [one.file, one]));
       // A task copy is drawn under its card's own name, `schedule-<id>.md`, as the 后台任务 page draws the card.
       const copies = new Map(own.flatMap((one) => { const id = TASK_COPY.exec(one.file)?.[1]; return id === undefined ? [] : [[`schedule-${id}.md`, one]]; }));
       let changed = false;
@@ -952,8 +998,10 @@
       for (const [agent, one] of [...helpers]) if (!want.has(one.file)) { helpers.delete(agent); changed = true; }
       for (const file of [...tkTasks.keys()]) if (!copies.has(file)) { tkTasks.delete(file); changed = true; }
       for (const file of tkGone) if (!copies.has(file)) tkGone.delete(file);
-      await Promise.all([
-        ...[...copies].map(async ([file, listedOne]) => {
+      const counted = [...unread.keys()].join("\n");
+      if (counted !== lastCounted) { lastCounted = counted; changed = true; }
+      await inTurn([
+        ...[...copies].map(([file, listedOne]) => async () => {
           const had = tkTasks.get(file);
           if (had !== undefined && had.modified === listedOne.modified) return;
           let raw;
@@ -964,7 +1012,7 @@
           if (had !== undefined) changedSince(tkFailed, file, mine);
           changed = true;
         }),
-        ...[...want.values()].map(async (listedOne) => {
+        ...[...want.values()].map((listedOne) => async () => {
           if (HELPER_FILE.test(listedOne.file)) {
             const had = [...helpers.values()].find((one) => one.file === listedOne.file);
             if (had !== undefined && had.modified === listedOne.modified) return;
@@ -997,14 +1045,19 @@
       }
       if (missed) arm(); else { clearTimeout(again); again = null; }
       if (changed || page.childElementCount === 0) draw();
-      if (waiting !== null) { const file = waiting; waiting = null; focusOn_(file); }
+      // A job a link asked for stays asked for through a read that missed it, and is read again with the next read.
+      if (waiting !== null) { const file = waiting; if (cards.has(file) || [...helpers.values()].some((each) => each.file === file)) { waiting = null; focusOn_(file); } else if (!missed || !inTab.has(file)) waiting = null; }
     }));
+    /** The unread runs as last counted, so a change in them alone draws again. */
+    let lastCounted = "";
     /** A job or a helper another tab's page shows here (`show("helpers", { file })`, heard as `focus`): the job opened, or the helper's list. */
     function focusOn_(file) {
       const one = cards.get(file);
       if (one !== undefined) { view = null; openJob(one); return; }
       const helper = [...helpers.values()].find((each) => each.file === file);
-      if (helper !== undefined) { view = null; openList(helper.agent); }
+      if (helper !== undefined) { view = null; openList(helper.agent); return; }
+      // A run not read yet is read, then opened.
+      if (unread.has(file)) { waiting = file; read(); }
     }
 
     if (board === undefined) { page.replaceChildren(h("p", { class: "board-empty" }, w().empty)); return true; }

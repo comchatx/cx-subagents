@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0
+
+- The 帮手 page and a helper's card on another package's page open as fast with many finished runs as with few. At the open each helper's eight newest runs are read; its older ones are counted in its folded line from the tab's list and read when the line is pressed, eight more each time the end of the list comes into view. No more than eight reads are asked for at once.
+- A run's file name now holds its helper's name: `<start>-<helper>-subagent-<run>.md`. Runs named before stay as they are and are read at the open.
+
 ## 0.17.2
 
 - A job a scheduled task starts is titled with the task's own name in its helper's list, where cx-schedule hands it one. Before, it was titled with the first line of the task's instructions. A job cx hands out itself keeps its first line, a job finished before keeps its title, and a name you gave a job's card stands.

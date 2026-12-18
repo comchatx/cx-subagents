@@ -128,6 +128,17 @@ export const firstLine = (task: string): string => {
 export const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 const idPart = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 80);
 const suffix = (id: string): string => `-subagent-${idPart(id)}.md`;
+/** The longest helper's name a run's file name holds, URI-encoded; a longer one is left out of it. */
+const NAMED_MAX = 120;
+/**
+ * A run's file: `<start>-<helper>-subagent-<run>.md`, the helper's name URI-encoded, so the 帮手 page counts a run under its helper from
+ * the tab's list without reading it (`page/helper-card.js` `helperIn`). A name longer than `NAMED_MAX` is left out, and the page reads
+ * that run at the open. A run's helper never changes, so the name stays its address.
+ */
+export const runFile = (at: number, agent: string, run: string): string => {
+  const named = encodeURIComponent(agent);
+  return `${stamp(at)}${named.length <= NAMED_MAX ? `-${named}` : ""}${suffix(run)}`;
+};
 const OURS = /-subagent-[A-Za-z0-9_-]+\.md$/;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -770,7 +781,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const agent = before?.agent ?? (event["mode"] === "workflow" ? undefined : text(event["agent"])) ?? GENERAL;
     const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent)) ?? nextFace(person);
     write(person, {
-      file: before?.file ?? `${stamp(at)}${suffix(run)}`, agent,
+      file: before?.file ?? runFile(at, agent, run), agent,
       name: before?.name || firstLine((toolCallId === undefined ? undefined : titled.get(toolCallId)) ?? "") || firstLine(task) || agent,
       face, state: "working", at, ran: 0, since: at, run, task, ...(dir === undefined ? {} : { dir }),
     });
@@ -808,7 +819,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const took = (card?.ran ?? 0) + Math.max(0, Math.round(span / 1000));
     const dir = card?.dir ?? text(event["asyncDir"]);
     write(person, {
-      file: card?.file ?? `${stamp(ended)}${suffix(run)}`, ...(card?.agent === undefined ? {} : { agent: card.agent }), name: card?.name || (text(event["agent"]) ?? "subagent"), face: card?.face ?? nextFace(person),
+      file: card?.file ?? runFile(ended, card?.agent ?? GENERAL, run), ...(card?.agent === undefined ? {} : { agent: card.agent }), name: card?.name || (text(event["agent"]) ?? "subagent"), face: card?.face ?? nextFace(person),
       // A run a stop cut, its card marked `off` at the start, ends here as pi-subagents' own reconciliation fails it: it stays `off`.
       state: card?.state === "off" ? "off" : endState(event), at: card?.at ?? ended, ended, took, ran: took, run, task: card?.task ?? "", ...(dir === undefined ? {} : { dir }),
       ...withReport(card?.files, event, cwd), ...(card?.reads === undefined ? {} : { reads: card.reads }), ...(card?.steps === undefined ? {} : { steps: card.steps }),
