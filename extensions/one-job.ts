@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { helperControl, NO_CLOCK_MS, SUBAGENT_TOOL } from "./hand-out.js";
+import { removedWith } from "./removed-helper.js";
 
 /**
  * What another package sends on the session's bus to have a named helper do a job, as cx-schedule does for a task whose first line
@@ -66,7 +67,7 @@ export const unread = (agent: string): string =>
 export const notStarted = (job: { readonly key: string; readonly agent: string; readonly name?: string }, reason: string): string => {
   const first = reason.trim().split("\n")[0]!.trim();
   const task = job.name === undefined ? `with id ${job.key}` : `“${job.name}” (id ${job.key})`;
-  return `The scheduled task ${task} named the helper ${job.agent}, and pi-subagents did not start it: ${/[.?!]$/.test(first) ? first : `${first}.`} ` +
+  return `The scheduled task ${task} named the helper ${job.agent}, which was not started: ${/[.?!]$/.test(first) ? first : `${first}.`} ` +
     `The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines ${job.agent} is installed.`;
 };
 
@@ -181,6 +182,8 @@ export type Bounds = { readonly askMs?: number; readonly staleMs?: number };
 export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const askMs = bounds.askMs ?? 5_000;
   const staleMs = bounds.staleMs ?? 30_000;
+  let cwd = process.cwd();
+  pi.on("session_start", (_event, ctx) => { cwd = ctx.cwd; });
   /** The calls refused, by id, with the words their result is given. */
   const refusals = new Map<string, string>();
   /** The helper each job let through holds, by who asked: a `subagent` call's id or `rpc-spawn-<requestId>`; since when; its run once it starts. */
@@ -370,6 +373,9 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     if (onItsWay(key)) { void kick(agent); return; }
     const name = text(request.name)?.trim();
     const job = { key, agent, task: request.task, since: Date.now(), ...(name === undefined ? {} : { name }) };
+    // pi-subagents would start a helper whose plugin was removed, from the files the removal leaves: it is not started, as one it refuses.
+    const gone = removedWith(cwd, agent);
+    if (gone !== undefined) { report(job, "not-started", job.since); tell(job, `${agent} came with ${gone}, which is no longer installed or is switched off.`); return; }
     line.set(agent, [...waiting(agent), job]);
     report(job, "waiting", job.since);
     void kick(agent);
