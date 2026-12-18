@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readCard, TAB, type ReadCard } from "../extensions/board-cards.js";
-import { agentOf, busy, GENERAL, readStatus, resumed, RUN, RUN_STATE, STARTS, STARTS_NOTHING, type RunState, unknownRun } from "../extensions/one-job.js";
+import { agentOf, busy, GENERAL, notStarted, readStatus, resumed, RUN, RUN_STATE, STARTS, STARTS_NOTHING, type RunState, unknownRun } from "../extensions/one-job.js";
 import { Box, firstUser, said, scriptedModel, type Answer } from "./world.js";
 
 const PERSON = "acct_7Qm2";
@@ -363,7 +363,7 @@ for (const one of SHORT) {
   }, 180_000);
 }
 
-it("keeps a due job in line while both slots are taken and starts it when one frees, and tells cx once of a helper that cannot start", async () => {
+it("keeps a due job in line while both slots are taken and starts it when one frees, and tells cx of a helper that cannot start once at each refusal, in two sentences", async () => {
   const { box, model, tab } = await boxWith((body) => helpers({ "JOB-F1": 6, "JOB-F2": 30, "JOB-F3": 2 })(body) ?? { role: "parent", answer: text("NOTED") }, { slots: 2 });
   box.prompt("/fire delegate kf1 JOB-F1: check B0F");
   box.prompt(`/fire ${GENERAL} kf2 JOB-F2: titles of B0F`);
@@ -376,5 +376,22 @@ it("keeps a due job in line while both slots are taken and starts it when one fr
   const before = model.asked.filter((one) => one.role === "parent").length;
   box.prompt("/fire nosuch-helper kn JOB-N: check B0N");
   await eventually(() => model.asked.filter((one) => one.role === "parent").length, (n) => n > before, 30_000);
-  expect(model.asked.filter((one) => one.role === "parent").at(-1)!.last).toContain("A scheduled task's job for nosuch-helper was not started: ");
+  // The notice names the task and its helper, gives pi-subagents' reason by its first line, and says the refusal recurs: no folder of the
+  // computer's, no list of agents, nothing asked of cx.
+  const told = "The scheduled task with id kn named the helper nosuch-helper, and pi-subagents did not start it: Unknown agent: nosuch-helper. " +
+    "The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines nosuch-helper is installed.";
+  const notices = () => box.frames.filter(({ frame }) => frame["type"] === "message_end" && (frame["message"] as { customType?: string }).customType === "cx-subagents-job")
+    .map(({ frame }) => (frame["message"] as { content: unknown }).content);
+  expect(model.asked.filter((one) => one.role === "parent").at(-1)!.last).toContain(told);
+  expect(notices()).toEqual([told]);
+  // The same task due again meets the same refusal, and cx is told again, once: one turn a refusal.
+  await pause(3_000);
+  const between = model.asked.filter((one) => one.role === "parent").length;
+  box.prompt("/fire nosuch-helper kn JOB-N: check B0N");
+  await eventually(() => notices().length, (n) => n === 2, 30_000);
+  await pause(3_000);
+  expect([notices(), model.asked.filter((one) => one.role === "parent").length - between]).toEqual([[told, told], 1]);
+  expect(notStarted({ key: "t-1", agent: "buy-box", name: "Buy Box guard" }, "Unknown agent: buy-box. Did you mean 'buy-boxes'?\nEffective cwd: /tenant"))
+    .toBe("The scheduled task “Buy Box guard” (id t-1) named the helper buy-box, and pi-subagents did not start it: Unknown agent: buy-box. Did you mean 'buy-boxes'? " +
+      "The task meets the same refusal at each due time until it is paused or changed, or a plugin that defines buy-box is installed.");
 }, 180_000);
