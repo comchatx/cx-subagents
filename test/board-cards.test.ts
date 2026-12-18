@@ -337,7 +337,7 @@ it("names a run's file by its start, its helper and its run, the helper's name a
   const helperIn = (file: string) => { const named = /^\d{8}-\d{6}-(.+)-subagent-[A-Za-z0-9_-]+\.md$/.exec(file)?.[1]; return named === undefined ? undefined : decodeURIComponent(named); };
   expect(runFile(T0, "buy-box", "run-1")).toBe("20261105-093000-buy-box-subagent-run-1.md");
   expect(helperIn(runFile(T0, "buy-box", "run-1"))).toBe("buy-box");
-  const typed = "Ann's 价格/检查-subagent-2 50%";
+  const typed = "shop's 价格/检查-subagent-2 50%";
   expect(runFile(T0, typed, "run-1")).toMatch(/^20261105-093000-[^/]+-subagent-run-1\.md$/);
   expect(helperIn(runFile(T0, typed, "run-1"))).toBe(typed);
   expect(runFile(T0, "长".repeat(20), "run-1")).toBe("20261105-093000-subagent-run-1.md");

@@ -115,7 +115,7 @@ it("draws one card a helper, in the order the helpers came: its name, the job at
 it("reads each helper's newest eight runs at the open, counts the older from the list's names, and reads them eight at a time as its list's end comes into view", async () => {
   // Twelve finished runs of the Buy Box helper, an hour apart; ten of a helper a seller named, the newest at work.
   const hour = 3_600_000;
-  const typed = "Ann's 价格/检查-2 50%";
+  const typed = "shop's 价格/检查-2 50%";
   const p = page([
     ...Array.from({ length: 12 }, (_, n) => card(runFile(T0 + n * hour, "buy-box", `g${n}`), { agent: "buy-box", name: `check ${n}`, state: "done", at: T0 + n * hour, ended: T0 + n * hour + 60_000, took: 60 })),
     ...Array.from({ length: 10 }, (_, n) => card(runFile(T0 + n * hour + 1, typed, `t${n}`), { agent: typed, name: `ask ${n}`, at: T0 + n * hour + 1, ...(n === 9 ? { state: "working" as const } : { state: "done" as const, ended: T0 + n * hour + 61_000, took: 60 }) })),
