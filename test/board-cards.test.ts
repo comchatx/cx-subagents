@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
 import { JOB, RUN, RUN_STATE } from "../extensions/one-job.js";
-import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, COMPLETE, endState, LISTS_MAX_BYTES, personDir, readCard, STARTED, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
+import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, COMPLETE, endState, LISTS_MAX_BYTES, personDir, readCard, runFile, STARTED, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME } from "../extensions/helper-files.js";
 
 const scratches: string[] = [];
@@ -89,9 +89,9 @@ it("puts a helper in its own tab at its start: at work, the task's first line it
   s.start();
   s.call("c1", { agent: "helper", task: "\n  Check   the US titles  \nthen the UK." });
   s.started({ id: "run-1", toolCallId: "c1", agent: "helper", asyncDir: "/nowhere/run-1" });
-  expect(s.files()).toEqual(["20261105-093000-subagent-run-1.md"]);
-  expect(s.card("20261105-093000-subagent-run-1.md")).toEqual({
-    file: "20261105-093000-subagent-run-1.md", agent: "helper", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
+  expect(s.files()).toEqual(["20261105-093000-helper-subagent-run-1.md"]);
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toEqual({
+    file: "20261105-093000-helper-subagent-run-1.md", agent: "helper", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
   });
   // Nothing goes to the person's to-do places any more.
   expect(readdirSync(s.person)).toEqual([TAB]);
@@ -108,7 +108,7 @@ it("leaves cx's call as asked, the card keeping the task: a helper's folder is s
   s.call("c2", two);
   expect([one, two]).toEqual([{ agent: "helper", task: "Check the US titles." }, { tasks: [{ agent: "helper", task: "Price A." }, { agent: "helper", task: "Price B." }] }]);
   s.started({ id: "run-1", toolCallId: "c1" });
-  expect(s.card("20261105-093000-subagent-run-1.md")?.task).toBe("Check the US titles.");
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")?.task).toBe("Check the US titles.");
   expect(readdirSync(s.cwd)).toEqual(["board"]);
 });
 
@@ -119,8 +119,8 @@ it("draws one parallel call as one job of the general helper, its helpers that j
   s.started({ id: "run-w", mode: "workflow", agent: "workflow" });
   tasks.forEach((one, at) => s.call(`c1/${at + 1}`, { workflowRunId: "run-w", key: `task-${at + 1}`, ...one }, "subagent_launch"));
   for (const n of [3, 1, 2]) s.started({ id: `run-${n}`, toolCallId: `own-${n}`, mode: "single", agent: "helper", parentWorkflowRunId: "run-w", workflowKey: `task-${n}` });
-  expect(s.files()).toEqual(["20261105-093000-subagent-run-w.md"]);
-  const job = () => s.card("20261105-093000-subagent-run-w.md")!;
+  expect(s.files()).toEqual(["20261105-093000-helper-subagent-run-w.md"]);
+  const job = () => s.card("20261105-093000-helper-subagent-run-w.md")!;
   expect([job().agent, job().name, job().steps]).toEqual(["helper", "Price A.", [{ words: "Price C.", state: "now" }, { words: "Price A.", state: "now" }, { words: "Price B.", state: "now" }]]);
   s.complete({ id: "run-1", state: "complete", success: true });
   s.complete({ id: "run-3", state: "failed", success: false });
@@ -141,7 +141,7 @@ it("gives each new helper the next face, one after the highest a card or a helpe
   s.clock.at = T0 + 9000;
   s.call("c9", { agent: "buy-box", task: "guard" });
   s.started({ id: "run-g", toolCallId: "c9", agent: "buy-box" });
-  expect(s.card("20261105-093009-subagent-run-g.md")?.face).toBe(7);
+  expect(s.card("20261105-093009-buy-box-subagent-run-g.md")?.face).toBe(7);
   expect(s.helper("buy-box")).toContain("Ask me first.");
 });
 
@@ -158,17 +158,17 @@ it("ends a card as pi-subagents' result says: done with when and how long, at it
   s.started({ id: "run-1", toolCallId: "c1" });
   s.clock.at = T0 + 300_000;
   s.complete({ id: "run-1", state: "complete", success: true, timestamp: T0 + 245_400, durationMs: 245_400, results: [{ output: "words" }] });
-  expect(s.card("20261105-093000-subagent-run-1.md")).toMatchObject({ name: "compare rivals", face: 0, state: "done", at: T0, ended: T0 + 245_400, took: 245, task: "compare rivals" });
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ name: "compare rivals", face: 0, state: "done", at: T0, ended: T0 + 245_400, took: 245, task: "compare rivals" });
 });
 
 it("keeps the name the seller wrote on the card, and the card's face, when the package rewrites it", () => {
   const s = session();
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1" });
-  const file = join(s.tab, "20261105-093000-subagent-run-1.md");
+  const file = join(s.tab, "20261105-093000-helper-subagent-run-1.md");
   writeFileSync(file, readFileSync(file, "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("竞品对比")}`));
   s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000 });
-  expect(s.card("20261105-093000-subagent-run-1.md")).toMatchObject({ name: "竞品对比", face: 0, state: "done" });
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ name: "竞品对比", face: 0, state: "done" });
 });
 
 it("says a helper waits for cx's answer while it asks cx, and is at work again once the answer comes", async () => {
@@ -176,7 +176,7 @@ it("says a helper waits for cx's answer while it asks cx, and is at work again o
   const run = runDir(s.cwd, "run-1");
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const state = () => s.card("20261105-093000-subagent-run-1.md")?.state;
+  const state = () => s.card("20261105-093000-helper-subagent-run-1.md")?.state;
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: { path: "a.csv" } });
   run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "read" });
   // A word to cx that waits for nothing: a progress note.
@@ -216,7 +216,7 @@ it("goes on reading a run at work from where its file is when a new session star
   fire("session_start");
   sessions.push(() => fire("session_shutdown"));
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "contact_supervisor", args: { reason: "interview_request" } });
-  await eventually(() => s.card("20261105-093000-subagent-run-1.md")?.state, (one) => one === "waiting");
+  await eventually(() => s.card("20261105-093000-helper-subagent-run-1.md")?.state, (one) => one === "waiting");
 });
 
 it("times a run from the start pi-subagents gives it, and runs on while the helper waits for an answer", async () => {
@@ -224,7 +224,7 @@ it("times a run from the start pi-subagents gives it, and runs on while the help
   const run = runDir(s.cwd, "run-1", T0 - 30_000);
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const file = "20261105-092930-subagent-run-1.md";
+  const file = "20261105-092930-helper-subagent-run-1.md";
   expect(s.card(file)).toMatchObject({ at: T0 - 30_000, ran: 0, since: T0 - 30_000 });
   s.clock.at = T0 + 90_000;
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "contact_supervisor", args: { reason: "need_decision" } });
@@ -242,7 +242,7 @@ it("times a run from the start pi-subagents gives it, and runs on while the help
 it("goes on from what a helper's earlier runs took when it is continued, so a helper continued twice is done after its three runs' time", () => {
   const s = session();
   s.start();
-  const file = "20261105-093000-subagent-run-1.md";
+  const file = "20261105-093000-helper-subagent-run-1.md";
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: runDir(s.cwd, "run-1", T0).dir });
   s.complete({ id: "run-1", state: "complete", timestamp: T0 + 100_000, durationMs: 96_000 });
@@ -261,7 +261,7 @@ it("goes on from what a helper's earlier runs took when it is continued, so a he
 it("counts a run from its launch to its result's own end, so a pause after ten seconds never shows less when the runner started later", () => {
   const s = session();
   s.start();
-  const file = "20261105-093000-subagent-run-1.md";
+  const file = "20261105-093000-helper-subagent-run-1.md";
   // pi-subagents writes the launch's start before it announces the run; its runner starts five seconds later and times itself from there.
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: runDir(s.cwd, "run-1", T0).dir });
@@ -327,9 +327,21 @@ it("writes on the board the computer names for the asker, where it holds several
   const named = session(["acct_1", "acct_2"], (cwd) => `The person in this session is acct_2. Their board directory is ${join(cwd, "board", "acct_2")}/.`);
   named.call("c1", { task: "the asker's" });
   named.started({ id: "run-1", toolCallId: "c1" });
-  expect(readdirSync(join(named.cwd, "board", "acct_2", TAB))).toEqual(["20261105-093000-subagent-run-1.md", "agent-helper.md"]);
+  expect(readdirSync(join(named.cwd, "board", "acct_2", TAB))).toEqual(["20261105-093000-helper-subagent-run-1.md", "agent-helper.md"]);
   expect(readdirSync(join(named.cwd, "board", "acct_1"))).toEqual([]);
   expect(personDir("/tenant", "The person in this session is acct_9. Their board directory is /tenant/board/acct_9/.")).toBe("/tenant/board/acct_9");
+});
+
+it("names a run's file by its start, its helper and its run, the helper's name as it was given, and leaves out a name too long", () => {
+  // The 帮手 page's reading of the name, `page/helper-card.js` `helperIn`.
+  const helperIn = (file: string) => { const named = /^\d{8}-\d{6}-(.+)-subagent-[A-Za-z0-9_-]+\.md$/.exec(file)?.[1]; return named === undefined ? undefined : decodeURIComponent(named); };
+  expect(runFile(T0, "buy-box", "run-1")).toBe("20261105-093000-buy-box-subagent-run-1.md");
+  expect(helperIn(runFile(T0, "buy-box", "run-1"))).toBe("buy-box");
+  const typed = "Ann's 价格/检查-subagent-2 50%";
+  expect(runFile(T0, typed, "run-1")).toMatch(/^20261105-093000-[^/]+-subagent-run-1\.md$/);
+  expect(helperIn(runFile(T0, typed, "run-1"))).toBe(typed);
+  expect(runFile(T0, "长".repeat(20), "run-1")).toBe("20261105-093000-subagent-run-1.md");
+  expect(helperIn("20261105-093000-subagent-run-1.md")).toBeUndefined();
 });
 
 it("cuts a card's words where the whole file would pass what the board reads", () => {
@@ -345,7 +357,7 @@ it("lists what a helper wrote and read as each of the four tools' calls ends wel
   const run = runDir(s.cwd, "run-1");
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const card = () => s.card("20261105-093000-subagent-run-1.md");
+  const card = () => s.card("20261105-093000-helper-subagent-run-1.md");
   const call = (id: string, toolName: string, args: Record<string, unknown>, isError = false) => {
     run.event({ type: "tool_execution_start", toolCallId: id, toolName, args });
     run.event({ type: "tool_execution_end", toolCallId: id, toolName, result: {}, isError });
@@ -376,7 +388,7 @@ it("reads the run's log once more at its end, so a call that ended just before i
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "out.md" } });
   run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "write", isError: false });
   s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000 });
-  expect(s.card("20261105-093000-subagent-run-1.md")).toMatchObject({ state: "done", files: ["out.md"] });
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ state: "done", files: ["out.md"] });
 });
 
 it("takes from the helper's session file what it wrote and read after its log stopped at its bound", () => {
@@ -399,7 +411,7 @@ it("takes from the helper's session file what it wrote and read after its log st
     said({ role: "toolResult", toolCallId: "t4", toolName: "write", isError: true }),
   ].join("\n"));
   s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000, results: [{ sessionFile }] });
-  expect(s.card("20261105-093000-subagent-run-1.md")).toMatchObject({ files: ["first.md", "late.md"], reads: ["https://example.com/a"] });
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ files: ["first.md", "late.md"], reads: ["https://example.com/a"] });
 });
 
 it("reads a name whole where a chunk's edge cuts one of its characters", () => {
@@ -412,7 +424,7 @@ it("reads a name whole where a chunk's edge cuts one of its characters", () => {
   expect(readFileSync(join(run.dir, "events.jsonl")).subarray((1 << 20) - 1, (1 << 20) + 2).toString()).toBe("库");
   s.call("c1", { task: "stock" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  expect(s.card("20261105-093000-subagent-run-1.md")?.files).toEqual(["reports/库存.md"]);
+  expect(s.card("20261105-093000-helper-subagent-run-1.md")?.files).toEqual(["reports/库存.md"]);
 });
 
 it("names a file by its path in cx's folder, and lists none outside it nor any address that is not a web page's", () => {
@@ -537,7 +549,7 @@ it("puts a helper's steps on its card as each `todo` call ends well, and keeps t
   const run = runDir(s.cwd, "run-1");
   s.call("c1", { task: "compare rivals" });
   s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const card = () => s.card("20261105-093000-subagent-run-1.md");
+  const card = () => s.card("20261105-093000-helper-subagent-run-1.md");
   const call = (id: string, result: unknown, isError = false, toolName = "todo") => {
     run.event({ type: "tool_execution_start", toolCallId: id, toolName, args: {} });
     run.event({ type: "tool_execution_end", toolCallId: id, toolName, result, isError });

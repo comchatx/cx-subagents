@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { cardText, type Card } from "../extensions/board-cards.js";
+import { cardText, runFile, type Card } from "../extensions/board-cards.js";
 import { ROOT } from "./world.js";
 
 const windows: Window[] = [];
@@ -30,13 +30,15 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }])]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
+  // The most reads out at once.
+  const out = { now: 0, most: 0 };
   const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined; writeGate?: Promise<void> | undefined } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => { asked.push("list"); await refuse.listGate; if (refuse.list) throw new Error("board_unreadable"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
-    read: async (file: string) => { asked.push(`read ${file}`); const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
+    read: async (file: string) => { asked.push(`read ${file}`); out.now += 1; out.most = Math.max(out.most, out.now); await Promise.resolve(); out.now -= 1; const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async (file: string, text: string) => { asked.push(`write ${file}`); await refuse.writeGate; if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     // The board's two answers: sent, or put in the chat's box where it could not send now.
     send: async (text: string, options?: { card?: string }) => { asked.push(`send ${options?.card} ${text}`); return refuse.send ? "drafted" : "sent"; },
@@ -67,11 +69,15 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
   const ticks: (() => void)[] = [];
-  new Function("window", "document", "CSS", "setInterval", "queueMicrotask", scripts[0]!)(window, window.document, window.CSS, (tick: () => void) => { ticks.push(tick); return 0; }, (run: () => void) => queueMicrotask(run));
+  // The browser's word that an element came into view: here what the page watches is told so when the test says.
+  const watched: { seen: (entries: { isIntersecting: boolean }[]) => void; on: unknown[] }[] = [];
+  class Watch { readonly on: unknown[] = []; constructor(readonly seen: (entries: { isIntersecting: boolean }[]) => void) { watched.push(this); } observe(one: unknown) { this.on.push(one); } disconnect() { this.on.length = 0; } }
+  new Function("window", "document", "CSS", "setInterval", "queueMicrotask", "IntersectionObserver", scripts[0]!)(window, window.document, window.CSS, (tick: () => void) => { ticks.push(tick); return 0; }, (run: () => void) => queueMicrotask(run), Watch);
+  const seeEnd = async () => { for (const one of watched) if (one.on.length > 0) one.seen([{ isIntersecting: true }]); await settle(); };
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
   const change = async (one: Card) => { store.set(one.file, { text: cardText(one), modified: (store.get(one.file)?.modified ?? 0) + 1 }); await hear("files"); };
   const tick = () => { for (const one of ticks) one(); };
-  return { document: window.document, window, store, asked, called, figures, hear, change, tick, refuse };
+  return { document: window.document, window, store, asked, called, figures, hear, change, tick, refuse, out, seeEnd };
 }
 
 /** A helper's own file, as the package that brings it writes it: its name, face and when it came, and its 指令 a rule a line. */
@@ -104,6 +110,46 @@ it("draws one card a helper, in the order the helpers came: its name, the job at
   expect(helperCards(p.document).map(([name, , folded]) => [name, folded])).toEqual([["General-purpose helper", "1 completed · 1 not finished"], ["Buy Box helper", "1 completed"]]);
   // No card or press takes the keyboard as the page opens.
   expect(p.document.activeElement).toBe(p.document.body);
+});
+
+it("reads each helper's newest eight runs at the open, counts the older from the list's names, and reads them eight at a time as its list's end comes into view", async () => {
+  // Twelve finished runs of the Buy Box helper, an hour apart; ten of a helper a seller named, the newest at work.
+  const hour = 3_600_000;
+  const typed = "Ann's 价格/检查-2 50%";
+  const p = page([
+    ...Array.from({ length: 12 }, (_, n) => card(runFile(T0 + n * hour, "buy-box", `g${n}`), { agent: "buy-box", name: `check ${n}`, state: "done", at: T0 + n * hour, ended: T0 + n * hour + 60_000, took: 60 })),
+    ...Array.from({ length: 10 }, (_, n) => card(runFile(T0 + n * hour + 1, typed, `t${n}`), { agent: typed, name: `ask ${n}`, at: T0 + n * hour + 1, ...(n === 9 ? { state: "working" as const } : { state: "done" as const, ended: T0 + n * hour + 61_000, took: 60 }) })),
+  ], "zh", true, {}, Object.fromEntries([helperFile("buy-box", { zh: "Buy Box 帮手", en: "Buy Box helper" }, 4, T0 - 1)]));
+  await settle();
+  const reads = () => p.asked.filter((one) => one.startsWith("read "));
+  expect(reads()).toHaveLength(1 + 8 + 8);
+  expect(reads().filter((one) => one.includes("-buy-box-")).sort()).toEqual(Array.from({ length: 8 }, (_, n) => `read ${runFile(T0 + (n + 4) * hour, "buy-box", `g${n + 4}`)}`).sort());
+  expect(p.out.most).toBe(8);
+  // The older runs count as finished, each under its own helper, its name read back from the file's name.
+  expect(helperCards(p.document)).toEqual([
+    ["Buy Box 帮手", [], "已完成 12 项"],
+    [typed, [["ask 9", "working", "正在处理"]], "已完成 9 项"],
+  ]);
+  // The press reads nothing; the end of the list in view reads the next eight, newest first, until none is left.
+  (p.document.querySelector('#helper-buy-box [data-act="jobs"]') as unknown as Press).click();
+  await settle();
+  expect(reads()).toHaveLength(17);
+  expect(p.document.querySelectorAll(".hc-runs > li")).toHaveLength(8);
+  await p.seeEnd();
+  expect(reads()).toHaveLength(21);
+  expect([p.document.querySelector(".hc-all h3")?.textContent, p.document.querySelectorAll(".hc-runs > li").length]).toEqual(["已完成 12 项", 12]);
+  await p.seeEnd();
+  expect(reads()).toHaveLength(21);
+});
+
+it("reads a run named before its helper was in the name at the open, as every run was read", async () => {
+  const p = page([
+    card("20261119-080000-subagent-old.md", { agent: "buy-box", name: "old", state: "done", at: T0, ended: T0 + 1000 }),
+    card(runFile(T0 + 2000, "buy-box", "new"), { agent: "buy-box", name: "new", state: "done", at: T0 + 2000, ended: T0 + 3000 }),
+  ]);
+  await settle();
+  expect(p.asked.filter((one) => one.startsWith("read ")).sort()).toEqual(["read 20261119-080000-subagent-old.md", `read ${runFile(T0 + 2000, "buy-box", "new")}`]);
+  expect(helperCards(p.document)).toEqual([["buy-box", [], "已完成 2 项"]]);
 });
 
 it("opens a helper's finished jobs as a list, newest first, each opening its job, and from the job removes it from the list", async () => {
