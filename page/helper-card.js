@@ -1045,7 +1045,8 @@
       }
       if (missed) arm(); else { clearTimeout(again); again = null; }
       if (changed || page.childElementCount === 0) draw();
-      if (waiting !== null) { const file = waiting; waiting = null; if (cards.has(file) || [...helpers.values()].some((each) => each.file === file)) focusOn_(file); }
+      // A job a link asked for stays asked for through a read that missed it, and is read again with the next read.
+      if (waiting !== null) { const file = waiting; if (cards.has(file) || [...helpers.values()].some((each) => each.file === file)) { waiting = null; focusOn_(file); } else if (!missed || !inTab.has(file)) waiting = null; }
     }));
     /** The unread runs as last counted, so a change in them alone draws again. */
     let lastCounted = "";

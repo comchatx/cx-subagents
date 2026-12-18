@@ -32,13 +32,13 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
   const asked: string[] = [];
   // The most reads out at once.
   const out = { now: 0, most: 0 };
-  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined; writeGate?: Promise<void> | undefined } = { write: false, send: false, list: false };
+  const refuse: { write: boolean; send: boolean; list: boolean; command?: string; gate?: Promise<void>; listGate?: Promise<void> | undefined; writeGate?: Promise<void> | undefined; once?: Set<string> } = { write: false, send: false, list: false };
   const called: string[] = [];
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...who },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => { asked.push("list"); await refuse.listGate; if (refuse.list) throw new Error("board_unreadable"); return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
-    read: async (file: string) => { asked.push(`read ${file}`); out.now += 1; out.most = Math.max(out.most, out.now); await Promise.resolve(); out.now -= 1; const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
+    read: async (file: string) => { asked.push(`read ${file}`); out.now += 1; out.most = Math.max(out.most, out.now); await Promise.resolve(); out.now -= 1; if (refuse.once?.delete(file) === true) throw new Error("busy"); const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async (file: string, text: string) => { asked.push(`write ${file}`); await refuse.writeGate; if (refuse.write) throw new Error("box_not_running"); const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     // The board's two answers: sent, or put in the chat's box where it could not send now.
     send: async (text: string, options?: { card?: string }) => { asked.push(`send ${options?.card} ${text}`); return refuse.send ? "drafted" : "sent"; },
@@ -74,7 +74,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
   class Watch { readonly on: unknown[] = []; constructor(readonly seen: (entries: { isIntersecting: boolean }[]) => void) { watched.push(this); } observe(one: unknown) { this.on.push(one); } disconnect() { this.on.length = 0; } }
   new Function("window", "document", "CSS", "setInterval", "queueMicrotask", "IntersectionObserver", scripts[0]!)(window, window.document, window.CSS, (tick: () => void) => { ticks.push(tick); return 0; }, (run: () => void) => queueMicrotask(run), Watch);
   const seeEnd = async () => { for (const one of watched) if (one.on.length > 0) one.seen([{ isIntersecting: true }]); await settle(); };
-  const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
+  const hear = async (name: string, given?: unknown) => { for (const one of heard.get(name) ?? []) (one as (given?: unknown) => void)(given); await settle(); };
   const change = async (one: Card) => { store.set(one.file, { text: cardText(one), modified: (store.get(one.file)?.modified ?? 0) + 1 }); await hear("files"); };
   const tick = () => { for (const one of ticks) one(); };
   return { document: window.document, window, store, asked, called, figures, hear, change, tick, refuse, out, seeEnd };
@@ -140,6 +140,23 @@ it("reads each helper's newest eight runs at the open, counts the older from the
   expect([p.document.querySelector(".hc-all h3")?.textContent, p.document.querySelectorAll(".hc-runs > li").length]).toEqual(["已完成 12 项", 12]);
   await p.seeEnd();
   expect(reads()).toHaveLength(21);
+});
+
+it("keeps a job a board link asked for through a refused read, reads it again with the next read, and opens it", async () => {
+  const hour = 3_600_000;
+  const p = page(Array.from({ length: 12 }, (_, n) => card(runFile(T0 + n * hour, "buy-box", `g${n}`), { agent: "buy-box", name: `check ${n}`, state: "done", at: T0 + n * hour, ended: T0 + n * hour + 60_000, took: 60 })));
+  await settle();
+  const old = runFile(T0, "buy-box", "g0");
+  const reads = (file: string) => p.asked.filter((one) => one === `read ${file}`).length;
+  expect(reads(old)).toBe(0);
+  p.refuse.once = new Set([old]);
+  await p.hear("focus", old);
+  expect([reads(old), p.document.querySelector(".hc-all h2")?.textContent]).toEqual([1, undefined]);
+  // The next read, the timer's or the board's word that files changed, asks again for the job alone: what was read is not read again.
+  const before = p.asked.filter((one) => one.startsWith("read ")).length;
+  await p.hear("files");
+  expect([reads(old), p.asked.filter((one) => one.startsWith("read ")).length - before]).toEqual([2, 1]);
+  expect(p.document.querySelector(".hc-all h2")?.textContent).toBe("check 0");
 });
 
 it("reads a run named before its helper was in the name at the open, as every run was read", async () => {
