@@ -509,7 +509,7 @@ it("copies a task a helper runs at the next job asked for and at the end of cx's
 it("loads as pi loads it: the default export takes pi's events", () => {
   const seen: string[] = [];
   boardCardsDefault({ on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI);
-  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, RUN, DUE, HELPER_NAME, "agent_end", "agent_end", "context", "session_shutdown", "session_start", "tool_call", "tool_result"].sort());
+  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, RUN, DUE, HELPER_NAME, "agent_end", "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "tool_call", "tool_call", "tool_result"].sort());
 });
 
 const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
