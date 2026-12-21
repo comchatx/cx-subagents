@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, watch, type FSWatcher } from 
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { personDir } from "./board-cards.js";
-import { alive, readJob, readStatus, rootOf } from "./helper-line.mjs";
+import { cut, readJob, readStatus, rootOf } from "./helper-line.mjs";
 import { message, pause, stop } from "./helper-ops.js";
 import type { EndState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";
@@ -71,7 +71,7 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
   // A run's folder that is gone took the run with it.
   if (state === undefined) return { cut: true, workflow: false };
   if (state === "off") return { cut: true, workflow: false };
-  if (state === "working") return { cut: !alive(status?.pid) || (boot !== undefined && status?.boot !== undefined && status.boot !== boot), workflow: false };
+  if (state === "working") return { cut: cut(status, boot), workflow: false };
   return { cut: false, workflow: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt } } : {}) };
 }
 

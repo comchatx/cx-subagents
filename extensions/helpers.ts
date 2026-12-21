@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.mjs";
+import { holder, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
 import { message, openAsk, pause, standing, start, stop, unknownRun, type Asked } from "./helper-ops.js";
 import { ownerOf, QUESTION } from "./helper-runs.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
@@ -123,7 +123,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   }, 1_000);
   questions.unref();
 
-  pi.on("session_start", (_event, ctx) => { seen(ctx); watcher.look(); });
+  // A run a stop of the computer cut is marked off before anything reads it, so every reader takes it as ended.
+  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd)); watcher.look(); });
   pi.on("model_select", (_event, ctx) => { seen(ctx); });
   pi.on("session_shutdown", () => { watcher.stop(); clearInterval(questions); });
 

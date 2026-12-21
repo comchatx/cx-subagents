@@ -6,7 +6,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { alive, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
 import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
-import { QUESTION } from "../extensions/helper-runs.js";
+import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
+import { start } from "../extensions/helper-ops.js";
 import { DUE, DUE_STATE, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
@@ -185,3 +186,28 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   expect(words).toContain(`${"字".repeat(40_000)}…\n(The whole is in ${join(dir, "result.md")}.)`);
   expect(words).not.toContain("字".repeat(40_001));
 });
+
+it("lets a helper go whose run a stop of the computer cut, at the next session's start: off, not counted, the next job started, a due job on its key taken, and cx's words going on from it", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "LONG", tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }, { say: "done" }]);
+  const asked = (task: string, key: string) => ({ cwd, agent: "helper", task, key, owner: ownerOf(cwd), cli: FAKE });
+  const first = start(asked("Titles\nLONG check.", "k1"));
+  const cutRun = String(first.ok && first.run);
+  const { pid } = await until(() => status(cutRun), (one) => one["state"] === "working" && typeof one["pid"] === "number") as { pid: number };
+  const next = start(asked("Prices\nCheck.", "k2"));
+  const nextRun = String(next.ok && next.run);
+  expect(status(nextRun)["state"]).toBe("queued");
+  // The computer stops: the runner and the helper's pi go, their run still at work by its status.
+  process.kill(-pid, "SIGKILL");
+  await until(() => alive(pid), (on) => !on);
+  const one = cx();
+  expect(status(cutRun)).toMatchObject({ state: "off" });
+  await ended(nextRun);
+  await until(() => one.widget.at(-1), (lines) => lines === undefined);
+  // A scheduled job on the cut run's key is not held back by it.
+  const due = { version: 1, key: "k1", prompt: "helper: helper\nAgain." } as Record<string, unknown>;
+  one.bus.emit(DUE, due);
+  expect(readdirSync(join(rootOf(cwd), "runs")).filter((run) => status(run)["key"] === "k1")).toHaveLength(2);
+  // cx's words to the cut run go on from it, and are not left for a runner that is gone.
+  const answer = await one.call("helper_message", { run: cutRun, message: "Go on." });
+  expect(answer.content[0]!.text).toMatch(/goes on with your words/);
+}, 60_000);

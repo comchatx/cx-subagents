@@ -81,6 +81,11 @@ export function spawnRunner(root, run) {
   return child.pid;
 }
 
+/** Whether a run its status says is at work was cut under it: its runner is not alive, or the computer has started again since. */
+export function cut(status, boot) {
+  return status?.state === "working" && (!alive(status.pid) || (boot !== undefined && status.boot !== undefined && status.boot !== boot));
+}
+
 /**
  * Whether the run holding the helper is gone: its runner not alive, or alive under another boot of the computer. Such a run, still at
  * work by its status, is marked `off`, and the helper let go.
@@ -97,10 +102,17 @@ export function clearStale(root, agent, boot = bootId()) {
     if (!alive(Number(started[0])) || (boot !== undefined && started[1] !== undefined && started[1] !== boot)) release(root, agent, run);
     return;
   }
-  const gone = status === undefined || !AT_WORK.has(status.state) || !alive(status.pid) || (boot !== undefined && status.boot !== undefined && status.boot !== boot);
+  const gone = status === undefined || !AT_WORK.has(status.state) || cut(status, boot);
   if (!gone) return;
   if (status !== undefined && AT_WORK.has(status.state)) writeStatus(dir, { state: "off", pid: null });
   release(root, agent, run);
+}
+
+/** Each helper whose run was cut under it, as by a stop of the computer, let go, its run marked off, and the next in its line started. */
+export function settle(root, boot = bootId()) {
+  let agents;
+  try { agents = readdirSync(join(root, "at-work")); } catch { return; }
+  for (const agent of agents) { clearStale(root, agent, boot); startNext(root, agent); }
 }
 
 /** The first of the helper's line started, where the helper is free; it stays first otherwise. Answers the run started. */

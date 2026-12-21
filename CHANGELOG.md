@@ -6,6 +6,7 @@
 - cx has five tools: `helper_start`, `helper_message`, `helper_pause`, `helper_stop` and `helper_status`. A helper asks cx with `contact_supervisor`, and cx answers with `helper_message`. pi-subagents' `subagent` tool is no longer this package's.
 - A helper takes one job at a time, whoever asks: a job for a helper at work is 排队中 and starts when that job ends. Before, cx's call for a busy helper was refused.
 - Words to a run that ended or paused go on with the same run, on the same card.
+- A run that a stop of cx's computer cut is marked off when cx's pi next starts, so its helper takes its next job, a scheduled job on its key starts, and words to it go on from its session.
 - A run's end, a helper's question and a tool open thirty minutes are each told to cx once, with the run's state in the 帮手 tab's words.
 - A plugin's helpers are still listed under `"pi-subagents": { "agents": [...] }`; no plugin changes. `comchatx.builds` no longer names pi-subagents, and `comchatx.env` no longer sets its folder.
 - Parallel and chain calls, a run's time limit and continuing an old pi-subagents run are gone.
