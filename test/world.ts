@@ -65,7 +65,8 @@ type Frame = Record<string, unknown>;
  */
 export class Box {
   readonly frames: { readonly at: number; readonly frame: Frame }[] = [];
-  readonly #child: ChildProcess;
+  #child: ChildProcess;
+  readonly #spawn: () => ChildProcess;
   readonly #started = Date.now();
   readonly #waiting = new Set<{ readonly test: (frame: Frame) => boolean; readonly done: (frame: Frame) => void }>();
   readonly home: string;
@@ -94,15 +95,30 @@ export class Box {
       writeFileSync(join(agent, "extensions", "test-own.ts"), options.extension);
     }
     const env = { PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", PI_CODING_AGENT_DIR: agent, HOME: agent, PATH: process.env["PATH"] ?? "", TMPDIR: join(this.home, "tmp") };
-    this.#child = spawn(process.execPath, [PI, "--mode", "rpc", "--session-dir", sessions], { cwd: tenant, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
-    this.#child.stderr?.on("data", (chunk: Buffer) => { this.stderr += chunk.toString(); });
-    createInterface({ input: this.#child.stdout! }).on("line", (line) => {
-      let frame: Frame;
-      try { frame = JSON.parse(line) as Frame; } catch { return; }
-      this.frames.push({ at: Date.now() - this.#started, frame });
-      for (const waiter of [...this.#waiting]) if (waiter.test(frame)) { this.#waiting.delete(waiter); waiter.done(frame); }
-    });
+    this.#spawn = () => {
+      const child = spawn(process.execPath, [PI, "--mode", "rpc", "--session-dir", sessions], { cwd: tenant, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+      child.stderr?.on("data", (chunk: Buffer) => { this.stderr += chunk.toString(); });
+      createInterface({ input: child.stdout! }).on("line", (line) => {
+        let frame: Frame;
+        try { frame = JSON.parse(line) as Frame; } catch { return; }
+        this.frames.push({ at: Date.now() - this.#started, frame });
+        for (const waiter of [...this.#waiting]) if (waiter.test(frame)) { this.#waiting.delete(waiter); waiter.done(frame); }
+      });
+      return child;
+    };
+    this.#child = this.#spawn();
   }
+
+  /** pi stopped as the steward stops it, its process group killed, which a helper's runner, a group of its own, is not in. */
+  async kill(): Promise<void> {
+    const exited = this.#child.exitCode === null ? new Promise<void>((done) => this.#child.once("exit", () => done())) : Promise.resolve();
+    try { process.kill(-this.#child.pid!, "SIGKILL"); } catch { /* gone */ }
+    await exited;
+    await groupGone(this.#child.pid!);
+  }
+
+  /** pi started again in the same tree, as the steward starts it after a stop: a new session. */
+  start(): void { this.#child = this.#spawn(); }
 
   /** A command as the steward sends a seller's message: steered into a running turn. */
   send(command: Frame): void {

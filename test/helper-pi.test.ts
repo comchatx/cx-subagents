@@ -123,3 +123,122 @@ it("starts a forked helper from cx's conversation, and a second job for a busy h
   const queued = box.frames.filter(({ frame }) => frame["type"] === "tool_execution_end" && frame["toolName"] === "helper_start").map(({ frame }) => JSON.stringify(frame));
   expect(queued.filter((one) => one.includes("排队中"))).toHaveLength(1);
 }, 180_000);
+
+const runsOf = (box: Box): string => join(box.home, "tenant", ".pi", "cx-helpers", "runs");
+type Run = { readonly run: string; readonly agent?: string; readonly state?: string; readonly pid?: number; readonly endedAt?: number };
+const statuses = (box: Box): Run[] => (existsSync(runsOf(box)) ? readdirSync(runsOf(box)) : []).flatMap((run) => {
+  try { return [JSON.parse(readFileSync(join(runsOf(box), run, "status.json"), "utf8")) as Run]; } catch { return []; }
+});
+/** The helpers' ends drawn in cx's chat, in the order they were drawn. */
+const ends = (box: Box): string[] => box.frames.filter(({ frame }) => frame["type"] === "message_end" && (frame["message"] as { customType?: string }).customType === "subagent-notify").map(({ frame }) => JSON.stringify(frame["message"]));
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function poll<T>(read: () => T | undefined, boundMs: number): Promise<T> {
+  const bound = Date.now() + boundMs;
+  for (;;) {
+    const value = read();
+    if (value !== undefined) return value;
+    if (Date.now() > bound) throw new Error(`not read within ${boundMs} ms`);
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+/** A one-job script: the helper runs a slow command, then says `done`; cx relays it once it reads it, among all it is sent. */
+const slowJob = (done: string) => (body: Body, last: string): Turn => {
+  if (firstUser(body).includes(TASK)) return last.startsWith("[bash]") ? { role: "helper-after", answer: text(done) } : { role: "helper", answer: tool("bash", { command: "sleep 6; echo ok" }) };
+  if (userTexts(body).includes(done)) return { role: "parent", answer: text("PARENT-RELAY") };
+  if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
+  return { role: "parent", answer: tool("helper_start", { task: `Slow\n${TASK}` }) };
+};
+
+it("keeps a helper's run through a reload of cx's pi: the same runner ends it, and cx is told its end once", async () => {
+  // Each load of this extension leaves a mark, and its command reloads pi as the seller's /reload does.
+  const reload = `import { appendFileSync } from "node:fs";\nexport default function (pi) {\n  appendFileSync(process.env.TMPDIR + "/loads", "x");\n  pi.registerCommand("test-reload", { description: "Reload", handler: async (_args, ctx) => { await ctx.reload(); } });\n}\n`;
+  const { box } = await boxWith(slowJob("RELOAD-DONE"), { extension: reload });
+  const loads = (): number => { try { return readFileSync(join(box.home, "tmp", "loads"), "utf8").length; } catch { return 0; } };
+  box.prompt("A slow job for the helper.");
+  await box.until(said("PARENT-HANDED"), 60_000);
+  const { pid } = await poll(() => statuses(box).find((one) => one.state === "working" && one.pid !== undefined), 30_000);
+  box.prompt("/test-reload");
+  const reloadedAt = await poll(() => (loads() >= 2 ? Date.now() : undefined), 20_000);
+  // The runner a run ends in clears its pid, so the one at work is read before its end.
+  expect([statuses(box)[0]?.state, statuses(box)[0]?.pid, alive(pid!)]).toEqual(["working", pid, true]);
+  await box.until(said("PARENT-RELAY"), 60_000);
+  const [run] = statuses(box);
+  expect(run?.state).toBe("done");
+  expect(run!.endedAt).toBeGreaterThan(reloadedAt);
+  expect(ends(box)).toHaveLength(1);
+}, 180_000);
+
+it("keeps a helper's run through a restart of cx's pi, and tells cx its end in the next session, once", async () => {
+  const { box } = await boxWith(slowJob("RESTART-DONE"));
+  box.prompt("A slow job for the helper.");
+  await box.until(said("PARENT-HANDED"), 60_000);
+  const { pid } = await poll(() => statuses(box).find((one) => one.state === "working" && one.pid !== undefined), 30_000);
+  await box.kill();
+  expect([statuses(box)[0]?.state, statuses(box)[0]?.pid, alive(pid!)]).toEqual(["working", pid, true]);
+  // The run ends with no pi to tell: the card's folder follows it to its end.
+  await poll(() => statuses(box).find((one) => one.state === "done"), 60_000);
+  expect(ends(box)).toEqual([]);
+  box.start();
+  await box.until(said("PARENT-RELAY"), 60_000);
+  expect(statuses(box)).toMatchObject([{ state: "done" }]);
+  expect(ends(box)).toHaveLength(1);
+}, 180_000);
+
+it("hands a helper cx's message at its next step, the tool it is in finished uncut", async () => {
+  let run = "";
+  let after: string | undefined;
+  const { model, box } = await boxWith((body, last) => {
+    if (firstUser(body).includes(TASK)) {
+      const whole = JSON.stringify(body.contents ?? []);
+      if (!whole.includes("slow-done")) return { role: "helper", answer: tool("bash", { command: "sleep 6; echo slow-done" }) };
+      after ??= whole;
+      return { role: "helper-after", answer: text("STEERED-DONE") };
+    }
+    if (userTexts(body).includes("STEERED-DONE")) return { role: "parent", answer: text("PARENT-RELAY") };
+    if (last.includes("STEER-NOW")) return { role: "parent", answer: tool("helper_message", { run, message: "MID-WORDS-7c" }) };
+    if (last.startsWith("[helper_message]")) return { role: "parent", answer: text("PARENT-SENT") };
+    const started = /Started helper run (\S+)/.exec(last);
+    if (started !== null) { run = started[1]!; return { role: "parent", answer: text("PARENT-HANDED") }; }
+    return { role: "parent", answer: tool("helper_start", { task: `Steer\n${TASK}` }) };
+  });
+  box.prompt("A slow job for the helper.");
+  await box.until(said("PARENT-HANDED"), 60_000);
+  await poll(() => (model.asked.some((one) => one.role === "helper") ? true : undefined), 30_000);
+  box.prompt("STEER-NOW");
+  await box.until(said("PARENT-SENT"), 30_000);
+  await box.until(said("PARENT-RELAY"), 60_000);
+  // The first request after the command holds its whole output and cx's words.
+  expect(after).toContain("slow-done");
+  expect(after).toContain("MID-WORDS-7c");
+  expect(model.asked.filter((one) => one.role === "helper")).toHaveLength(1);
+}, 180_000);
+
+it("tells cx two helpers' ends that come close together each once, in the order they ended, and a third that ends mid-turn as a steer", async () => {
+  const own = (name: string): string => `---\nname: ${name}\ndescription: ${name}\n---\nYou are ${name}.\n`;
+  let heldAt = 0;
+  const { box } = await boxWith((body, last) => {
+    const first = firstUser(body);
+    for (const [job, seconds] of [["ALPHA", 3], ["BETA", 3], ["GAMMA", 7]] as const) {
+      if (first.includes(`${job}-JOB`)) return last.startsWith("[bash]") ? { role: job, answer: text(`${job}-DONE`) } : { role: job, answer: tool("bash", { command: `sleep ${seconds}; echo ok` }) };
+    }
+    const users = userTexts(body);
+    if (users.includes("GAMMA-DONE")) return { role: "parent", answer: text("PARENT-ALL") };
+    if (users.includes("ALPHA-DONE") && users.includes("BETA-DONE")) {
+      if (heldAt === 0) heldAt = Date.now();
+      return { role: "parent", answer: { ...text("PARENT-TWO"), holdMs: 8_000 } };
+    }
+    if (last.includes("ended:")) return { role: "parent", answer: text("PARENT-ONE") };
+    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
+    return { role: "parent", answer: { parts: ["alpha", "beta", "gamma"].map((agent) => ({ functionCall: { name: "helper_start", args: { agent, task: `Job\n${agent.toUpperCase()}-JOB` } } })) } };
+  }, { agents: { alpha: own("alpha"), beta: own("beta"), gamma: own("gamma") } });
+  box.prompt("Three jobs, one for each helper.");
+  await box.until(said("PARENT-ALL"), 120_000);
+  const drawn = ends(box);
+  for (const job of ["ALPHA", "BETA", "GAMMA"]) expect(drawn.filter((one) => one.includes(`${job}-DONE`))).toHaveLength(1);
+  const endedAt = (agent: string): number => statuses(box).find((one) => one.agent === agent)!.endedAt!;
+  const byEnd = ["ALPHA", "BETA"].sort((a, b) => endedAt(a.toLowerCase()) - endedAt(b.toLowerCase()));
+  expect(byEnd.map((job) => drawn.findIndex((one) => one.includes(`${job}-DONE`)))).toEqual([0, 1]);
+  // The third ended while cx was answering the two, and reached cx at its next request, not lost.
+  expect(endedAt("gamma")).toBeGreaterThan(heldAt);
+  expect(endedAt("gamma")).toBeLessThan(heldAt + 8_000);
+}, 180_000);
