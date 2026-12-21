@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { readJob, readStatus, rootOf, runDir, runs } from "./helper-line.mjs";
+import { holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.mjs";
 import { message, openAsk, pause, standing, start, stop, unknownRun, type Asked } from "./helper-ops.js";
 import { ownerOf, QUESTION } from "./helper-runs.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
@@ -94,7 +94,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   };
 
   const watcher = watchRuns(() => (cwd === undefined ? undefined : rootOf(cwd)), owner, (run, dir, now) => {
-    const state = String(now.state);
+    // A run its helper has taken, whose runner is starting, is at work already.
+    const state = now.state === "queued" && cwd !== undefined && now.agent !== undefined && holder(rootOf(cwd), now.agent) === run ? "working" : String(now.state);
     if (state === "working") atWork.set(run, "running"); else if (state === "queued") atWork.set(run, "queued"); else atWork.delete(run);
     count();
     if (now.key !== undefined && now.agent !== undefined) {
@@ -102,7 +103,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       if (keyed.get(run) !== said) {
         keyed.set(run, said);
         if (state === "queued") report(now.key, now.agent, "waiting", now.askedAt ?? Date.now());
-        else if (state === "working") report(now.key, now.agent, "running", now.startedAt ?? Date.now(), now.startedAt);
+        else if (state === "working" && now.startedAt !== undefined) report(now.key, now.agent, "running", now.startedAt, now.startedAt);
         else if (ENDS.has(state) || state === "off") report(now.key, now.agent, state === "off" ? "failed" : state as RunState["state"], now.endedAt ?? Date.now(), now.startedAt);
       }
     }
@@ -201,8 +202,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       const lines = runs(root).flatMap((run) => {
         const said = standing(runDir(root, run));
         const job = readJob(runDir(root, run));
-        return said === "排队中" || said === "正在处理" || said === "等待 cx 回答" ? [`- ${run} (${String(job?.agent ?? GENERAL)}): ${said} · ${String(job?.task ?? "").split("\n")[0]}`] : [];
-      });
+        const at = Number(readStatus(runDir(root, run))?.askedAt ?? 0);
+        return said === "排队中" || said === "正在处理" || said === "等待 cx 回答" ? [{ at, line: `- ${run} (${String(job?.agent ?? GENERAL)}): ${said} · ${String(job?.task ?? "").split("\n")[0]}` }] : [];
+      }).sort((a, b) => a.at - b.at).map((one) => one.line);
       return reply(lines.length === 0 ? "No helper is at work or 排队中." : lines.join("\n"));
     },
   });

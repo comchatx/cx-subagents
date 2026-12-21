@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { Box, firstUser, said, scriptedModel, SELLER_PLUGIN, type Answer } from "./world.js";
 
@@ -99,9 +101,13 @@ it("starts a forked helper from cx's conversation, and a second job for a busy h
     return turn;
   });
   box.prompt(`${MARK}: two jobs for the helper.`);
-  await box.until(said("PARENT-BOTH"), 150_000);
+  await box.until(said("PARENT-BOTH"), 150_000).catch((error: Error) => {
+    // Told with what the model was asked and what each run's folder said, read before the box stops and takes the folders.
+    const runs = join(box.home, "tenant", ".pi", "cx-helpers", "runs");
+    const status = existsSync(runs) ? readdirSync(runs).map((run) => { try { return readFileSync(join(runs, run, "status.json"), "utf8"); } catch (missing) { return String(missing); } }) : [];
+    throw new Error(`${error.message}\nasked: ${model.asked.map((one) => `${one.role}: ${one.last.slice(0, 200)}`).join("\n")}\nruns: ${status.join("\n")}\nframes: ${box.frames.filter(({ frame }) => /error|custom|queue|agent_(start|end|settled)/.test(JSON.stringify(frame).slice(0, 300))).map(({ at, frame }) => `${at} ${JSON.stringify(frame).slice(0, 300)}`).join("\n")}`);
+  });
   // The fork read cx's conversation; the second job, a fresh one, did not.
-  const first = model.asked.find((one) => one.role === "first")!;
   const second = model.asked.find((one) => one.role === "second")!;
   expect([read.has("first"), read.has("second")]).toEqual([true, false]);
   // One job a helper at a time: the second asked its model only after the first ended.

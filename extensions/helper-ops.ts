@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, type Gone } from "./agents.js";
 import { clearStale, holder, line, newRun, readJob, readStatus, rootOf, runDir, startNext, writeStatus, writeWhole } from "./helper-line.mjs";
@@ -66,7 +66,9 @@ export function openAsk(dir: string): { readonly n: number; readonly message: st
 export function standing(dir: string): string | undefined {
   const status = readStatus(dir);
   if (status === undefined) return undefined;
-  return status.state === "working" && openAsk(dir) !== undefined ? PAGE_STATE["asking"] : PAGE_STATE[String(status.state)] ?? String(status.state);
+  // A run its helper has taken, whose runner is starting, is at work already.
+  const taken = status.state === "queued" && holder(dirname(dirname(dir)), String(status.agent)) === status.run;
+  return taken ? PAGE_STATE["working"] : status.state === "working" && openAsk(dir) !== undefined ? PAGE_STATE["asking"] : PAGE_STATE[String(status.state)] ?? String(status.state);
 }
 
 /**

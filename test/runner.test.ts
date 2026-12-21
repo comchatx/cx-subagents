@@ -23,10 +23,13 @@ beforeEach(() => {
 afterEach(async () => {
   // Every runner a test started has ended, or is ended here, before its folder goes.
   const runs = join(rootOf(cwd), "runs");
-  for (const run of existsSync(runs) ? readdirSync(runs) : []) {
-    const pid = readStatus(runDir(rootOf(cwd), run))?.pid;
-    if (typeof pid === "number") try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
-  }
+  // A runner at work names itself in its run's status; one just started for the next job, in its helper's claim.
+  const claims = join(rootOf(cwd), "at-work");
+  const pids = [
+    ...(existsSync(runs) ? readdirSync(runs) : []).map((run) => readStatus(runDir(rootOf(cwd), run))?.pid),
+    ...(existsSync(claims) ? readdirSync(claims) : []).map((agent) => { try { return Number(readFileSync(join(claims, agent, "pid"), "utf8").split(" ")[0]); } catch { return undefined; } }),
+  ];
+  for (const pid of pids) if (typeof pid === "number" && pid > 0) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
   for (const key of KEYS) { if (kept[key] === undefined) delete process.env[key]; else process.env[key] = kept[key]; }
   await new Promise((done) => setTimeout(done, 50));
   rmSync(cwd, { recursive: true, force: true });
@@ -74,7 +77,7 @@ it("runs a job in a runner of its own: the helper's pi on the run's session, its
 }, 30_000);
 
 it("takes one job a helper at a time: a second waits its turn, 排队中, and starts when the first ends; another helper starts at once", async () => {
-  script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "one" }, { say: "two" }, { say: "three" }]);
+  script([{ on: "ONE", tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "one" }, { on: "TWO", say: "two" }, { on: "OTHER", say: "three" }]);
   const one = started(start(asked({ task: "ONE" })));
   const two = start(asked({ task: "TWO" }));
   expect(two).toMatchObject({ ok: true, words: expect.stringContaining("排队中") });
@@ -89,7 +92,7 @@ it("takes one job a helper at a time: a second waits its turn, 排队中, and st
 }, 30_000);
 
 it("takes cx's words into a run at work at its next step, and goes on with a run that ended on the same run, its time added", async () => {
-  script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "first" }, { say: "again" }]);
+  script([{ on: "Check", tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "first" }, { on: "UK", say: "again" }]);
   const run = started(start(asked()));
   await until(() => status(run)["state"], (state) => state === "working");
   await until(logged, (lines) => lines.some((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt"));
@@ -140,7 +143,7 @@ it("says once of a tool that stays open past its bound, and clears it when the t
   script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "done" }]);
   const run = started(start(asked()));
   const open = await until(() => status(run)["open"] as { tool?: string; since?: number } | undefined, (one) => one !== undefined);
-  expect(open.tool).toBe("bash");
+  expect(open?.tool).toBe("bash");
   expect((await ended(run))["open"]).toBeUndefined();
 }, 30_000);
 

@@ -28,10 +28,13 @@ beforeEach(() => {
 afterEach(async () => {
   for (const end of ends.splice(0)) end();
   const runs = join(rootOf(cwd), "runs");
-  for (const run of existsSync(runs) ? readdirSync(runs) : []) {
-    const pid = readStatus(runDir(rootOf(cwd), run))?.pid;
-    if (typeof pid === "number") try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
-  }
+  // A runner at work names itself in its run's status; one just started for the next job, in its helper's claim.
+  const claims = join(rootOf(cwd), "at-work");
+  const pids = [
+    ...(existsSync(runs) ? readdirSync(runs) : []).map((run) => readStatus(runDir(rootOf(cwd), run))?.pid),
+    ...(existsSync(claims) ? readdirSync(claims) : []).map((agent) => { try { return Number(readFileSync(join(claims, agent, "pid"), "utf8").split(" ")[0]); } catch { return undefined; } }),
+  ];
+  for (const pid of pids) if (typeof pid === "number" && pid > 0) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
   for (const key of KEYS) { if (kept[key] === undefined) delete process.env[key]; else process.env[key] = kept[key]; }
   await new Promise((done) => setTimeout(done, 50));
   rmSync(cwd, { recursive: true, force: true });
@@ -89,8 +92,9 @@ it("starts a helper on cx's model, tells cx its end once with what it returned, 
   const answer = await one.call("helper_start", { task: "Titles\nCheck the US titles." });
   const run = String(answer.details["run"]);
   expect(answer.content[0]!.text).toBe(`Started helper run ${run} (helper), 正在处理. Its end wakes you.`);
+  // Counted at work from its start: a run its helper took is never shown in line.
   await until(() => one.widget.at(-1), (lines) => lines !== undefined);
-  expect(one.widget.at(-1)).toEqual(widgetLine(["running"]));
+  expect(one.widget.filter((lines) => lines !== undefined)).toEqual(one.widget.filter((lines) => lines !== undefined).map(() => widgetLine(["running"])));
   await ended(run);
   const told = await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1);
   expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run, state: "done" } });
@@ -134,7 +138,7 @@ it("lists the runs at work and in line, and says what a press on a run that ende
   const first = String((await one.call("helper_start", { task: "First\nOne." })).details["run"]);
   const second = String((await one.call("helper_start", { agent: "helper", task: "Second\nTwo." })).details["run"]);
   const listed = (await one.call("helper_status", {})).content[0]!.text;
-  expect(listed.split("\n")).toEqual([`- ${first} (helper): ${status(first)["state"] === "queued" ? "排队中" : "正在处理"} · First`, `- ${second} (helper): 排队中 · Second`]);
+  expect(listed.split("\n")).toEqual([`- ${first} (helper): 正在处理 · First`, `- ${second} (helper): 排队中 · Second`]);
   await ended(second);
   expect((await one.call("helper_pause", { run: second })).content[0]!.text).toBe(`Helper run ${second} is 已完成, so nothing was paused.`);
   expect((await one.call("helper_stop", { run: "nothing" })).content[0]!.text).toBe("Helper run nothing is not known, so nothing was stopped.");

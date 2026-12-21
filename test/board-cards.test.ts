@@ -120,7 +120,7 @@ it("gives each new helper the next face, one after the highest a card or a helpe
   s.start();
   for (const [n, [run, agent]] of [["run-a", "a"], ["run-b", "b"], ["run-c", "c"], ["run-d", "a"]].entries()) {
     s.clock.at = T0 + n * 1000;
-    s.run(run, { agent, task: run });
+    s.run(run!, { agent: agent!, task: run! });
   }
   expect(s.files().map((name) => [s.card(name)?.agent, s.card(name)?.face])).toEqual([["a", 0], ["b", 1], ["c", 2], ["a", 0]]);
   // A helper whose own package wrote its file keeps the face it was given there.

@@ -65,11 +65,12 @@ export function release(root, agent, run) {
 export function runs(root) {
   try { return readdirSync(join(root, "runs")).filter((name) => !name.startsWith(".")).sort(); } catch { return []; }
 }
-/** The helper's line: its runs waiting their turn, first asked first. */
+/** The helper's line: its runs waiting their turn, first asked first; one it has taken and whose runner is starting is not in it. */
 export function line(root, agent) {
+  const taken = holder(root, agent);
   return runs(root).flatMap((run) => {
     const status = readStatus(runDir(root, run));
-    return status?.state === "queued" && status.agent === agent ? [{ run, askedAt: typeof status.askedAt === "number" ? status.askedAt : 0 }] : [];
+    return status?.state === "queued" && status.agent === agent && run !== taken ? [{ run, askedAt: typeof status.askedAt === "number" ? status.askedAt : 0 }] : [];
   }).sort((a, b) => a.askedAt - b.askedAt || (a.run < b.run ? -1 : 1)).map((one) => one.run);
 }
 

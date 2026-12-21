@@ -1,5 +1,5 @@
 // A stand-in for `pi --mode rpc` in the runner's tests: it answers each command as pi's RPC mode does, and plays the turn its script
-// (`FAKE_PI_SCRIPT`, JSON) gives for each prompt in order. It writes what it was sent and how it was started to `FAKE_PI_LOG`.
+// (`FAKE_PI_SCRIPT`, JSON) gives for each prompt: the first turn whose `on` the prompt holds, else the next in order. It writes what it was sent and how it was started to `FAKE_PI_LOG`.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -16,7 +16,7 @@ let aborted = false;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function play(message) {
-  const step = script[turn++] ?? { say: `did: ${message}` };
+  const step = script.find((one) => one.on !== undefined && message.includes(one.on)) ?? script.filter((one) => one.on === undefined)[turn++] ?? { say: `did: ${message}` };
   streaming = true;
   aborted = false;
   out({ type: "agent_start" });
