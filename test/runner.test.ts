@@ -159,6 +159,8 @@ it("lets a helper go whose run's runner is gone, marking the run off, so the nex
   const next = started(start(asked()));
   expect(status(cut)["state"]).toBe("off");
   expect((await ended(next))["state"]).toBe("done");
+  // The runner lets its helper go just after it writes its end.
+  await until(() => holder(root, "helper"), (one) => one === undefined);
   // A claim taken and whose runner died before it said it works: let go, the run kept in the line.
   const waiting = "20261105-093100-wait00";
   mkdirSync(runDir(root, waiting), { recursive: true });
