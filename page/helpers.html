@@ -558,9 +558,10 @@
 /* helper-card.js: from here to its end mark, written by scripts/fill-helper-card.mjs */
 /*
  * A helper's card, as the 帮手 page draws it: its face and name, its instruction, the scheduled tasks it runs, the job it has at work, and
- * one line that opens the jobs it finished, in place. This file is the one copy: cx Helpers' own page and the page of a package that
- * requires cx Helpers take it in whole at the region marked `helper-card.js` (`scripts/fill-helper-card.mjs`), after cx-schedule's
- * `task-row.js`, and each repository's tests hold the region to this file. It defines `window.cxHelperCard(host)`.
+ * one line that opens the jobs it finished, in place. This file is the one copy: cx Helpers' own page takes it in whole at the region
+ * marked `helper-card.js` (`scripts/fill-helper-card.mjs`), after cx-schedule's `task-row.js`, and its tests hold the region to this file;
+ * the package hands it out as the part `cx-subagents-helper-card` (`comchatx.parts`), which the board puts in the page of a package that
+ * names cx Helpers. It defines `window.cxHelperCard(host)` and that element, and draws only where `window.cxTaskRow` is on the page.
  *
  * `host`: `where`, the element the module draws in and owns; `agent`, one helper by the name pi-subagents knows it by, or none for every
  * helper (the 帮手 page); `tab`, the 帮手 tab's name where the module stands on another package's page, none on its own. It answers false
@@ -1635,6 +1636,22 @@
     }, 1000);
     return true;
   };
+
+  /**
+   * The card as a part another plugin's page places by name: `<cx-subagents-helper-card agent="buy-box"></cx-subagents-helper-card>`, the
+   * helper by the name pi-subagents knows it by, or none for every helper. It draws the first time the page puts it in the document,
+   * reaching the 帮手 tab as `tab` names it, `helpers` where none is given; a later move of the element keeps what it holds.
+   */
+  const PART = "cx-subagents-helper-card";
+  if (window.customElements !== undefined && window.customElements.get(PART) === undefined) {
+    window.customElements.define(PART, class extends window.HTMLElement {
+      connectedCallback() {
+        if (this.dataset.drawn !== undefined) return;
+        this.dataset.drawn = "";
+        window.cxHelperCard({ where: this, agent: this.getAttribute("agent") ?? undefined, tab: this.getAttribute("tab") ?? "helpers" });
+      }
+    });
+  }
 })();
 /* helper-card.js: end */
 window.cxHelperCard({ where: document.getElementById("page") });

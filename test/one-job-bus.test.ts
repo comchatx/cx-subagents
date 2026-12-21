@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { expect, it } from "vitest";
-import { JOB, oneJob, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+import { DUE, DUE_STATE, JOB, namedHelper, oneJob, RUN, RUN_STATE, type DueRequest, type RunState } from "../extensions/one-job.js";
 
 /**
  * pi as the extension meets it, on a bus whose listeners run before `emit` returns, and a stand-in for pi-subagents' control: its runs
@@ -33,13 +33,15 @@ function world(options: { readonly announce?: boolean; readonly removed?: (cwd: 
     }
   });
   bus.on(RUN_STATE, (state: RunState) => { states.push(state); });
+  const dueStates: Record<string, unknown>[] = [];
+  bus.on(DUE_STATE, (state: Record<string, unknown>) => { dueStates.push(state); });
   const jobs: Record<string, unknown>[] = [];
   bus.on(JOB, (job: Record<string, unknown>) => { jobs.push({ ...job }); });
   const pi = { events, on: (name: string, hook: (event: unknown, ctx: unknown) => unknown) => { hooks.set(name, hook); }, sendMessage: (message: { content: string }) => { told.push(message.content); } };
   oneJob(pi as never, { askMs: 50, staleMs: 100, removed: options.removed ?? (async () => undefined) });
   const fire = (key: string, task: string): void => { events.emit(RUN, { version: 1, agent: "buy-box", key, task }); };
   const end = (id: string, announce: boolean): void => { runs.get(id)!.state = "complete"; if (announce) bus.emit("subagent:async-complete", { id, state: "complete", timestamp: Date.now() }); };
-  return { runs, spawns, states, told, fire, end, jobs, events, answer: (on: boolean) => { answering = on; } };
+  return { runs, spawns, states, dueStates, told, fire, end, jobs, events, answer: (on: boolean) => { answering = on; } };
 }
 const settle = (ms = 30): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -160,4 +162,42 @@ it("a job whose helper the check says came with a removed or switched-off plugin
     await settle(60);
     expect([failing.spawns, failing.told]).toEqual([["Check A"], []]);
   }
+});
+
+it("reads the helper a scheduled prompt names on its first line, and the task after it", () => {
+  expect(namedHelper("helper: buy-box\n\nCheck A")).toEqual({ agent: "buy-box", task: "Check A" });
+  expect(namedHelper("Check A")).toBeUndefined();
+  expect(namedHelper("helper: buy-box")).toBeUndefined();
+  expect(namedHelper("Helper: buy-box\nCheck A")).toBeUndefined();
+});
+
+it("takes a due task whose prompt names a helper, from cx-schedule's event as from its own, and says its states on both channels", async () => {
+  const w = world();
+  const due: DueRequest = { version: 1, key: "t1", name: "Morning check", prompt: "helper: buy-box\nCheck A" };
+  w.events.emit(DUE, due);
+  expect(due.taken).toEqual({ by: "cx-subagents" });
+  await settle();
+  expect(w.spawns).toEqual(["Check A"]);
+  expect(w.jobs.at(-1)).toMatchObject({ task: "Check A", name: "Morning check" });
+  w.end("run-1", true);
+  await settle(60);
+  expect(w.states.map((one) => one.state)).toEqual(["waiting", "running", "done"]);
+  expect(w.dueStates.map((one) => [one["key"], one["state"], one["by"]])).toEqual([["t1", "waiting", "buy-box"], ["t1", "running", "buy-box"], ["t1", "done", "buy-box"]]);
+  // A job asked on this package's own event is said on cx-schedule's channel too.
+  w.fire("t2", "Check B");
+  await settle();
+  expect(w.dueStates.at(-1)).toMatchObject({ key: "t2", state: "running", by: "buy-box" });
+});
+
+it("leaves a due task untaken where its prompt names no helper or its version is not one it knows, so cx-schedule gives it to cx", async () => {
+  const w = world();
+  const plain: DueRequest = { version: 1, key: "t1", prompt: "Check A" };
+  const later = { version: 2, key: "t2", prompt: "helper: buy-box\nCheck B" };
+  w.events.emit(DUE, plain);
+  w.events.emit(DUE, later);
+  await settle();
+  expect(plain.taken).toBeUndefined();
+  expect((later as { taken?: unknown }).taken).toBeUndefined();
+  expect(w.spawns).toEqual([]);
+  expect(w.dueStates).toEqual([]);
 });

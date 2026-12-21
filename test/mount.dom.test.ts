@@ -30,7 +30,8 @@ const cardModule = readFileSync(join(ROOT, "page", "helper-card.js"), "utf8");
  * `write({ tab, file }, text)`, and the `files` notice with each reached entry carrying its `tab`. The page's own tab holds nothing here.
  */
 /** `reaches` null: a board without the rule, which names none. */
-function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], locale: "zh" | "en" = "zh") {
+/** `by: "part"`: the page places the card as the part, the element the module defines, and calls nothing itself. */
+function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], locale: "zh" | "en" = "zh", by: "call" | "part" = "call") {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   window.document.write('<!doctype html><html><head></head><body class="kit"><main id="host"><h1>Buy Box</h1><div id="buy"></div><p id="stores">stores</p></main></body></html>');
@@ -62,10 +63,13 @@ function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], l
     },
   };
   Object.assign(window, { cxBoard });
-  const script = `${rowModule}\n${cardModule}\nwindow.shown = window.cxHelperCard({ where: document.getElementById("buy"), agent: "buy-box", tab: "helpers" });`;
+  const mount = by === "call"
+    ? 'window.shown = window.cxHelperCard({ where: document.getElementById("buy"), agent: "buy-box", tab: "helpers" });'
+    : 'const part = document.createElement("cx-subagents-helper-card"); part.setAttribute("agent", "buy-box"); document.getElementById("buy").append(part);';
+  const script = `${rowModule}\n${cardModule}\n${mount}`;
   new Function("window", "document", "CSS", "setInterval", "queueMicrotask", script)(window, window.document, window.CSS, () => 0, (run: () => void) => queueMicrotask(run));
   const hear = async (name: string, value?: unknown) => { for (const one of heard.get(name) ?? []) one(value); await settle(); };
-  const where = window.document.getElementById("buy")!;
+  const where = by === "call" ? window.document.getElementById("buy")! : window.document.querySelector("#buy > cx-subagents-helper-card")!;
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
   return { window, document: window.document, where, store, asked, called, refuse, hear, press, shown: (window as unknown as { shown: unknown }).shown };
 }
@@ -93,6 +97,20 @@ it("draws the one helper it is mounted for, read from the 帮手 tab by name, wi
   await p.hear("context");
   expect([p.where.querySelector(".hc-helper .hc-name")?.textContent, p.where.querySelector(".hc-tasks .hc-note")?.textContent])
     .toEqual(["Buy Box helper", "Scheduled tasks run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never on cx's computer card."]);
+});
+
+it("draws the same card where the page places the part by its name, in the element, once however often the element is put back", async () => {
+  const files = Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), helperFile("helper", "helper", 0), taskCopy("t1", "每天守护 Buy Box", "buy-box")]);
+  const p = host(files, ["helpers"], "zh", "part");
+  await settle();
+  expect([...p.where.querySelectorAll(".hc-helper")].map((one) => one.querySelector(".hc-head .hc-name")?.textContent)).toEqual(["Buy Box 帮手"]);
+  expect([...p.where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent)).toEqual(["每天守护 Buy Box"]);
+  const lists = p.asked.filter((one) => one === "list helpers").length;
+  // Moved within the page, the element keeps what it drew and reads nothing again.
+  p.document.getElementById("stores")!.append(p.where);
+  await settle();
+  expect(p.where.querySelectorAll(".hc-helper")).toHaveLength(1);
+  expect(p.asked.filter((one) => one === "list helpers")).toHaveLength(lists);
 });
 
 it("presses every key of the card through the 帮手 tab: the task row's three, rename, pause, stop, a message and 引用", async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.18.3",
+  "version": "0.19.0",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -22,6 +22,9 @@
     ],
     "prompts": [
       "./prompts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "pi-subagents": {
@@ -35,6 +38,7 @@
     "page",
     "scripts/fill-helper-card.mjs",
     "prompts",
+    "skills",
     "README.zh-CN.md"
   ],
   "scripts": {
@@ -94,6 +98,7 @@
       },
       {
         "on": "@comchatx/cx-board",
+        "need": "optional",
         "why": {
           "en": "Puts helpers' cards on the board.",
           "zh": "用于在看板上放帮手的卡片。"
@@ -104,6 +109,9 @@
         "need": "optional"
       }
     ],
+    "parts": {
+      "cx-subagents-helper-card": "page/helper-card.js"
+    },
     "notices": {
       "subagent-notify": {
         "zh": "帮手的消息",

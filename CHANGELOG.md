@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0
+
+- The helper's card is handed out as a part, `cx-subagents-helper-card` in `comchatx.parts`: the page of a plugin that names cx Helpers places the element, and the board puts the card's module in that page. A page that takes the module in whole and calls `cxHelperCard` draws as before.
+- A skill for cx, `skills/cx-subagents/SKILL.md`: a scheduled task's `helper:` line, one job a helper, and the files each helper and its runs are kept in on the board.
+- cx-schedule's due task, `cx-schedule:due:v1`, is taken where its first line names a helper, as `cx-subagents:run:v1` is, and each job's state is also said on `cx-schedule:run:v1:state`, with the helper's title and face.
+- The board is an optional build: without it a helper works, its result comes back to cx, and its files are written the same.
+
 ## 0.18.3
 
 - A scheduled task whose helper came with a plugin the seller switched off on the plugins page is still not started, and cx is now told so: the seller switched the plugin off, and the task waits until it is paused or changed or the seller switches that plugin back on. Before, the notice said the plugin "is no longer installed or is switched off", naming no one, and listed switching it back on as a way out. A removed plugin's notice is unchanged.
