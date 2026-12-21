@@ -1,0 +1,43 @@
+// A stand-in for `pi --mode rpc` in the runner's tests: it answers each command as pi's RPC mode does, and plays the turn its script
+// (`FAKE_PI_SCRIPT`, JSON) gives for each prompt: the first turn whose `on` the prompt holds, else the next in order. It writes what it was sent and how it was started to `FAKE_PI_LOG`.
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const log = process.env.FAKE_PI_LOG;
+const note = (one) => { if (log) appendFileSync(log, `${JSON.stringify(one)}\n`); };
+const script = JSON.parse(process.env.FAKE_PI_SCRIPT ?? "[]");
+note({ started: process.argv.slice(2), child: process.env.PI_SUBAGENT_CHILD, run: process.env.CX_HELPER_RUN });
+if (process.env.FAKE_PI_EXIT !== undefined) process.exit(Number(process.env.FAKE_PI_EXIT));
+
+const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+let turn = 0;
+let streaming = false;
+let aborted = false;
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function play(message) {
+  const step = script.find((one) => one.on !== undefined && message.includes(one.on)) ?? script.filter((one) => one.on === undefined)[turn++] ?? { say: `did: ${message}` };
+  streaming = true;
+  aborted = false;
+  out({ type: "agent_start" });
+  for (const tool of step.tools ?? []) {
+    out({ type: "tool_execution_start", toolCallId: tool.id, toolName: tool.name, args: tool.args ?? {} });
+    const until = Date.now() + (tool.ms ?? 0);
+    while (Date.now() < until && !aborted) await sleep(20);
+    if (aborted) break;
+    out({ type: "tool_execution_end", toolCallId: tool.id, toolName: tool.name, result: tool.result ?? {}, isError: tool.isError === true });
+  }
+  const stopReason = aborted ? "aborted" : step.error !== undefined ? "error" : "stop";
+  out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: aborted ? "" : step.say ?? "" }], stopReason, ...(step.error === undefined ? {} : { errorMessage: step.error }) } });
+  streaming = false;
+  out({ type: "agent_end", messages: [] });
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const command = JSON.parse(line);
+  note({ command });
+  if (command.type === "prompt") { out({ type: "response", command: "prompt", success: true }); void play(command.message); }
+  if (command.type === "steer") out({ type: "response", command: "steer", success: true });
+  if (command.type === "abort") { aborted = true; out({ type: "response", command: "abort", success: true }); if (!streaming) out({ type: "agent_end", messages: [] }); }
+});
+process.stdin.on("end", () => process.exit(0));

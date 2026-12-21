@@ -4,7 +4,7 @@ import { join } from "node:path";
 /**
  * A helper's own file in the tab, `agent-<name>.md`: its name, its face and when it came, in the head; under it the seller's 指令, a rule a
  * line. This package is its one writer: where none stands when a job of the helper starts, or when the package that brings the helper
- * names it (`HELPER_NAME`), it writes one with that name, else the name pi-subagents knows it by, and the next face. A task's `runner`
+ * names it (`HELPER_NAME`), it writes one with that name, else the helper's agent name, and the next face. A task's `runner`
  * names the helper, so the file is found from it.
  */
 export const HELPER_FILE = /^agent-([A-Za-z0-9_-]{1,80})\.md$/;
@@ -18,8 +18,8 @@ export function faceOf(raw: string): number | undefined {
 }
 
 /**
- * A package that brings a helper names it on pi's bus, in its own `session_start`: `{ agent, title: { zh, en } }`, the agent by the name
- * pi-subagents knows it by.
+ * A package that brings a helper names it on pi's bus, in its own `session_start`: `{ agent, title: { zh, en } }`, the agent by its
+ * file's `name`.
  */
 export const HELPER_NAME = "cx-subagents:helper-name:v1";
 export type HelperTitle = { readonly zh: string; readonly en: string };
@@ -32,7 +32,7 @@ export type HelperFacts = { readonly title: { readonly zh: string; readonly en: 
 
 /**
  * A helper file's facts, as the 帮手 page reads its title: a title in both languages, one for both, else the general helper's words for
- * the general helper, else the name pi-subagents knows it by. None where the file gives no face.
+ * the general helper, else the helper's agent name. None where the file gives no face.
  */
 export function factsOf(agent: string, raw: string, general: string): HelperFacts | undefined {
   const face = faceOf(raw);

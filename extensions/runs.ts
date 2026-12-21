@@ -32,7 +32,8 @@ export type RunStarted = {
 /** A run's end, as the card needs it. */
 export type RunEnded = {
   readonly run: string;
-  readonly state: EndState;
+  /** How it ended; `off` where the computer stopped under it. */
+  readonly state: EndState | "off";
   readonly agent?: string | undefined;
   /** When it ended, where the run says; and how long it ran, where the card holds no start. */
   readonly at?: number | undefined;
@@ -40,8 +41,6 @@ export type RunEnded = {
   readonly dir?: string | undefined;
   /** What a run that finished well made for the seller, by path, first first. */
   readonly reports: readonly string[];
-  /** Session files to read the tools' calls from, where the run's events stopped short of its end. */
-  readonly sessions: readonly string[];
 };
 
 /** What a run's folder says when a session starts. */

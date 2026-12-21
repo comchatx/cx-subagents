@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0
+
+- Helpers run in this package's own runner, not pi-subagents'. A helper's job is a detached process that runs pi in RPC mode on the run's own session, in cx's folder under `.pi/cx-helpers/runs/`, so it outlives a reload of cx's pi and a stop of cx's turn. A helper loads every extension, skill and MCP server the seller has, as cx does.
+- cx has five tools: `helper_start`, `helper_message`, `helper_pause`, `helper_stop` and `helper_status`. A helper asks cx with `contact_supervisor`, and cx answers with `helper_message`. pi-subagents' `subagent` tool is no longer this package's.
+- A helper takes one job at a time, whoever asks: a job for a helper at work is 排队中 and starts when that job ends. Before, cx's call for a busy helper was refused.
+- Words to a run that ended or paused go on with the same run, on the same card.
+- A run that a stop of cx's computer cut is marked off when cx's pi next starts, so its helper takes its next job, a scheduled job on its key starts, and words to it go on from its session.
+- A run's end, a helper's question and a tool open thirty minutes are each told to cx once, with the run's state in the 帮手 tab's words.
+- A plugin's helpers are still listed under `"pi-subagents": { "agents": [...] }`; no plugin changes. `comchatx.builds` no longer names pi-subagents, and `comchatx.env` no longer sets its folder.
+- Parallel and chain calls, a run's time limit and continuing an old pi-subagents run are gone.
+
 ## 0.19.0
 
 - The helper's card is handed out as a part, `cx-subagents-helper-card` in `comchatx.parts`: the page of a plugin that names cx Helpers places the element, and the board puts the card's module in that page. A page that takes the module in whole and calls `cxHelperCard` draws as before.

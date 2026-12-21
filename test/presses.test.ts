@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 type Body = Parameters<Parameters<typeof scriptedModel>[0]>[0];
-const call = (args: Record<string, unknown>) => ({ functionCall: { name: "subagent", args: { agent: "delegate", ...args } } });
+const call = (args: Record<string, unknown>) => ({ functionCall: { name: "helper_start", args: { agent: "helper", ...args } } });
 const text = (words: string) => ({ parts: [{ text: words }] });
 const tool = (name: string, args: Record<string, unknown>): Answer => ({ parts: [{ functionCall: { name, args } }] });
 
@@ -57,8 +57,8 @@ it("pauses a helper at the card's press, lets it go on on the same card, its fil
       if (last.startsWith("[bash]")) return { role: "helper", answer: text("HELPER-DONE") };
       return { role: "helper", answer: tool("write", { path: "notes.md", content: "B0A: thin title" }) };
     }
-    if (last.includes("Background task")) return { role: "parent", answer: text("PARENT-NOTED") };
-    if (last.startsWith("[subagent]")) return { role: "parent", answer: text("PARENT-HANDED") };
+    if (last.includes("ended:")) return { role: "parent", answer: text("PARENT-NOTED") };
+    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: { parts: [call({ task: "PAUSE-TASK: check titles" })] } };
   });
   box.prompt("Check titles.");
@@ -74,22 +74,22 @@ it("pauses a helper at the card's press, lets it go on on the same card, its fil
   expect(paused).toMatchObject({ file: first!.file, run: first!.run, files: ["notes.md"] });
   expect(pressed(tab, first!.file)).toBe(false);
   press(tab, first!.file, "resume");
-  const again = (await eventually(() => cards(tab), (list) => list[0]?.state === "working" && list[0].run !== first!.run, 20_000))[0]!;
-  expect(again).toMatchObject({ file: first!.file, name: first!.name, face: 0, at: first!.at, files: ["notes.md"] });
-  expect(again.dir).not.toBe(first!.dir);
+  // The same run goes on from its session, on the same card.
+  const again = (await eventually(() => cards(tab), (list) => list[0]?.state === "working", 20_000))[0]!;
+  expect(again).toMatchObject({ file: first!.file, run: first!.run, name: first!.name, face: 0, at: first!.at, files: ["notes.md"] });
   expect(again.ended).toBeUndefined();
   const [done, ...more] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 60_000);
   expect(more).toEqual([]);
-  // Finished, the card's first file is the report pi-subagents keeps for the run that finished it; paused, it had none.
-  expect(done).toMatchObject({ file: first!.file, run: again.run, files: [`.pi/sessions/subagent-artifacts/${again.run}_delegate_output.md`, "notes.md"] });
+  // Finished, the card's first file is what the run returned; paused, it had none.
+  expect(done).toMatchObject({ file: first!.file, run: first!.run, files: [`.pi/cx-helpers/runs/${first!.run}/result.md`, "notes.md"] });
   expect(model.asked.some((one) => one.role === "helper-again")).toBe(true);
 }, 180_000);
 
 it("stops a helper at the card's press, takes a remove press off a card at work, and removes the card once it has ended", async () => {
   const { box, tab } = await boxWith((body, last) => {
     if (firstUser(body).includes("STOP-TASK")) return { role: "helper", answer: tool("bash", { command: "sleep 30; echo never" }) };
-    if (last.includes("Background task")) return { role: "parent", answer: text("PARENT-NOTED") };
-    if (last.startsWith("[subagent]")) return { role: "parent", answer: text("PARENT-HANDED") };
+    if (last.includes("ended:")) return { role: "parent", answer: text("PARENT-NOTED") };
+    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: { parts: [call({ task: "STOP-TASK: check titles" })] } };
   });
   box.prompt("Check titles.");
@@ -105,38 +105,34 @@ it("stops a helper at the card's press, takes a remove press off a card at work,
   expect(cards(tab)).toEqual([]);
 }, 180_000);
 
-it("goes on on a finished helper's card when cx continues it, and tells cx which card a helper's question and a seller's message mean", async () => {
+it("goes on on a finished helper's card when cx sends it more words, and tells cx which card a helper's question and a seller's message mean", async () => {
   let resumed = false;
   let asked = false;
   const { box, model, tab } = await boxWith((body, last) => {
-    const all = JSON.stringify(body.contents ?? []);
     if (firstUser(body).includes("MORE-TASK")) {
       if (last.includes("MORE-WORK")) return { role: "helper-more", answer: text("MORE-DONE") };
       if (last.startsWith("[bash]")) return { role: "helper", answer: text("FIRST-DONE") };
       if (!asked) { asked = true; return { role: "helper", answer: tool("contact_supervisor", { reason: "need_decision", message: "Which store?" }) }; }
       return { role: "helper", answer: tool("bash", { command: "sleep 1; echo ok" }) };
     }
-    const request = /replyTo: \\?"([^"\\]+)/.exec(last);
-    if (request !== null && !last.startsWith("[subagent_supervisor]")) return { role: "parent-asked", answer: tool("subagent_supervisor", { action: "reply", replyTo: request[1], message: "The US store." }) };
-    if (last.includes("Background task completed") && !resumed) {
+    const request = /Helper run (\S+) \(helper\) asks you/.exec(last);
+    if (request !== null) return { role: "parent-asked", answer: tool("helper_message", { run: request[1], message: "The US store." }) };
+    const ended = /Helper run (\S+) \(helper\) ended/.exec(last);
+    if (ended !== null && !resumed) {
       resumed = true;
-      const id = /Async: delegate \[([0-9a-f-]+)\]/.exec(all)![1]!;
-      return { role: "parent", answer: { parts: [call({ action: "resume", id, message: "MORE-WORK: the German store too" })] } };
+      return { role: "parent", answer: tool("helper_message", { run: ended[1], message: "MORE-WORK: the German store too" }) };
     }
-    if (last.includes("Background task completed")) return { role: "parent", answer: text("PARENT-ALL-DONE") };
-    if (last.startsWith("[subagent")) return { role: "parent", answer: text("PARENT-HANDED") };
+    if (ended !== null) return { role: "parent", answer: text("PARENT-ALL-DONE") };
+    if (last.startsWith("[helper_")) return { role: "parent", answer: text("PARENT-HANDED") };
     if (last.startsWith("**@")) return { role: "parent-told", answer: text("PARENT-TOLD") };
     return { role: "parent", answer: { parts: [call({ task: "MORE-TASK: compare rivals" })] } };
   });
   box.prompt("Compare rivals.");
   const [first] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 90_000);
-  const [again] = await eventually(() => cards(tab), (list) => list[0]?.state === "working" || (list[0]?.state === "done" && list[0].run !== first!.run), 30_000);
-  expect(again).toMatchObject({ file: first!.file, name: first!.name, face: 0 });
-  expect(again!.run).not.toBe(first!.run);
   await box.until(said("PARENT-ALL-DONE"), 60_000);
   const [last, ...more] = cards(tab);
   expect(more).toEqual([]);
-  expect(last).toMatchObject({ file: first!.file, state: "done" });
+  expect(last).toMatchObject({ file: first!.file, run: first!.run, name: first!.name, face: 0, state: "done" });
   expect(model.asked.some((one) => one.role === "helper-more")).toBe(true);
   expect(model.asked.find((one) => one.role === "parent-asked")!.last).toContain(`(On the seller's board this helper is the card “MORE-TASK: compare rivals”.)`);
   // As the board sends a page's message: the words, then its own mark naming the tab and the card written on.
@@ -144,15 +140,3 @@ it("goes on on a finished helper's card when cx continues it, and tells cx which
   await box.until(said("PARENT-TOLD"), 60_000);
   expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(`(The card “MORE-TASK: compare rivals” on the seller's board is helper run ${last!.run}.)`);
 }, 240_000);
-
-it("draws one parallel call as one job of the general helper, its three runs that job's steps by their own tasks, as pi-subagents starts them", async () => {
-  const tasks = ["Titles\nCheck the titles.", "Bullets\nCheck the bullets.", "Images\nCheck the images."].map((task) => ({ agent: "helper", task }));
-  const { box, tab } = await boxWith((body, last) => {
-    if (!firstUser(body).includes("HAND-OUT")) return { role: "helper", answer: text("HELPER-DONE") };
-    if (last.startsWith("[subagent]") || last.includes("Background task")) return { role: "parent", answer: text("PARENT-HANDED") };
-    return { role: "parent", answer: { parts: [{ functionCall: { name: "subagent", args: { workflow: "parallel", args: { tasks } } } }] } };
-  });
-  box.prompt("HAND-OUT");
-  const all = await eventually(() => cards(tab), (list) => list.length === 1 && list[0]!.state === "done" && list[0]!.steps?.every((step) => step.state === "done") === true, 60_000);
-  expect(all.map((card) => [card.agent, card.name, card.task, card.steps?.map((step) => step.words).sort()])).toEqual([["helper", "Titles", tasks.map((one) => one.task).join("\n\n"), ["Bullets", "Images", "Titles"]]]);
-}, 120_000);

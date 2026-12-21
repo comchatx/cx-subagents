@@ -22,8 +22,7 @@ export function newFolder(tree: string, person: string, at: number): string {
 }
 
 /**
- * Loaded in a helper alone (`agents/helper.md`): pi-subagents hands every child its task as the first prompt of its session, whether cx
- * started it alone, in a parallel workflow or in a chain, so the folder is made and said there, once a helper. A continued run's session
+ * Loaded in a helper alone (`agents/helper.md`): the runner hands a helper its task as the first prompt of its session, so the folder is made and said there, once a helper. A continued run's session
  * already holds that first prompt, and with it the folder, so nothing is said again.
  */
 export function ownFolders(pi: ExtensionAPI, options: { readonly now?: () => number } = {}): void {

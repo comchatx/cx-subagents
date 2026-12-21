@@ -45,9 +45,9 @@ it("gives a helper alone rpiv-todo's `todo`, and puts the steps it keeps on its 
       ];
       return { role: "helper", answer: steps[turn - 1] ?? text("STEPS-DONE") };
     }
-    if (last.includes("Background task")) return { role: "parent", answer: text("PARENT-NOTED") };
-    if (last.startsWith("[subagent]")) return { role: "parent", answer: text("PARENT-HANDED") };
-    return { role: "parent", answer: tool("subagent", { agent: "helper", task: "STEPS-TASK: check the titles" }) };
+    if (last.includes("ended:")) return { role: "parent", answer: text("PARENT-NOTED") };
+    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
+    return { role: "parent", answer: tool("helper_start", { agent: "helper", task: "STEPS-TASK: check the titles" }) };
   });
   closers.push(model.close);
   const box = new Box(model.url);

@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -17,8 +17,7 @@
   "pi": {
     "extensions": [
       "./extensions/board-cards.ts",
-      "./extensions/hand-out.ts",
-      "./extensions/one-job.ts"
+      "./extensions/helpers.ts"
     ],
     "prompts": [
       "./prompts"
@@ -73,9 +72,6 @@
       ]
     },
     "section": "extensions",
-    "env": {
-      "PI_SUBAGENTS_TEMP_ROOT": "{data}/pi-subagents"
-    },
     "board": {
       "tab": "helpers",
       "page": "page/helpers.html",
@@ -88,14 +84,6 @@
       ]
     },
     "builds": [
-      {
-        "on": "pi-subagents",
-        "tested": "0.90.0",
-        "why": {
-          "en": "Lets helpers work in the background.",
-          "zh": "用于让帮手在后台做事。"
-        }
-      },
       {
         "on": "@comchatx/cx-board",
         "need": "optional",
@@ -136,7 +124,6 @@
     "@types/node": "26.2.0",
     "@vitest/coverage-v8": "4.1.11",
     "happy-dom": "21.0.4",
-    "pi-subagents": "0.90.0",
     "typescript": "7.0.2",
     "vitest": "4.1.11"
   },
