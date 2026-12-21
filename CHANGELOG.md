@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1
+
+- A helper starts again on a computer where the seller installed rpiv-todo, as every base install does. Before, pi refused to start the helper, its `todo` tool given twice: by the seller's copy and by the one this package loads in a helper. Now this package's copy adds `todo` only where no other gives one, and the seller's copy keeps the helper's steps otherwise.
+
 ## 0.20.0
 
 - Helpers run in this package's own runner, not pi-subagents'. A helper's job is a detached process that runs pi in RPC mode on the run's own session, in cx's folder under `.pi/cx-helpers/runs/`, so it outlives a reload of cx's pi and a stop of cx's turn. A helper loads every extension, skill and MCP server the seller has, as cx does.
