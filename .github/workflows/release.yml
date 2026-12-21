@@ -23,7 +23,7 @@ jobs:
       - run: npm install -g npm@11
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npm test -- --maxWorkers=1
       - name: The tag names the version being published
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: npm publish --provenance --access public
