@@ -92,7 +92,9 @@ it("starts a forked helper from cx's conversation, and a second job for a busy h
       if (last.startsWith("[bash]")) return { role: "first-after", answer: text("FIRST-DONE") };
       return { role: "first", answer: tool("bash", { command: "sleep 4; echo ok" }) };
     }
-    if (last.includes("SECOND-DONE")) return { role: "parent", answer: text("PARENT-BOTH") };
+    if (last.includes("PROBE")) return { role: users.includes("SECOND-DONE") ? "probe-carries-second-end" : "probe-without-second-end", answer: text("PARENT-PROBED") };
+    // Two ends that come close together may reach cx in one request: both are read, not the last alone.
+    if (users.includes("SECOND-DONE") && users.includes("FIRST-DONE")) return { role: "parent", answer: text("PARENT-BOTH") };
     if (last.includes("ended:")) return { role: "parent", answer: text("PARENT-ONE") };
     if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_start", args: { task: "First\nFIRST-JOB", fork: true } } }, { functionCall: { name: "helper_start", args: { task: "Second\nSECOND-JOB" } } }] } };
@@ -101,11 +103,17 @@ it("starts a forked helper from cx's conversation, and a second job for a busy h
     return turn;
   });
   box.prompt(`${MARK}: two jobs for the helper.`);
-  await box.until(said("PARENT-BOTH"), 150_000).catch((error: Error) => {
-    // Told with what the model was asked and what each run's folder said, read before the box stops and takes the folders.
+  await box.until(said("PARENT-BOTH"), 60_000).catch(async (error: Error) => {
+    // Told with what was asked of the model, what each run's folder holds (its end, and the marker made before its end is told),
+    // the chat's custom messages, and what a next prompt carries: an end left in pi's queue reaches the model with it.
     const runs = join(box.home, "tenant", ".pi", "cx-helpers", "runs");
-    const status = existsSync(runs) ? readdirSync(runs).map((run) => { try { return readFileSync(join(runs, run, "status.json"), "utf8"); } catch (missing) { return String(missing); } }) : [];
-    throw new Error(`${error.message}\nasked: ${model.asked.map((one) => `${one.role}: ${one.last.slice(0, 200)}`).join("\n")}\nruns: ${status.join("\n")}\nframes: ${box.frames.filter(({ frame }) => /error|custom|queue|agent_(start|end|settled)/.test(JSON.stringify(frame).slice(0, 300))).map(({ at, frame }) => `${at} ${JSON.stringify(frame).slice(0, 300)}`).join("\n")}`);
+    const folders = existsSync(runs) ? readdirSync(runs).map((run) => `${run}: ${readdirSync(join(runs, run)).sort().join(" ")}\n  ${(() => { try { return readFileSync(join(runs, run, "status.json"), "utf8"); } catch (missing) { return String(missing); } })()}`) : [];
+    const custom = box.frames.filter(({ frame }) => frame["type"] === "message_end" && (frame["message"] as { role?: string }).role === "custom").map(({ at, frame }) => `${at} ${JSON.stringify(frame).slice(0, 240)}`);
+    const before = model.asked.length;
+    box.prompt("PROBE");
+    await new Promise((done) => setTimeout(done, 15_000));
+    const probe = model.asked.slice(before).map((one) => `${one.role}: ${one.last.slice(0, 300)}`);
+    throw new Error(`${error.message}\nasked: ${model.asked.slice(0, before).map((one) => `${one.at} ${one.role}: ${one.last.slice(0, 200)}`).join("\n")}\nruns:\n${folders.join("\n")}\ncustom:\n${custom.join("\n")}\nafter PROBE:\n${probe.join("\n")}\nerrors: ${box.frames.filter(({ frame }) => /error/i.test(String(frame["type"]))).map(({ frame }) => JSON.stringify(frame).slice(0, 300)).join("\n")}`);
   });
   // The fork read cx's conversation; the second job, a fresh one, did not.
   const second = model.asked.find((one) => one.role === "second")!;
