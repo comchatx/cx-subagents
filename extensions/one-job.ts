@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { helperControl, NO_CLOCK_MS, SUBAGENT_TOOL } from "./hand-out.js";
-import { removedWith } from "./removed-helper.js";
+import { removedWith, type Gone } from "./removed-helper.js";
 
 /**
  * What another package sends on the session's bus to have a named helper do a job, as cx-schedule does for a task whose first line
@@ -64,11 +64,12 @@ export const unread = (agent: string): string =>
  * The words cx is told with when a job another package asked for was not started: the task, its helper and pi-subagents' reason by its
  * first line alone, whose further lines name the computer's folders and its agents; then that the same refusal comes at each due time.
  */
-export const notStarted = (job: { readonly key: string; readonly agent: string; readonly name?: string }, reason: string): string => {
+export const notStarted = (job: { readonly key: string; readonly agent: string; readonly name?: string }, reason: string, off?: string): string => {
   const first = reason.trim().split("\n")[0]!.trim();
   const task = job.name === undefined ? `with id ${job.key}` : `“${job.name}” (id ${job.key})`;
   return `The scheduled task ${task} named the helper ${job.agent}, which was not started: ${/[.?!]$/.test(first) ? first : `${first}.`} ` +
-    `The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings ${job.agent} is installed or switched back on.`;
+    (off === undefined ? `The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings ${job.agent} is installed or switched back on.`
+      : `The task waits, meeting the same refusal at each due time, until it is paused or changed or the seller switches ${off} back on.`);
 };
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {});
@@ -168,7 +169,7 @@ type Waiting = { readonly key: string; readonly agent: string; readonly task: st
 
 /** How long a question to pi-subagents waits for its answer, and how old a start not yet seen running must be before it is asked about. */
 /** `removed`: the package a helper would start from that is removed or switched off, as `removedWith` answers it; a check that fails answers none. */
-export type Bounds = { readonly askMs?: number; readonly staleMs?: number; readonly removed?: (cwd: string, agent: string) => Promise<string | undefined> };
+export type Bounds = { readonly askMs?: number; readonly staleMs?: number; readonly removed?: (cwd: string, agent: string) => Promise<Gone | undefined> };
 
 /**
  * One helper, one job. A helper is held from the moment a job for it is let through, before anything is awaited, until pi-subagents
@@ -222,8 +223,8 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const report = (job: Waiting, state: RunState["state"], at: number, started?: number): void => {
     pi.events.emit(RUN_STATE, { version: 1, key: job.key, agent: job.agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState);
   };
-  const tell = (job: Waiting, reason: string): void => {
-    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, reason), display: false }, { triggerTurn: true, deliverAs: "followUp" });
+  const tell = (job: Waiting, reason: string, off?: string): void => {
+    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, reason, off), display: false }, { triggerTurn: true, deliverAs: "followUp" });
   };
   /** A run that ended, as this package then tells it: its end, from pi-subagents' event or its status. */
   const ended = (run: string, state: EndState, at: number): void => {
@@ -273,7 +274,8 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
       if (gone !== undefined) {
         letGo(by);
         report(next, "not-started", Date.now());
-        tell(next, `${next.agent} came with ${gone}, which is no longer installed or is switched off.`);
+        if (gone.off) tell(next, `${next.agent} came with ${gone.name}, which the seller switched off on the plugins page.`, gone.name);
+        else tell(next, `${next.agent} came with ${gone.name}, which is no longer installed or is switched off.`);
         drain(agent);
         return;
       }
