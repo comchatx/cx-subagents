@@ -383,6 +383,9 @@ it("does not start a helper whose plugin was removed or switched off while its f
     .map(({ frame }) => (frame["message"] as { content: unknown }).content);
   const told = (key: string, agent: string): string => `The scheduled task with id ${key} named the helper ${agent}, which was not started: ${agent} came with @example/guard, which is no longer installed or is switched off. ` +
     `The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings ${agent} is installed or switched back on.`;
+  // Switched off, the list still names the plugin with nothing of it loaded: the seller's choice, said as such.
+  const toldOff = (key: string, agent: string): string => `The scheduled task with id ${key} named the helper ${agent}, which was not started: ${agent} came with @example/guard, which the seller switched off on the plugins page. ` +
+    `The task waits, meeting the same refusal at each due time, until it is paused or changed or the seller switches @example/guard back on.`;
   list(["npm:@example/guard@1.0.0"]);
   box.prompt("/fire watcher kw1 JOB-W1: check B0W");
   await eventually(() => card(tab, "JOB-W1")?.state, (state) => state === "done", 60_000);
@@ -398,7 +401,7 @@ it("does not start a helper whose plugin was removed or switched off while its f
       box.prompt(`/fire ${agent} ${key} ${marker}: check B0W`);
       await eventually(() => [notices(box).length, ran(model, marker)], ([n, runs]) => n! > before || runs! > 0, 30_000);
       await pause(2_000);
-      expect([notices(box).at(-1), ran(model, marker)]).toEqual([told(key, agent), 0]);
+      expect([notices(box).at(-1), ran(model, marker)]).toEqual([at === "3" ? toldOff(key, agent) : told(key, agent), 0]);
     }
   }
   // A pi started afresh on the same files, as the computer switched off and on with its disk kept, meets the same; a seller's own helper

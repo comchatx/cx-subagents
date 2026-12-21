@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.3
+
+- A scheduled task whose helper came with a plugin the seller switched off on the plugins page is still not started, and cx is now told so: the seller switched the plugin off, and the task waits until it is paused or changed or the seller switches that plugin back on. Before, the notice said the plugin "is no longer installed or is switched off", naming no one, and listed switching it back on as a way out. A removed plugin's notice is unchanged.
+
 ## 0.18.2
 
 - A scheduled task whose helper came with a plugin that was removed, or switched off, is not started at its due time. Before, pi-subagents still found the helper in the plugin's files, which a removal leaves until npm's next run, and ran it. cx is told as for a helper that cannot start, the reason naming the plugin the helper came with.
