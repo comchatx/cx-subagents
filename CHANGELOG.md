@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.3
+
+- When cx's pi next starts after a stop of the computer cut a run, cx is told, once, as it is told a run's end: 「Helper run … ended: cx 的电脑关机，已中断.」, the words `helper_status` gives. Before, nothing told cx, and it could say the run was still at work.
+
 ## 0.20.2
 
 - A failed run says 失败 / Failed, as the task row says a failed run, on its card and in the helpers' finished list, and to cx (`helper_status` and the end it is told). Before, it said 出错，已停止 / Stopped by an error.
