@@ -6,7 +6,7 @@ import { JOB, oneJob, RUN, RUN_STATE, type RunState } from "../extensions/one-jo
  * pi as the extension meets it, on a bus whose listeners run before `emit` returns, and a stand-in for pi-subagents' control: its runs
  * as `status` reports them, each `spawn` a run that starts at once, and, where the test says so, no answer at all.
  */
-function world(options: { readonly announce?: boolean; readonly removed?: (cwd: string, agent: string) => Promise<string | undefined> } = {}) {
+function world(options: { readonly announce?: boolean; readonly removed?: (cwd: string, agent: string) => Promise<{ readonly name: string; readonly off: boolean } | undefined> } = {}) {
   const bus = new EventEmitter();
   const hooks = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const runs = new Map<string, { agent: string; state: string }>();
@@ -137,8 +137,19 @@ it("a job asked for with its task's name hands that name on with the task for it
   ]);
 });
 
+it("a job whose helper came with a plugin the seller switched off is not started; cx is told the seller switched it off and the task waits, the plugin named as the list names it", async () => {
+  for (const plugin of ["@example/guard", "@example/notes"]) {
+    const off = world({ removed: async () => ({ name: plugin, off: true }) });
+    off.fire("k1", "Check A");
+    await settle(60);
+    expect([off.spawns, off.states.map((one) => one.state)]).toEqual([[], ["waiting", "not-started"]]);
+    expect(off.told).toEqual([`The scheduled task with id k1 named the helper buy-box, which was not started: buy-box came with ${plugin}, which the seller switched off on the plugins page. ` +
+      `The task waits, meeting the same refusal at each due time, until it is paused or changed or the seller switches ${plugin} back on.`]);
+  }
+});
+
 it("a job whose helper the check says came with a removed or switched-off plugin is not started and cx is told; a check that fails or throws starts it as before", async () => {
-  const named = world({ removed: async () => "@example/guard" });
+  const named = world({ removed: async () => ({ name: "@example/guard", off: false }) });
   named.fire("k1", "Check A");
   await settle(60);
   expect([named.spawns, named.states.map((one) => one.state), named.told.length]).toEqual([[], ["waiting", "not-started"], 1]);
