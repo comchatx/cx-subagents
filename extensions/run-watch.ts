@@ -27,7 +27,7 @@ const LOOK_MS = 1_000;
 
 /**
  * The runs of one person's pi, read again each second and at each change of their folder: each change of a run's status is handed on,
- * a run first seen with no status before it. A run another person's pi started on the same computer is not this one's.
+ * a run first seen with no status before it, the runs that ended handed on in the order they ended. A run another person's pi started on the same computer is not this one's.
  */
 export function watchRuns(root: () => string | undefined, owner: () => string, change: Change): { readonly look: () => void; readonly stop: () => void } {
   const seen = new Map<string, string>();
@@ -42,17 +42,19 @@ export function watchRuns(root: () => string | undefined, owner: () => string, c
       watched = at;
       try { mkdirSync(join(at, "runs"), { recursive: true }); watcher = watch(join(at, "runs"), () => look()); watcher.on("error", () => { watcher?.close(); watcher = undefined; }); } catch { watcher = undefined; }
     }
+    const changed: { readonly run: string; readonly dir: string; readonly now: Status; readonly before: Status | undefined }[] = [];
     for (const run of runs(at)) {
       const dir = runDir(at, run);
       const now = readStatus(dir) as Status | undefined;
       if (now === undefined || (now.owner ?? "") !== owner()) continue;
       const said = JSON.stringify(now);
       if (seen.get(run) === said) continue;
-      const before = last.get(run);
+      changed.push({ run, dir, now, before: last.get(run) });
       seen.set(run, said);
       last.set(run, now);
-      change(run, dir, now, before);
     }
+    // Runs that ended since the last look are handed on in the order they ended, so cx is told their ends in that order.
+    for (const one of changed.sort((a, b) => (a.now.endedAt ?? 0) - (b.now.endedAt ?? 0))) change(one.run, one.dir, one.now, one.before);
   };
   const timer = setInterval(look, LOOK_MS);
   timer.unref();

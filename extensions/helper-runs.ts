@@ -84,14 +84,16 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
 
   const watcher = watchRuns(() => (cwd === undefined ? undefined : rootOf(cwd)), () => (cwd === undefined ? "" : ownerOf(cwd)), (run, dir, now, before) => {
     const job = readJob(dir) as Record<string, unknown> | undefined;
-    // A run at work, first seen or started again: a run that goes on from an earlier start goes on on its card.
-    if (now.state === "working" && now.startedAt !== undefined && now.startedAt !== before?.startedAt) {
+    // A run at work, first seen or started again: a run that goes on from an earlier start goes on on its card. A job that started and
+    // ended between two looks is started on its card before its end.
+    const quick = before !== undefined && ENDS.has(String(now.state)) && now.startedAt !== undefined && now.startedAt !== before.startedAt;
+    if ((now.state === "working" && now.startedAt !== undefined && now.startedAt !== before?.startedAt) || quick) {
       const one: RunStarted = {
         run, at: now.startedAt, dir, agent: now.agent, workflow: false, task: text(job?.["task"]) ?? "", title: text(job?.["title"]),
         continues: (now.firstAt ?? now.startedAt) < now.startedAt || before !== undefined ? run : undefined,
       };
       for (const listener of started) listener(one);
-      return;
+      if (!quick) return;
     }
     // An end seen as it comes: one that came while no session looked is the session start's (`folder`). The computer's stop under a run
     // is marked `off` with no time of its own.

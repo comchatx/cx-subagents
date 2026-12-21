@@ -135,5 +135,7 @@ it("says the helper waits for cx's answer while it asks cx, and at work again on
   await box.until(said("PARENT-HANDED"), 60_000);
   const seen: string[] = [];
   await eventually(() => { const state = cards(tab)[0]?.state; if (state !== undefined && seen.at(-1) !== state) seen.push(state); return seen; }, (list) => list.includes("done"), 120_000);
-  expect(seen).toEqual(["working", "waiting", "working", "done"]);
+  // A helper that asks at its first step may already wait when its card is first drawn.
+  expect(seen.slice(seen.indexOf("waiting"))).toEqual(["waiting", "working", "done"]);
+  expect(["working", "waiting"]).toContain(seen[0]);
 }, 180_000);

@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { alive, claim, clearStale, holder, line, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
 import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
+import { watchRuns } from "../extensions/run-watch.js";
 
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "FAKE_PI_EXIT", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR"] as const;
@@ -168,14 +169,26 @@ it("lets a helper go whose run's runner is gone, marking the run off, so the nex
   expect([holder(root, "helper"), status(waiting)["state"]]).toEqual([undefined, "queued"]);
 }, 30_000);
 
-it("refuses a helper no plugin brings, naming the ones there are, and a helper whose plugin the seller switched off", async () => {
+it("refuses a helper no plugin brings, naming the ones there are, one whose plugin was removed, and one whose plugin the seller switched off, at a start and at a run's going on", async () => {
   expect(start(asked({ agent: "nobody" }))).toEqual({ ok: false, words: "No helper is named nobody. The helpers this computer has: helper, lister." });
   const pkg = join(cwd, "pkg");
   mkdirSync(join(pkg, "agents"), { recursive: true });
   writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "cx-guard", "pi-subagents": { agents: ["./agents"] } }));
   writeFileSync(join(pkg, "agents", "guard.md"), "---\nname: guard\ndescription: Guards\n---\nGuard.\n");
+  // Removed from the list, its files still on disk: not found.
+  writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [] }));
+  expect(start(asked({ agent: "guard" }))).toMatchObject({ ok: false, words: expect.stringMatching(/^No helper is named guard\./) });
   writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [{ source: pkg, extensions: [], skills: [], prompts: [], themes: [] }] }));
   expect(start(asked({ agent: "guard" }))).toMatchObject({ ok: false, gone: { off: true } });
+  expect(existsSync(join(rootOf(cwd), "runs")) ? readdirSync(join(rootOf(cwd), "runs")) : []).toEqual([]);
+  // A run it did while on is not continued while it is off, and its folder is left as it was.
+  const old = runDir(rootOf(cwd), "r-old");
+  mkdirSync(old, { recursive: true });
+  writeStatus(old, { run: "r-old", agent: "guard", state: "done", endedAt: 1 });
+  writeFileSync(join(old, "job.json"), JSON.stringify({ run: "r-old", agent: "guard", prompt: "Before." }));
+  const before = [readFileSync(join(old, "job.json"), "utf8"), readFileSync(join(old, "status.json"), "utf8")];
+  expect(message(cwd, "r-old", "Go on.")).toMatchObject({ ok: false, gone: { off: true } });
+  expect([readFileSync(join(old, "job.json"), "utf8"), readFileSync(join(old, "status.json"), "utf8")]).toEqual(before);
   writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [pkg] }));
   // On again, it starts; a pi that cannot start ends the run failed.
   expect(await ended(started(start(asked({ agent: "guard", cli: join(cwd, "no-pi.mjs") }))))).toMatchObject({ state: "failed" });
@@ -194,4 +207,17 @@ it("reads the question a run waits on, and writes cx's answer beside it, the run
   expect(JSON.parse(readFileSync(join(dir, "asks", "2.answer.json"), "utf8"))).toMatchObject({ text: "Yes." });
   expect([openAsk(dir), standing(dir)]).toEqual([undefined, "正在处理"]);
   expect(message(cwd, "nothing", "x")).toEqual({ ok: false, words: "No helper run has the id nothing." });
+});
+
+it("hands on the runs that ended between two looks in the order they ended, whatever their names", () => {
+  const root = rootOf(cwd);
+  for (const [run, endedAt] of [["a-later", 200], ["b-sooner", 100]] as const) {
+    mkdirSync(runDir(root, run), { recursive: true });
+    writeStatus(runDir(root, run), { run, agent: "helper", owner: "acct_1", state: "done", endedAt });
+  }
+  const order: string[] = [];
+  const watcher = watchRuns(() => root, () => "acct_1", (run) => { order.push(run); });
+  watcher.look();
+  watcher.stop();
+  expect(order).toEqual(["b-sooner", "a-later"]);
 });

@@ -650,3 +650,18 @@ it("keeps the first steps while they fit their bound", () => {
   expect(steps[0]!.words.startsWith("step 0 ")).toBe(true);
   expect(Buffer.byteLength(JSON.stringify(steps))).toBeLessThanOrEqual(STEPS_MAX_BYTES);
 });
+
+it("puts a job that started and ended between two looks on a card named by its task, ended", () => {
+  const s = session();
+  s.start();
+  const dir = folderOf(s.root, "run-q");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "run-q", agent: "helper", task: "Quick look at the US titles" }));
+  writeStatus(dir, { run: "run-q", agent: "helper", owner: basename(s.person), state: "queued", askedAt: T0 });
+  s.look();
+  writeStatus(dir, { state: "done", startedAt: T0 + 100, firstAt: T0 + 100, endedAt: T0 + 900 });
+  s.look();
+  const [file, ...more] = s.files();
+  expect(more).toEqual([]);
+  expect(s.card(file!)).toMatchObject({ run: "run-q", name: "Quick look at the US titles", state: "done" });
+});
