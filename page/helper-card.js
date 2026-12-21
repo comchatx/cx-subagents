@@ -203,7 +203,6 @@
         done: (at, t) => `${at} 完成，用时 ${t}`,
         stopped: (at) => `${at} 已停止`,
         limit: (at) => `${at} 达到时间上限，已停止`,
-        error: (at) => `${at} 出错，已停止`,
         off: "cx 的电脑关机，已中断",
         named: (words, name) => `${words}“${name}”`,
         rename: "重命名", name: "名称",
@@ -234,7 +233,6 @@
         done: (at, t) => `Done in ${t} · ${at}`,
         stopped: (at) => `Stopped · ${at}`,
         limit: (at) => `Stopped at the time limit · ${at}`,
-        error: (at) => `Stopped by an error · ${at}`,
         off: "Interrupted when cx's computer switched off",
         named: (words, name) => `${words} “${name}”`,
         rename: "Rename", name: "Name",
@@ -429,7 +427,8 @@
       // A job kept from another day says its day, as the 后台任务 page says a run's (main's row time).
       if (card.state === "done") return [w().done(rows.rowTime(end), span(card.took ?? Math.round((end - card.at) / 1000)))];
       if (card.state === "stopped") return [w().stopped(rows.rowTime(end))];
-      return [alertIcon(), card.state === "timeout" ? w().limit(rows.rowTime(end)) : card.state === "failed" ? w().error(rows.rowTime(end)) : w().off];
+      // A failed run says the task row's word for a failed run, so one state reads one way on the card and the row.
+      return [alertIcon(), card.state === "timeout" ? w().limit(rows.rowTime(end)) : card.state === "failed" ? rows.words().didAt(rows.words().did.error, rows.rowTime(end)) : w().off];
     }
 
     /** A face: cx's figure, as the board hands it, in the card's two colours. At work it works, waiting or ended well it rests, ended badly it sleeps. */

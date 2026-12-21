@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.2
+
+- A failed run says 失败 / Failed, as the task row says a failed run, on its card and in the helpers' finished list, and to cx (`helper_status` and the end it is told). Before, it said 出错，已停止 / Stopped by an error.
+
 ## 0.20.1
 
 - A helper starts again on a computer where the seller installed rpiv-todo, as every base install does. Before, pi refused to start the helper, its `todo` tool given twice: by the seller's copy and by the one this package loads in a helper. Now this package's copy adds `todo` only where no other gives one, and the seller's copy keeps the helper's steps otherwise.

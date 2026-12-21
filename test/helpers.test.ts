@@ -179,7 +179,7 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   const dir = runDir(rootOf(cwd), "r1");
   mkdirSync(dir, { recursive: true });
   writeStatus(dir, { state: "failed", error: "429 quota" });
-  expect(endWords("r1", { state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("Helper run r1 (helper) ended: 出错，已停止.\n429 quota");
+  expect(endWords("r1", { state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("Helper run r1 (helper) ended: 失败.\n429 quota");
   writeStatus(dir, { state: "done", error: null, result: "result.md" });
   writeFileSync(join(dir, "result.md"), "字".repeat(40_001));
   const words = endWords("r1", { state: "done", agent: "helper", result: "result.md" }, dir);

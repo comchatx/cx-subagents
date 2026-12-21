@@ -25,7 +25,7 @@ The 帮手 tab says it in these words, and so does `helper_status`:
 | 已暂停 | was paused, and goes on with `helper_message` |
 | 已完成 | ended with what it made |
 | 已停止 | was stopped, and does not go on |
-| 出错，已停止 | ended on an error |
+| 失败 | ended on an error |
 | cx 的电脑关机，已中断 | was at work when cx 的电脑 switched off |
 
 ## A helper's own file

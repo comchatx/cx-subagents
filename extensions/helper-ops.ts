@@ -13,7 +13,7 @@ const IN_HELPER = fileURLToPath(new URL("./in-helper.ts", import.meta.url));
  */
 export const PAGE_STATE: Readonly<Record<string, string>> = {
   queued: "排队中", working: "正在处理", asking: "等待 cx 回答", paused: "已暂停", done: "已完成", stopped: "已停止",
-  failed: "出错，已停止", timeout: "达到时间上限，已停止", off: "cx 的电脑关机，已中断",
+  failed: "失败", timeout: "达到时间上限，已停止", off: "cx 的电脑关机，已中断",
 };
 
 export const unknownHelper = (agent: string, names: readonly string[]): string =>
