@@ -17,8 +17,7 @@
   "pi": {
     "extensions": [
       "./extensions/board-cards.ts",
-      "./extensions/hand-out.ts",
-      "./extensions/one-job.ts"
+      "./extensions/helpers.ts"
     ],
     "prompts": [
       "./prompts"
@@ -73,9 +72,6 @@
       ]
     },
     "section": "extensions",
-    "env": {
-      "PI_SUBAGENTS_TEMP_ROOT": "{data}/pi-subagents"
-    },
     "board": {
       "tab": "helpers",
       "page": "page/helpers.html",
@@ -88,14 +84,6 @@
       ]
     },
     "builds": [
-      {
-        "on": "pi-subagents",
-        "tested": "0.90.0",
-        "why": {
-          "en": "Lets helpers work in the background.",
-          "zh": "用于让帮手在后台做事。"
-        }
-      },
       {
         "on": "@comchatx/cx-board",
         "need": "optional",

@@ -3,15 +3,15 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { copyTasks, ensureHelper, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
 import { DUE, DUE_STATE, GENERAL, RUN, RUN_STATE } from "./one-job.js";
-import { piSubagentsRuns } from "./pi-subagents-runs.js";
+import { helperRuns } from "./helper-runs.js";
 import type { Runs, ToolEvent } from "./runs.js";
 import { takeIn } from "./take-in.js";
 
-/** What a paused helper is told when the seller lets it go on: pi-subagents' `resume` takes a message and starts the run again from its session. */
+/** What a paused helper is told when the seller lets it go on: the run goes on from its session with these words. */
 export const CONTINUE_PAUSED = "Go on with your task from where you paused.";
 
 /**
- * The line beside pi-subagents' own notice after a Stop that leaves helpers working, in both languages: the page draws the seller's
+ * The line after a Stop that leaves helpers working, in both languages: the page draws the seller's
  * (`comchatx.notice/1`). The count is the helpers' cards still working or waiting; a workflow's own card is no helper.
  */
 export const NOTICE_FORM = "comchatx.notice/1";
@@ -54,7 +54,7 @@ const STEP_STATES: Readonly<Record<string, Step["state"]>> = { completed: "done"
 /** A card's facts: the front matter the page reads, the task under it. */
 export type Card = {
   readonly file: string;
-  /** The helper the job was handed to, by pi-subagents' name for it: a plugin's named helper, else cx's general helper (`GENERAL`). */
+  /** The helper the job was handed to, by its agent's name: a plugin's named helper, else cx's general helper (`GENERAL`). */
   readonly agent?: string;
   readonly name: string;
   readonly face: number;
@@ -65,13 +65,13 @@ export type Card = {
   readonly ended?: number;
   readonly took?: number;
   /**
-   * The seconds its earlier runs ran, and when its present run started, ms, as pi-subagents' `status.json` says: the time a helper ran
+   * The seconds its earlier runs ran, and when its present run started, ms, as the run's `status.json` says: the time a helper ran
    * is its runs' own, from each start to its end, so a helper continued goes on from what its runs before it took.
    */
   readonly ran?: number;
   readonly since?: number;
   readonly run: string;
-  /** pi-subagents' folder for the run, which holds its `status.json` and `events.jsonl`. */
+  /** The run's folder, which holds its `status.json` and `events.jsonl`. */
   readonly dir?: string;
   /** The files it wrote, by their path in cx's folder; and what it read, a page by its address and a file by its path; first first. */
   readonly files?: readonly string[];
@@ -84,7 +84,7 @@ export type Card = {
 };
 /** A card as read back: one of the package's earlier versions (`kind: finding`) has no state and no face. */
 export type ReadCard = Omit<Card, "state" | "face"> & { readonly state?: State; readonly face?: number; readonly press?: Press };
-/** This boot of the computer, as pi-subagents reads it on Linux; none where the system gives none. */
+/** This boot of the computer, on Linux; none where the system gives none. */
 const linuxBoot = (): string | undefined => { try { return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || undefined; } catch { return undefined; } };
 type Options = { readonly now?: () => number; readonly boot?: () => string | undefined; readonly runs?: Runs };
 
@@ -278,7 +278,7 @@ export function markOff(person: string, runs: Runs, boot: string | undefined = l
   return marked;
 }
 
-/** A tool a helper calls to ask cx, which waits for cx's answer (`isBlockingSupervisorTool`, pi-subagents `supervisor-wait-timer.js`). */
+/** A tool a helper calls to ask cx, which waits for cx's answer (`in-helper.ts`). */
 const asksCx = (name: unknown, args: unknown): boolean => {
   const call = record(args);
   if (name === "contact_supervisor") return call["reason"] === "need_decision" || call["reason"] === "interview_request";
@@ -357,35 +357,6 @@ export function withArrival(card: Card, came: { readonly files: readonly string[
   return { ...card, files, reads };
 }
 
-/**
- * The four tools' calls that ended well in a helper's own session file, in order, for a run whose `events.jsonl` stopped at its bound:
- * each call as the helper's message holds it, joined to its result by the call's id.
- */
-export function sessionArrivals(path: string, tree: string): { readonly files: readonly string[]; readonly reads: readonly string[] } {
-  let raw: string;
-  try { raw = readFileSync(path, "utf8"); } catch { return { files: [], reads: [] }; }
-  const calls = new Map<string, { name: unknown; args: unknown }>();
-  const files: string[] = [];
-  const reads: string[] = [];
-  for (const line of raw.split("\n")) {
-    if (line.trim() === "") continue;
-    let entry: Record<string, unknown>;
-    try { entry = record(JSON.parse(line)); } catch { continue; }
-    const message = record(entry["message"]);
-    if (message["role"] === "assistant" && Array.isArray(message["content"])) {
-      for (const part of message["content"].map(record)) if (part["type"] === "toolCall" && typeof part["id"] === "string") calls.set(part["id"], { name: part["name"], args: part["arguments"] });
-    }
-    if (message["role"] === "toolResult" && message["isError"] !== true && typeof message["toolCallId"] === "string") {
-      const call = calls.get(message["toolCallId"]);
-      if (call === undefined) continue;
-      const came = arrival(call.name, call.args, tree);
-      files.push(...came.files);
-      reads.push(...came.reads);
-    }
-  }
-  return { files, reads };
-}
-
 /** The words of a message as cx's model reads it, and the same message with a line added at its end. */
 const wordsOf = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => text(record(part)["text"]) ?? "").join("") : "");
 const withLine = <T extends Record<string, unknown>>(message: T, line: string): T => {
@@ -415,7 +386,7 @@ const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim();
 export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   const now = options.now ?? Date.now;
   const boot = options.boot ?? linuxBoot;
-  const runs = options.runs ?? piSubagentsRuns(pi);
+  const runs = options.runs ?? helperRuns(pi);
   /** The cards whose press is being done, so a second look at the tab does not do it twice. */
   const pressing = new Set<string>();
   /** What was added to a message for cx, by the message, so a message reads the same at every request. */
@@ -644,9 +615,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     }
     const ended = end.at ?? now();
     const before = found(person, run);
-    // Where the run's events stopped short of its end, what the helper wrote and read after them is taken from its session files.
-    const card = before === undefined ? undefined : end.sessions
-      .reduce((one, session) => withArrival(one, sessionArrivals(session, cwd)), { ...before, face: before.face ?? 0, state: before.state ?? "working" } as Card);
+    const card: Card | undefined = before === undefined ? undefined : { ...before, face: before.face ?? 0, state: before.state ?? "working" };
     // One start and one end for the run: the start the card took as `since`, and the end's own time. The run's own span is read only
     // where the card holds no start.
     const span = card?.since !== undefined ? ended - card.since : end.span ?? 0;
@@ -662,5 +631,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
 }
 
 export default function (pi: ExtensionAPI): void {
+  // A helper's own pi draws no cards: the pi that started it does.
+  if (process.env["PI_SUBAGENT_CHILD"] === "1") return;
   boardCards(pi);
 }
