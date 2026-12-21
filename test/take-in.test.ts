@@ -1,9 +1,8 @@
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { cardText, OLD_TAB, readCard, TAB, takeInOld, type Card } from "../extensions/board-cards.js";
-import { nth, takeIn } from "../extensions/take-in.js";
 import { Box, scriptedModel } from "./world.js";
 
 const PERSON = "acct_9Fd1";
@@ -17,61 +16,6 @@ const tree = (dir: string): string[] => {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name).slice(dir.length + 1)).sort();
 };
-
-it("names a file's second copy before its extension", () => {
-  expect([nth("a.md", 2), nth("notes", 3), nth(".env", 2), nth("x.tar.gz", 2)]).toEqual(["a-2.md", "notes-3", ".env-2", "x.tar-2.gz"]);
-});
-
-it("takes an old folder in whole, each file under its name with its time and bytes, folders walked, and the old folder gone", () => {
-  const root = fresh();
-  const at = Date.UTC(2026, 10, 3, 9, 15);
-  put(join(root, "old", "a.md"), "A", at);
-  put(join(root, "old", "deep", "b.csv"), "B", at);
-  expect(takeIn(join(root, "old"), join(root, "new"))).toEqual(new Map([[join(root, "old", "a.md"), join(root, "new", "a.md")], [join(root, "old", "deep", "b.csv"), join(root, "new", "deep", "b.csv")]]));
-  expect([tree(join(root, "new")), existsSync(join(root, "old"))]).toEqual([["a.md", join("deep", "b.csv")], false]);
-  expect([readFileSync(join(root, "new", "a.md"), "utf8"), statSync(join(root, "new", "deep", "b.csv")).mtimeMs]).toEqual(["A", at]);
-});
-
-it("finds nothing to do where there is no old folder, and makes nothing", () => {
-  const root = fresh();
-  expect(takeIn(join(root, "old"), join(root, "new")).size).toBe(0);
-  expect(existsSync(join(root, "new"))).toBe(false);
-});
-
-it("writes over no file the new folder holds: other bytes come in as the next name, the same bytes drop the old copy", () => {
-  const root = fresh();
-  put(join(root, "new", "a.md"), "theirs");
-  put(join(root, "new", "a-2.md"), "also theirs");
-  put(join(root, "new", "same.md"), "S");
-  put(join(root, "old", "a.md"), "mine");
-  put(join(root, "old", "same.md"), "S");
-  put(join(root, "old", "inbox.json"), "{\"order\":[1]}");
-  put(join(root, "new", "inbox.json"), "{\"order\":[2]}");
-  takeIn(join(root, "old"), join(root, "new"));
-  const read = (name: string): string => readFileSync(join(root, "new", name), "utf8");
-  expect(tree(join(root, "new"))).toEqual(["a-2.md", "a-3.md", "a.md", "inbox-2.json", "inbox.json", "same.md"]);
-  expect([read("a.md"), read("a-2.md"), read("a-3.md"), read("same.md"), read("inbox.json"), read("inbox-2.json")]).toEqual(["theirs", "also theirs", "mine", "S", "{\"order\":[2]}", "{\"order\":[1]}"]);
-  expect(existsSync(join(root, "old"))).toBe(false);
-});
-
-it("takes up a move stopped between the link and the unlink: the file stands once, in the new folder", () => {
-  const root = fresh();
-  put(join(root, "old", "a.md"), "A");
-  put(join(root, "old", "b.md"), "B");
-  mkdirSync(join(root, "new"));
-  linkSync(join(root, "old", "a.md"), join(root, "new", "a.md"));
-  takeIn(join(root, "old"), join(root, "new"));
-  expect([tree(join(root, "new")), existsSync(join(root, "old"))]).toEqual([["a.md", "b.md"], false]);
-});
-
-it("takes in at the next call a file written under the old name after the move", () => {
-  const root = fresh();
-  put(join(root, "old", "a.md"), "A");
-  takeIn(join(root, "old"), join(root, "new"));
-  put(join(root, "old", "late.md"), "L");
-  expect(takeIn(join(root, "old"), join(root, "new"))).toEqual(new Map([[join(root, "old", "late.md"), join(root, "new", "late.md")]]));
-  expect(tree(join(root, "new"))).toEqual(["a.md", "late.md"]);
-});
 
 const card = (over: Partial<Card>): Card => ({ file: "20261103-091500-subagent-r1.md", name: "Rivals", face: 0, state: "done", at: Date.UTC(2026, 10, 3, 9, 15), run: "r1", task: "Compare rivals.", ...over });
 
@@ -90,6 +34,18 @@ it("takes in the person's old tab and old helpers' folders, names the cards' fil
   expect(tree(join(tenant, OLD_TAB))).toEqual([join("acct_other", "20261102-080000", "theirs.md")]);
   const read = readCard("20261103-091500-subagent-r1.md", readFileSync(join(person, TAB, "20261103-091500-subagent-r1.md"), "utf8"));
   expect(read).toMatchObject({ files: [`${moved}/rivals.md`, "report.md"], reads: [`${moved}/notes.md`, "https://a.example/1"], state: "done", name: "Rivals" });
+});
+
+it("reads a helper's card taken in from the old tab as it read there: the same bytes, time and card", () => {
+  const tenant = fresh();
+  const person = join(tenant, "board", PERSON);
+  const text = cardText(card({ files: ["report.md"] }));
+  put(join(person, OLD_TAB, "20261103-091500-subagent-r1.md"), text, Date.UTC(2026, 10, 3, 10));
+  const before = readCard("20261103-091500-subagent-r1.md", text);
+  takeInOld(tenant, person);
+  const now = join(person, TAB, "20261103-091500-subagent-r1.md");
+  expect([readFileSync(now, "utf8"), statSync(now).mtimeMs, readCard("20261103-091500-subagent-r1.md", readFileSync(now, "utf8"))]).toEqual([text, Date.UTC(2026, 10, 3, 10), before]);
+  expect(before).toMatchObject({ name: "Rivals", state: "done", files: ["report.md"] });
 });
 
 it("names on a card the file a continued helper wrote again in the old folder as the move named it: the earlier and the later, each its own", () => {

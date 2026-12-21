@@ -34,7 +34,7 @@ it("lists its one skill and loads its two extensions: the helpers' cards on pi's
 it("ships its extensions with the runner, its one helper, its page and the card module with its fill script, and cx-board for the Plugins page", () => {
   const packed = Object.values(JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" })) as Record<string, { files: { path: string }[] }>);
   expect(packed).toHaveLength(1);
-  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/agents.ts", "extensions/board-cards.ts", "extensions/helper-files.ts", "extensions/helper-line.mjs", "extensions/helper-ops.ts", "extensions/helper-runner.mjs", "extensions/helper-runs.ts", "extensions/helpers.ts", "extensions/in-helper.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/run-watch.ts", "extensions/runs.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helper-card.js", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md", "scripts/fill-helper-card.mjs", "skills/cx-subagents/SKILL.md"]);
+  expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/agents.ts", "extensions/board-cards.ts", "extensions/helper-files.ts", "extensions/helper-line.mjs", "extensions/helper-ops.ts", "extensions/helper-runner.mjs", "extensions/helper-runs.ts", "extensions/helpers.ts", "extensions/in-helper.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/run-watch.ts", "extensions/runs.ts", "extensions/steps.ts", "package.json", "page/helper-card.js", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md", "scripts/fill-helper-card.mjs", "skills/cx-subagents/SKILL.md"]);
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { pi: unknown; "pi-subagents": unknown; dependencies?: unknown; peerDependencies?: unknown; devDependencies: Record<string, string>; comchatx: Record<string, unknown> };
   expect(manifest.pi).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/helpers.ts"], prompts: ["./prompts"], skills: ["./skills"] });
   // A plugin's helpers are listed under the key they had, so no plugin changes.
@@ -51,7 +51,9 @@ it("ships its extensions with the runner, its one helper, its page and the card 
   // The Plugins page lists a package's skills from this field alone: the skill is cx's, and the page lists none.
   expect(manifest.comchatx).not.toHaveProperty("skills");
   // A helper's steps are rpiv-todo's, which npm installs with the package, at the version tested.
-  expect([manifest.dependencies, manifest.peerDependencies]).toEqual([{ "@juicesharp/rpiv-todo": "2.15.0" }, undefined]);
+  expect([manifest.dependencies, manifest.peerDependencies]).toEqual([{ "@comchatx/take-in": "0.1.0", "@juicesharp/rpiv-todo": "2.15.0" }, undefined]);
+  // The take-in of the old folders is the library's, pinned, installed with the package: no copy of it is packed.
+  expect((JSON.parse(readFileSync(join(ROOT, "node_modules", "@comchatx", "take-in", "package.json"), "utf8")) as { version: string }).version).toBe("0.1.0");
 });
 
 it("loads rpiv-todo's `todo` tool and the helper's folder in a helper alone: its helper names both files, which pi does not load for cx", async () => {

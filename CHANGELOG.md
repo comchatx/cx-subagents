@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.2
+
+- The take-in of the old `帮手` folders into `helpers` is the library `@comchatx/take-in` 0.1.0, a dependency npm installs with the package, in place of the copy this package held word for word with cx-schedule and the Buy Box guard. It moves the same files the same way.
+
 ## 0.20.1
 
 - A helper starts again on a computer where the seller installed rpiv-todo, as every base install does. Before, pi refused to start the helper, its `todo` tool given twice: by the seller's copy and by the one this package loads in a helper. Now this package's copy adds `todo` only where no other gives one, and the seller's copy keeps the helper's steps otherwise.

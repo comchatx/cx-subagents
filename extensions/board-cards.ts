@@ -5,7 +5,7 @@ import { copyTasks, ensureHelper, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_
 import { DUE, DUE_STATE, GENERAL, RUN, RUN_STATE } from "./one-job.js";
 import { helperRuns } from "./helper-runs.js";
 import type { Runs, ToolEvent } from "./runs.js";
-import { takeIn } from "./take-in.js";
+import { takeIn } from "@comchatx/take-in";
 
 /** What a paused helper is told when the seller lets it go on: the run goes on from its session with these words. */
 export const CONTINUE_PAUSED = "Go on with your task from where you paused.";
