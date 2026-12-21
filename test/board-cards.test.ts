@@ -1,13 +1,14 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it } from "vitest";
-import { DUE, DUE_STATE, endState, JOB, RUN, RUN_STATE } from "../extensions/one-job.js";
-import { COMPLETE, reportsOf, STARTED } from "../extensions/pi-subagents-runs.js";
+import { DUE, DUE_STATE, RUN, RUN_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME } from "../extensions/helper-files.js";
+import { rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.mjs";
+import { helperRuns, QUESTION } from "../extensions/helper-runs.js";
 import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";
 
 const scratches: string[] = [];
@@ -19,38 +20,63 @@ afterEach(() => {
 
 type Handler = (event: Record<string, unknown>, ctx: { cwd: string }) => void;
 const T0 = Date.UTC(2026, 10, 5, 9, 30, 0);
+const BOOT = "boot-now";
 
-/**
- * The extension on a bus of its own, as pi hands it one: pi's events by name, and the session's bus pi-subagents emits on. `facts` is
- * what the computer hands the person's pi (`CX_PERSON_FACTS`), with `BOARD` standing for the board's directory under the session's.
- */
-function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) => string, boot?: string) {
-  const cwd = mkdtempSync(join(tmpdir(), "cx-subagents-cards-"));
-  scratches.push(cwd);
-  for (const person of people) mkdirSync(join(cwd, "board", person), { recursive: true });
-  const clock = { at: T0 };
+/** A pi with the card's extension on it, its handlers and its bus, as pi hands an extension both. */
+function piOf(cwd: string) {
   const handlers = new Map<string, Handler[]>();
   const bus = new EventEmitter();
   const pi = {
     on: (name: string, handler: Handler) => { handlers.set(name, [...(handlers.get(name) ?? []), handler]); },
     events: { on: (channel: string, handler: (data: unknown) => void) => { bus.on(channel, handler); return () => bus.off(channel, handler); }, emit: (channel: string, data: unknown) => bus.emit(channel, data) },
   } as unknown as ExtensionAPI;
+  const fire = (name: string, event: Record<string, unknown>) => { for (const handler of handlers.get(name) ?? []) handler(event, { cwd }); };
+  return { pi, handlers, bus, fire };
+}
+
+/**
+ * The extension on a pi of its own, reading this package's runs as the runner writes them. `facts` is what the computer hands the
+ * person's pi (`CX_PERSON_FACTS`), with `BOARD` standing for the board's directory under the session's; `owner` the person whose pi
+ * started the runs.
+ */
+function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) => string, boot: string | undefined = BOOT) {
+  const cwd = mkdtempSync(join(tmpdir(), "cx-subagents-cards-"));
+  scratches.push(cwd);
+  for (const person of people) mkdirSync(join(cwd, "board", person), { recursive: true });
+  const clock = { at: T0 };
+  const { pi, handlers, bus, fire } = piOf(cwd);
   const before = process.env["CX_PERSON_FACTS"];
   if (facts === undefined) delete process.env["CX_PERSON_FACTS"]; else process.env["CX_PERSON_FACTS"] = facts(cwd);
-  boardCards(pi, { now: () => clock.at, boot: () => boot });
-  const fire = (name: string, event: Record<string, unknown>) => { for (const handler of handlers.get(name) ?? []) handler(event, { cwd }); };
+  const runs = helperRuns(pi);
+  boardCards(pi, { now: () => clock.at, boot: () => boot, runs });
   sessions.push(() => { fire("session_shutdown", { type: "session_shutdown" }); if (before === undefined) delete process.env["CX_PERSON_FACTS"]; else process.env["CX_PERSON_FACTS"] = before; });
-  const person = join(cwd, "board", people[0] ?? "none");
+  const person = personDir(cwd) ?? join(cwd, "board", people[0] ?? "none");
+  const owner = basename(person);
   const tab = join(person, TAB);
+  const root = rootOf(cwd);
+  /** A run at work, as the runner writes it at its start: its job and its status, then read. */
+  const run = (id: string, job: { readonly agent?: string; readonly task?: string; readonly title?: string; readonly at?: number; readonly pid?: number; readonly boot?: string | null; readonly who?: string } = {}) => {
+    const dir = folderOf(root, id);
+    mkdirSync(dir, { recursive: true });
+    const at = job.at ?? clock.at;
+    writeFileSync(join(dir, "job.json"), JSON.stringify({ run: id, agent: job.agent ?? "helper", task: job.task ?? "compare rivals", ...(job.title === undefined ? {} : { title: job.title }) }));
+    writeStatus(dir, { run: id, agent: job.agent ?? "helper", owner: job.who ?? owner, state: "working", askedAt: at, firstAt: at, startedAt: at, pid: job.pid ?? process.pid, boot: job.boot === null ? undefined : job.boot ?? boot });
+    if (!existsSync(join(dir, "events.jsonl"))) writeFileSync(join(dir, "events.jsonl"), "");
+    runs.look();
+    return { dir, event: (line: Record<string, unknown>) => appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(line)}\n`) };
+  };
+  /** A run's end, as the runner writes it. */
+  const end = (id: string, state: string, at: number = clock.at, result?: string) => {
+    const dir = folderOf(root, id);
+    if (result !== undefined) writeFileSync(join(dir, "result.md"), result);
+    writeStatus(dir, { state, endedAt: at, pid: null, ...(result === undefined ? {} : { result: "result.md" }) });
+    runs.look();
+  };
+  /** The same run going on, from its session, at `at`. */
+  const again = (id: string, at: number) => { writeStatus(folderOf(root, id), { state: "working", startedAt: at, endedAt: null, pid: process.pid }); runs.look(); };
   return {
-    cwd, clock, person, tab,
+    cwd, clock, person, tab, root, bus, fire, run, end, again, look: () => runs.look(),
     start: () => fire("session_start", { type: "session_start", reason: "startup" }),
-    call: (toolCallId: string, input: Record<string, unknown>, toolName = "subagent") => fire("tool_call", { type: "tool_call", toolCallId, toolName, input }),
-    result: (toolCallId: string) => fire("tool_result", { type: "tool_result", toolCallId }),
-    bus,
-    fire,
-    started: (data: Record<string, unknown>) => bus.emit(STARTED, data),
-    complete: (data: Record<string, unknown>) => bus.emit(COMPLETE, data),
     // The jobs' cards; a helper's own file (`agent-<name>.md`) beside them is read on its own.
     files: (place = tab) => (existsSync(place) ? readdirSync(place).filter((name) => name.includes("-subagent-")).sort() : []),
     helper: (agent: string, place = tab) => { const file = join(place, `agent-${agent}.md`); return existsSync(file) ? readFileSync(file, "utf8") : undefined; },
@@ -63,19 +89,6 @@ function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) =
   };
 }
 
-/** A run's folder as pi-subagents keeps it: its status and the events it appends. */
-function runDir(cwd: string, run: string, startedAt?: number) {
-  const dir = join(cwd, "runs", run);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "status.json"), JSON.stringify({ runId: run, state: "running", ...(startedAt === undefined ? {} : { startedAt }) }));
-  writeFileSync(join(dir, "events.jsonl"), "");
-  const log = join(dir, "events.jsonl");
-  // macOS's file events can drop a change made just after a watch begins, which inotify on cx's computer does not: the log is touched
-  // again a moment later, so the follower hears the line either way.
-  const event = (line: Record<string, unknown>) => { appendFileSync(log, `${JSON.stringify(line)}\n`); setTimeout(() => { try { const now = new Date(); utimesSync(log, now, now); } catch { /* gone with its test */ } }, 100); };
-  return { dir, event };
-}
-
 async function eventually<T>(read: () => T, test: (value: T) => boolean, boundMs = 5_000): Promise<T> {
   const until = Date.now() + boundMs;
   for (;;) {
@@ -86,99 +99,65 @@ async function eventually<T>(read: () => T, test: (value: T) => boolean, boundMs
   }
 }
 
+const FILE = "20261105-093000-helper-subagent-run-1.md";
+
 it("puts a helper in its own tab at its start: at work, the task's first line its name, the first face, the task as its words", () => {
   const s = session();
   s.start();
-  s.call("c1", { agent: "helper", task: "\n  Check   the US titles  \nthen the UK." });
-  s.started({ id: "run-1", toolCallId: "c1", agent: "helper", asyncDir: "/nowhere/run-1" });
-  expect(s.files()).toEqual(["20261105-093000-helper-subagent-run-1.md"]);
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toEqual({
-    file: "20261105-093000-helper-subagent-run-1.md", agent: "helper", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir: "/nowhere/run-1", startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
+  const { dir } = s.run("run-1", { task: "\n  Check   the US titles  \nthen the UK." });
+  expect(s.files()).toEqual([FILE]);
+  expect(s.card(FILE)).toEqual({
+    file: FILE, agent: "helper", name: "Check the US titles", face: 0, state: "working", at: T0, ran: 0, since: T0, run: "run-1", dir, startedBy: basename(s.person), task: "\n  Check   the US titles  \nthen the UK.",
   });
   // Nothing goes to the person's to-do places any more.
   expect(readdirSync(s.person)).toEqual([TAB]);
-  // Its helper has a file of its own where none stood: its name as pi-subagents knows it, its face, when it came, and no instruction.
+  // Its helper has a file of its own where none stood: its name, its face, when it came, and no instruction.
   expect(s.helper("helper")).toBe(`---\nkind: "agent"\nagent: "helper"\ntitle: "helper"\nface: 0\nsince: "${new Date(T0).toISOString()}"\n---\n`);
-});
-
-it("leaves cx's call as asked, the card keeping the task: a helper's folder is said in the helper", () => {
-  const s = session();
-  s.start();
-  const one = { agent: "helper", task: "Check the US titles." };
-  const two = { tasks: [{ agent: "helper", task: "Price A." }, { agent: "helper", task: "Price B." }] };
-  s.call("c1", one);
-  s.call("c2", two);
-  expect([one, two]).toEqual([{ agent: "helper", task: "Check the US titles." }, { tasks: [{ agent: "helper", task: "Price A." }, { agent: "helper", task: "Price B." }] }]);
-  s.started({ id: "run-1", toolCallId: "c1" });
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")?.task).toBe("Check the US titles.");
-  expect(readdirSync(s.cwd)).toEqual(["board"]);
-});
-
-it("draws one parallel call as one job of the general helper, its helpers that job's steps by their own tasks, done as each ends well", () => {
-  const s = session();
-  const tasks = ["Price A.\nIn the US.", "Price B.", "Price C."].map((task) => ({ agent: "helper", task }));
-  s.call("c1", { workflow: "parallel", args: { tasks } });
-  s.started({ id: "run-w", mode: "workflow", agent: "workflow" });
-  tasks.forEach((one, at) => s.call(`c1/${at + 1}`, { workflowRunId: "run-w", key: `task-${at + 1}`, ...one }, "subagent_launch"));
-  for (const n of [3, 1, 2]) s.started({ id: `run-${n}`, toolCallId: `own-${n}`, mode: "single", agent: "helper", parentWorkflowRunId: "run-w", workflowKey: `task-${n}` });
-  expect(s.files()).toEqual(["20261105-093000-helper-subagent-run-w.md"]);
-  const job = () => s.card("20261105-093000-helper-subagent-run-w.md")!;
-  expect([job().agent, job().name, job().steps]).toEqual(["helper", "Price A.", [{ words: "Price C.", state: "now" }, { words: "Price A.", state: "now" }, { words: "Price B.", state: "now" }]]);
-  s.complete({ id: "run-1", state: "complete", success: true });
-  s.complete({ id: "run-3", state: "failed", success: false });
-  expect(job().steps).toEqual([{ words: "Price C.", state: "now" }, { words: "Price A.", state: "done" }, { words: "Price B.", state: "now" }]);
-  expect(job().state).toBe("working");
 });
 
 it("gives each new helper the next face, one after the highest a card or a helper holds, and each job its helper's", () => {
   const s = session();
+  s.start();
   for (const [n, [run, agent]] of [["run-a", "a"], ["run-b", "b"], ["run-c", "c"], ["run-d", "a"]].entries()) {
     s.clock.at = T0 + n * 1000;
-    s.call(`c${n}`, { agent, task: run });
-    s.started({ id: run, toolCallId: `c${n}`, agent });
+    s.run(run, { agent, task: run });
   }
   expect(s.files().map((name) => [s.card(name)?.agent, s.card(name)?.face])).toEqual([["a", 0], ["b", 1], ["c", 2], ["a", 0]]);
   // A helper whose own package wrote its file keeps the face it was given there.
   writeFileSync(join(s.tab, "agent-buy-box.md"), '---\nkind: "agent"\nagent: "buy-box"\ntitle: "Buy Box helper"\nface: 7\nsince: "2026-11-20T10:00:00.000Z"\n---\nAsk me first.\n');
   s.clock.at = T0 + 9000;
-  s.call("c9", { agent: "buy-box", task: "guard" });
-  s.started({ id: "run-g", toolCallId: "c9", agent: "buy-box" });
+  s.run("run-g", { agent: "buy-box", task: "guard" });
   expect(s.card("20261105-093009-buy-box-subagent-run-g.md")?.face).toBe(7);
   expect(s.helper("buy-box")).toContain("Ask me first.");
 });
 
-it("ends a card as pi-subagents' result says: done with when and how long, at its time limit, stopped, paused, or failed", () => {
-  expect(endState({ state: "complete", success: true })).toBe("done");
-  expect(endState({ success: true })).toBe("done");
-  expect(endState({ state: "failed", timedOut: true })).toBe("timeout");
-  expect(endState({ state: "stopped", stopped: true })).toBe("stopped");
-  expect(endState({ state: "paused" })).toBe("paused");
-  expect(endState({ state: "failed" })).toBe("failed");
-  expect(endState({ state: "rejected" })).toBe("failed");
+it("ends a card as the run's status says: done with when and how long, stopped, paused, failed, or off", () => {
   const s = session();
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1" });
-  s.clock.at = T0 + 300_000;
-  s.complete({ id: "run-1", state: "complete", success: true, timestamp: T0 + 245_400, durationMs: 245_400, results: [{ output: "words" }] });
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ name: "compare rivals", face: 0, state: "done", at: T0, ended: T0 + 245_400, took: 245, task: "compare rivals" });
+  s.start();
+  for (const [n, state] of ["done", "stopped", "paused", "failed", "off"].entries()) {
+    s.clock.at = T0 + n * 1000;
+    s.run(`run-${state}`, { task: state });
+    s.end(`run-${state}`, state, T0 + n * 1000 + 245_400);
+  }
+  expect(s.files().map((name) => [s.card(name)?.name, s.card(name)?.state])).toEqual([["done", "done"], ["stopped", "stopped"], ["paused", "paused"], ["failed", "failed"], ["off", "off"]]);
+  expect(s.card(FILE.replace("run-1", "run-done"))).toMatchObject({ face: 0, at: T0, ended: T0 + 245_400, took: 245, task: "done" });
 });
 
 it("keeps the name the seller wrote on the card, and the card's face, when the package rewrites it", () => {
   const s = session();
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1" });
-  const file = join(s.tab, "20261105-093000-helper-subagent-run-1.md");
+  s.start();
+  s.run("run-1");
+  const file = join(s.tab, FILE);
   writeFileSync(file, readFileSync(file, "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("竞品对比")}`));
-  s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000 });
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ name: "竞品对比", face: 0, state: "done" });
+  s.end("run-1", "done", T0 + 1000);
+  expect(s.card(FILE)).toMatchObject({ name: "竞品对比", face: 0, state: "done" });
 });
 
 it("says a helper waits for cx's answer while it asks cx, and is at work again once the answer comes", async () => {
   const s = session();
-  const run = runDir(s.cwd, "run-1");
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const state = () => s.card("20261105-093000-helper-subagent-run-1.md")?.state;
+  s.start();
+  const run = s.run("run-1");
+  const state = () => s.card(FILE)?.state;
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: { path: "a.csv" } });
   run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "read" });
   // A word to cx that waits for nothing: a progress note.
@@ -194,144 +173,140 @@ it("says a helper waits for cx's answer while it asks cx, and is at work again o
   expect(state()).toBe("waiting");
   appendFileSync(join(run.dir, "events.jsonl"), '"toolName":"contact_supervisor"}\n');
   await eventually(state, (one) => one === "working");
-  // An ask through pi-intercom waits alike.
-  run.event({ type: "tool_execution_start", toolCallId: "t4", toolName: "intercom", args: { action: "ask", message: "which store?" } });
-  await eventually(state, (one) => one === "waiting");
-  s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000 });
+  s.end("run-1", "done", T0 + 1000);
   expect(state()).toBe("done");
   // Its end stops the reading: a line after it changes nothing.
-  run.event({ type: "tool_execution_end", toolCallId: "t4", toolName: "intercom" });
+  run.event({ type: "tool_execution_start", toolCallId: "t4", toolName: "contact_supervisor", args: { reason: "need_decision", message: "late" } });
   await new Promise((done) => setTimeout(done, 200));
   expect(state()).toBe("done");
 });
 
 it("goes on reading a run at work from where its file is when a new session starts", async () => {
   const s = session();
-  const run = runDir(s.cwd, "run-1");
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  // The session ends; pi-subagents' runner goes on, and the next session in the same tree reads the run its card names.
+  s.start();
+  const run = s.run("run-1");
+  // The session ends; the runner goes on, and the next session in the same tree reads the run its card names.
   for (const end of sessions.splice(0)) end();
-  const handlers = new Map<string, Handler[]>();
-  boardCards({ on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]), events: { on: () => () => {}, emit: () => true } } as unknown as ExtensionAPI);
-  const fire = (name: string) => { for (const handler of handlers.get(name) ?? []) handler({ type: name }, { cwd: s.cwd }); };
-  fire("session_start");
-  sessions.push(() => fire("session_shutdown"));
+  const next = piOf(s.cwd);
+  boardCards(next.pi, { boot: () => BOOT, runs: helperRuns(next.pi) });
+  next.fire("session_start", { type: "session_start" });
+  sessions.push(() => next.fire("session_shutdown", { type: "session_shutdown" }));
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "contact_supervisor", args: { reason: "interview_request" } });
-  await eventually(() => s.card("20261105-093000-helper-subagent-run-1.md")?.state, (one) => one === "waiting");
+  await eventually(() => s.card(FILE)?.state, (one) => one === "waiting");
 });
 
-it("times a run from the start pi-subagents gives it, and runs on while the helper waits for an answer", async () => {
+it("times a run from its start, and runs on while the helper waits for an answer", async () => {
   const s = session();
-  const run = runDir(s.cwd, "run-1", T0 - 30_000);
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
+  s.start();
+  const run = s.run("run-1", { at: T0 - 30_000 });
   const file = "20261105-092930-helper-subagent-run-1.md";
   expect(s.card(file)).toMatchObject({ at: T0 - 30_000, ran: 0, since: T0 - 30_000 });
-  s.clock.at = T0 + 90_000;
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "contact_supervisor", args: { reason: "need_decision" } });
   await eventually(() => s.card(file)?.state, (state) => state === "waiting");
   expect(s.card(file)).toMatchObject({ ran: 0, since: T0 - 30_000 });
-  s.clock.at = T0 + 600_000;
   run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "contact_supervisor" });
   await eventually(() => s.card(file)?.state, (state) => state === "working");
-  expect(s.card(file)).toMatchObject({ ran: 0, since: T0 - 30_000 });
-  s.complete({ id: "run-1", state: "paused", timestamp: T0 + 630_000, durationMs: 655_000 });
+  s.end("run-1", "paused", T0 + 630_000);
   const after = s.card(file)!;
   expect([after.state, after.ran, after.since, after.took]).toEqual(["paused", 660, undefined, 660]);
 });
 
-it("goes on from what a helper's earlier runs took when it is continued, so a helper continued twice is done after its three runs' time", () => {
+it("goes on on the same card from what its earlier starts took, so a run continued twice is done after its three starts' time", () => {
   const s = session();
   s.start();
-  const file = "20261105-093000-helper-subagent-run-1.md";
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: runDir(s.cwd, "run-1", T0).dir });
-  s.complete({ id: "run-1", state: "complete", timestamp: T0 + 100_000, durationMs: 96_000 });
-  s.result("c1");
-  expect(s.card(file)).toMatchObject({ state: "done", ended: T0 + 100_000, took: 100, ran: 100 });
-  for (const [n, start, ms, took] of [[2, T0 + 3_600_000, 50_000, 150], [3, T0 + 7_200_000, 30_000, 180]] as const) {
-    s.call(`c${n}`, { action: "resume", id: `run-${n - 1}`, message: "go on" });
-    s.started({ id: `run-${n}`, asyncDir: runDir(s.cwd, `run-${n}`, start).dir });
-    expect(s.card(file)).toMatchObject({ state: "working", run: `run-${n}`, at: T0, ran: took - ms / 1000, since: start });
-    s.complete({ id: `run-${n}`, state: "complete", timestamp: start + ms, durationMs: ms - 4_000 });
-    s.result(`c${n}`);
-    expect(s.card(file)).toMatchObject({ state: "done", took, ran: took });
+  s.run("run-1");
+  s.end("run-1", "done", T0 + 100_000);
+  expect(s.card(FILE)).toMatchObject({ state: "done", ended: T0 + 100_000, took: 100, ran: 100 });
+  for (const [start, ms, took] of [[T0 + 3_600_000, 50_000, 150], [T0 + 7_200_000, 30_000, 180]] as const) {
+    s.again("run-1", start);
+    expect(s.files()).toEqual([FILE]);
+    expect(s.card(FILE)).toMatchObject({ state: "working", run: "run-1", at: T0, ran: took - ms / 1000, since: start });
+    s.end("run-1", "done", start + ms);
+    expect(s.card(FILE)).toMatchObject({ state: "done", took, ran: took });
   }
 });
 
-it("counts a run from its launch to its result's own end, so a pause after ten seconds never shows less when the runner started later", () => {
+it("marks off, when a session starts, a card at work whose run's runner is gone, under another boot or by its own end, or whose folder went, and keeps it off", () => {
   const s = session();
   s.start();
-  const file = "20261105-093000-helper-subagent-run-1.md";
-  // pi-subagents writes the launch's start before it announces the run; its runner starts five seconds later and times itself from there.
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: runDir(s.cwd, "run-1", T0).dir });
-  s.clock.at = T0 + 10_000;
-  const live = s.card(file)!;
-  expect((s.clock.at - live.since!) / 1000).toBe(10);
-  // Paused at ten seconds; the runner ends a second later, its own duration six seconds; the result reaches the package later still.
-  s.clock.at = T0 + 40_000;
-  s.complete({ id: "run-1", state: "paused", timestamp: T0 + 11_000, durationMs: 6_000 });
-  expect(s.card(file)).toMatchObject({ state: "paused", ended: T0 + 11_000, took: 11, ran: 11 });
-  s.call("c2", { action: "resume", id: "run-1", message: "go on" });
-  s.started({ id: "run-2", asyncDir: runDir(s.cwd, "run-2", T0 + 60_000).dir });
-  expect(s.card(file)).toMatchObject({ state: "working", ran: 11, since: T0 + 60_000 });
-});
-
-it("marks off a card at work whose run's folder outlived the stop on the disk, its status still at work under another boot, and keeps it off at the end pi-subagents then gives it", () => {
-  const s = session(["acct_1"], undefined, "boot-now");
-  const status = (run: string, state: string, bootId?: string) => {
-    const dir = join(s.cwd, "runs", run);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "status.json"), JSON.stringify({ runId: run, state, ...(bootId === undefined ? {} : { bootId }) }));
-    return dir;
-  };
-  const cases = [["cut", "running", "boot-before"], ["queued", "queued", "boot-before"], ["here", "running", "boot-now"], ["unknown", "running", undefined], ["ended-unheard", "complete", "boot-before"]] as const;
-  for (const [n, [name, state, bootId]] of cases.entries()) {
-    s.call(`c${n}`, { task: name });
-    s.started({ id: `run-${name}`, toolCallId: `c${n}`, asyncDir: status(`run-${name}`, state, bootId) });
-    s.result(`c${n}`);
-    s.clock.at += 1000;
+  const dead = 2 ** 22 + 12_345;
+  const cases = [["other boot", { boot: "boot-before" }], ["no runner", { pid: dead }], ["here", {}], ["no boot", { boot: null }], ["ended unheard", {}], ["folder gone", {}]] as const;
+  for (const [n, [name, how]] of cases.entries()) {
+    s.clock.at = T0 + n * 1000;
+    s.run(`run-${n}`, { task: name, ...how });
   }
-  s.start();
+  // A run ends while no session looks: the status says so, and the next session ends its card.
+  writeStatus(folderOf(s.root, "run-4"), { state: "done", endedAt: T0 + 60_000, pid: null });
+  rmSync(folderOf(s.root, "run-5"), { recursive: true });
   const states = () => s.files().map((name) => [s.card(name)?.name, s.card(name)?.state]);
-  expect(states()).toEqual([["cut", "off"], ["queued", "off"], ["here", "working"], ["unknown", "working"], ["ended-unheard", "done"]]);
-  // pi-subagents reconciles the cut run as failed, and that end reaches the package.
-  s.complete({ id: "run-cut", state: "failed", success: false, durationMs: 10 });
-  s.complete({ id: "run-ended-unheard", state: "complete", success: true, durationMs: 10 });
-  expect(states()).toEqual([["cut", "off"], ["queued", "off"], ["here", "working"], ["unknown", "working"], ["ended-unheard", "done"]]);
-});
-
-it("marks off, when a session starts, a card at work whose run's folder went with cx's computer, and only that one", () => {
-  const s = session();
-  const kept = runDir(s.cwd, "run-kept");
-  s.call("c1", { task: "kept" });
-  s.started({ id: "run-kept", toolCallId: "c1", asyncDir: kept.dir });
-  s.result("c1");
-  s.clock.at += 1000;
-  s.call("c2", { task: "lost" });
-  s.started({ id: "run-lost", toolCallId: "c2", asyncDir: join(s.cwd, "runs", "run-lost") });
-  s.result("c2");
-  s.clock.at += 1000;
-  s.call("c3", { task: "ended" });
-  s.started({ id: "run-ended", toolCallId: "c3", asyncDir: join(s.cwd, "runs", "run-ended") });
-  s.complete({ id: "run-ended", state: "complete", success: true, durationMs: 10 });
   s.start();
-  expect(s.files().map((name) => [s.card(name)?.name, s.card(name)?.state])).toEqual([["kept", "working"], ["lost", "off"], ["ended", "done"]]);
+  expect(states()).toEqual([["other boot", "off"], ["no runner", "off"], ["here", "working"], ["no boot", "working"], ["ended unheard", "done"], ["folder gone", "off"]]);
 });
 
-it("writes on the board the computer names for the asker, where it holds several people's, and on none where nothing names one", () => {
+it("writes on the board the computer names for the asker, where it holds several people's, and reads no other person's runs", () => {
   const unnamed = session(["acct_1", "acct_2"]);
-  unnamed.call("c1", { task: "no board named" });
-  unnamed.started({ id: "run-1", toolCallId: "c1" });
+  unnamed.start();
+  unnamed.run("run-1", { task: "no board named", who: "" });
   expect(["acct_1", "acct_2"].map((person) => readdirSync(join(unnamed.cwd, "board", person)))).toEqual([[], []]);
   const named = session(["acct_1", "acct_2"], (cwd) => `The person in this session is acct_2. Their board directory is ${join(cwd, "board", "acct_2")}/.`);
-  named.call("c1", { task: "the asker's" });
-  named.started({ id: "run-1", toolCallId: "c1" });
+  named.start();
+  named.run("run-1", { task: "the asker's" });
+  named.run("run-2", { task: "another's", who: "acct_1" });
   expect(readdirSync(join(named.cwd, "board", "acct_2", TAB))).toEqual(["20261105-093000-helper-subagent-run-1.md", "agent-helper.md"]);
   expect(readdirSync(join(named.cwd, "board", "acct_1"))).toEqual([]);
   expect(personDir("/tenant", "The person in this session is acct_9. Their board directory is /tenant/board/acct_9/.")).toBe("/tenant/board/acct_9");
+});
+
+it("lists what a helper wrote and read as each of the four tools' calls ends well, each once, first first, while it works", async () => {
+  const s = session();
+  s.start();
+  const run = s.run("run-1");
+  const card = () => s.card(FILE);
+  const call = (id: string, toolName: string, args: Record<string, unknown>, isError = false) => {
+    run.event({ type: "tool_execution_start", toolCallId: id, toolName, args });
+    run.event({ type: "tool_execution_end", toolCallId: id, toolName, result: {}, isError });
+  };
+  call("t1", "write", { path: "reports/rivals.md", content: "#" });
+  await eventually(card, (one) => one?.files?.length === 1);
+  call("t2", "fetch_content", { urls: ["https://www.amazon.com/dp/B0EXAMPLE1", "https://sellercentral.amazon.com/help"] });
+  call("t3", "read", { path: `${s.cwd}/data/orders.csv` });
+  call("t4", "edit", { path: "./reports/rivals.md", edits: [] });
+  call("t5", "write", { path: "reports/fail.md" }, true);
+  call("t6", "bash", { command: "echo hi > reports/by-command.md" });
+  call("t7", "read", { path: "/etc/hosts" });
+  call("t8", "fetch_content", { url: "https://www.amazon.com/dp/B0EXAMPLE1" });
+  call("t9", "write", { path: "reports/prices.csv" });
+  const now = await eventually(card, (one) => one?.files?.length === 2);
+  expect([now?.state, now?.files, now?.reads]).toEqual(["working", ["reports/rivals.md", "reports/prices.csv"], ["https://www.amazon.com/dp/B0EXAMPLE1", "https://sellercentral.amazon.com/help", "data/orders.csv"]]);
+  // A call cut by the run's end has no end line, and lists nothing.
+  run.event({ type: "tool_execution_start", toolCallId: "t10", toolName: "write", args: { path: "reports/cut.md" } });
+  s.end("run-1", "stopped", T0 + 1000);
+  expect([card()?.state, card()?.files, card()?.reads?.length]).toEqual(["stopped", ["reports/rivals.md", "reports/prices.csv"], 3]);
+});
+
+it("reads the run's log once more at its end, so a call that ended just before is on the card, and the report it made first", () => {
+  const s = session();
+  s.start();
+  const run = s.run("run-1");
+  run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "out.md" } });
+  run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "write", isError: false });
+  s.end("run-1", "done", T0 + 1000, "Three titles.");
+  expect(s.card(FILE)).toMatchObject({ state: "done", files: [`.pi/cx-helpers/runs/run-1/result.md`, "out.md"] });
+});
+
+it("reads a name whole where a chunk's edge cuts one of its characters", async () => {
+  const s = session();
+  s.start();
+  const dir = folderOf(s.root, "run-1");
+  mkdirSync(dir, { recursive: true });
+  // A line long enough that the path's 库 starts one byte before the follower's first 1 MiB chunk ends.
+  const start = (pad: string) => `${JSON.stringify({ type: "x", pad })}\n${JSON.stringify({ type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "reports/库存.md" } })}\n`;
+  const at = Buffer.from(start("")).indexOf(Buffer.from("库"));
+  writeFileSync(join(dir, "events.jsonl"), `${start("a".repeat((1 << 20) - 1 - at))}${JSON.stringify({ type: "tool_execution_end", toolCallId: "t1", toolName: "write" })}\n`);
+  expect(readFileSync(join(dir, "events.jsonl")).subarray((1 << 20) - 1, (1 << 20) + 2).toString()).toBe("库");
+  s.run("run-1", { task: "stock" });
+  await eventually(() => s.card(FILE)?.files, (files) => files !== undefined);
+  expect(s.card(FILE)?.files).toEqual(["reports/库存.md"]);
 });
 
 it("names a run's file by its start, its helper and its run, the helper's name as it was given, and leaves out a name too long", () => {
@@ -352,81 +327,6 @@ it("cuts a card's words where the whole file would pass what the board reads", (
   expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(CARD_MAX_BYTES);
   expect(raw.endsWith("…\n")).toBe(true);
   expect(readCard("x-subagent-r.md", raw)).toMatchObject({ name: "long", face: 3, state: "working" });
-});
-
-it("lists what a helper wrote and read as each of the four tools' calls ends well, each once, first first, while it works", async () => {
-  const s = session();
-  const run = runDir(s.cwd, "run-1");
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const card = () => s.card("20261105-093000-helper-subagent-run-1.md");
-  const call = (id: string, toolName: string, args: Record<string, unknown>, isError = false) => {
-    run.event({ type: "tool_execution_start", toolCallId: id, toolName, args });
-    run.event({ type: "tool_execution_end", toolCallId: id, toolName, result: {}, isError });
-  };
-  call("t1", "write", { path: "reports/rivals.md", content: "#" });
-  await eventually(card, (one) => one?.files?.length === 1);
-  call("t2", "fetch_content", { urls: ["https://www.amazon.com/dp/B0EXAMPLE1", "https://sellercentral.amazon.com/help"] });
-  call("t3", "read", { path: `${s.cwd}/data/orders.csv` });
-  call("t4", "edit", { path: "./reports/rivals.md", edits: [] });
-  call("t5", "write", { path: "reports/fail.md" }, true);
-  call("t6", "bash", { command: "echo hi > reports/by-command.md" });
-  call("t7", "read", { path: "/etc/hosts" });
-  call("t8", "fetch_content", { url: "https://www.amazon.com/dp/B0EXAMPLE1" });
-  call("t9", "write", { path: "reports/prices.csv" });
-  const now = await eventually(card, (one) => one?.files?.length === 2);
-  expect([now?.state, now?.files, now?.reads]).toEqual(["working", ["reports/rivals.md", "reports/prices.csv"], ["https://www.amazon.com/dp/B0EXAMPLE1", "https://sellercentral.amazon.com/help", "data/orders.csv"]]);
-  // A call cut by the run's end has no end line, and lists nothing.
-  run.event({ type: "tool_execution_start", toolCallId: "t10", toolName: "write", args: { path: "reports/cut.md" } });
-  s.complete({ id: "run-1", state: "stopped", stopped: true, durationMs: 1000 });
-  expect([card()?.state, card()?.files, card()?.reads?.length]).toEqual(["stopped", ["reports/rivals.md", "reports/prices.csv"], 3]);
-});
-
-it("reads the run's log once more at its end, so a call that ended just before is on the card", () => {
-  const s = session();
-  const run = runDir(s.cwd, "run-1");
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "out.md" } });
-  run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "write", isError: false });
-  s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000 });
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ state: "done", files: ["out.md"] });
-});
-
-it("takes from the helper's session file what it wrote and read after its log stopped at its bound", () => {
-  const s = session();
-  const run = runDir(s.cwd, "run-1");
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "first.md" } });
-  run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "write" });
-  run.event({ type: "subagent.events.truncated", maxBytes: 52428800 });
-  const said = (message: Record<string, unknown>) => JSON.stringify({ type: "message", message });
-  const sessionFile = join(run.dir, "child.jsonl");
-  writeFileSync(sessionFile, [
-    JSON.stringify({ type: "session", cwd: s.cwd }),
-    said({ role: "assistant", content: [{ type: "toolCall", id: "t1", name: "write", arguments: { path: "first.md" } }, { type: "toolCall", id: "t2", name: "write", arguments: { path: "late.md" } }] }),
-    said({ role: "toolResult", toolCallId: "t1", toolName: "write", isError: false }),
-    said({ role: "toolResult", toolCallId: "t2", toolName: "write", isError: false }),
-    said({ role: "assistant", content: [{ type: "toolCall", id: "t3", name: "fetch_content", arguments: { url: "https://example.com/a" } }, { type: "toolCall", id: "t4", name: "write", arguments: { path: "failed.md" } }] }),
-    said({ role: "toolResult", toolCallId: "t3", toolName: "fetch_content", isError: false }),
-    said({ role: "toolResult", toolCallId: "t4", toolName: "write", isError: true }),
-  ].join("\n"));
-  s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000, results: [{ sessionFile }] });
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")).toMatchObject({ files: ["first.md", "late.md"], reads: ["https://example.com/a"] });
-});
-
-it("reads a name whole where a chunk's edge cuts one of its characters", () => {
-  const s = session();
-  const run = runDir(s.cwd, "run-1");
-  // A line long enough that the path's 库 starts one byte before the follower's first 1 MiB chunk ends.
-  const start = (pad: string) => `${JSON.stringify({ type: "x", pad })}\n${JSON.stringify({ type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "reports/库存.md" } })}\n`;
-  const at = Buffer.from(start("")).indexOf(Buffer.from("库"));
-  writeFileSync(join(run.dir, "events.jsonl"), `${start("a".repeat((1 << 20) - 1 - at))}${JSON.stringify({ type: "tool_execution_end", toolCallId: "t1", toolName: "write" })}\n`);
-  expect(readFileSync(join(run.dir, "events.jsonl")).subarray((1 << 20) - 1, (1 << 20) + 2).toString()).toBe("库");
-  s.call("c1", { task: "stock" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  expect(s.card("20261105-093000-helper-subagent-run-1.md")?.files).toEqual(["reports/库存.md"]);
 });
 
 it("names a file by its path in cx's folder, and lists none outside it nor any address that is not a web page's", () => {
@@ -506,84 +406,6 @@ it("copies a task a helper runs at the next job asked for and at the end of cx's
   expect(copied()).toEqual(["task-t1.md", "task-t2.md", "task-t3.md"]);
 });
 
-it("loads as pi loads it: the default export takes pi's events", () => {
-  const seen: string[] = [];
-  boardCardsDefault({ on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI);
-  expect(seen.sort()).toEqual([COMPLETE, STARTED, JOB, RUN, DUE, HELPER_NAME, "agent_end", "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "tool_call", "tool_call", "tool_result"].sort());
-});
-
-const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
-
-it("puts the report a finished run made first among a finished run's files, and none on a run paused, stopped or cut short", () => {
-  const results = [{ artifactPath: "/tenant/.pi/sessions/subagent-artifacts/run-1_helper_output.md" }];
-  const report = ".pi/sessions/subagent-artifacts/run-1_helper_output.md";
-  expect(withReport(["notes.md"], reportsOf({ state: "complete", results }), "/tenant")).toEqual({ files: [report, "notes.md"] });
-  expect(withReport([report], reportsOf({ state: "complete", results }), "/tenant")).toEqual({ files: [report] });
-  expect(withReport(undefined, reportsOf({ state: "complete", results: [{ savedOutputPath: "/tenant/out/brief.md", artifactPath: "/tenant/.pi/x.md" }] }), "/tenant")).toEqual({ files: ["out/brief.md"] });
-  for (const state of ["paused", "stopped", "failed"]) expect(withReport(["notes.md"], reportsOf({ state, results }), "/tenant")).toEqual({ files: ["notes.md"] });
-  expect(withReport(undefined, reportsOf({ state: "complete", timedOut: true, results }), "/tenant")).toEqual({});
-});
-
-it("reads a helper's steps from rpiv-todo's whole list, in its order: done, in work, not started; a deleted or empty one left out", () => {
-  expect(stepsOf(todo([
-    { id: 1, subject: "Read the reviews", status: "completed" },
-    { id: 2, subject: "Compare prices\nby country", activeForm: "Comparing prices", status: "in_progress" },
-    { id: 3, subject: "Old idea", status: "deleted" },
-    { id: 4, subject: "  ", status: "pending" },
-    { id: 5, subject: "Write the report", status: "pending" },
-    { id: 6, subject: "x".repeat(300), status: "pending" },
-  ]))).toEqual([
-    { words: "Read the reviews", state: "done" },
-    { words: "Compare prices", state: "now" },
-    { words: "Write the report", state: "todo" },
-    { words: `${"x".repeat(199)}…`, state: "todo" },
-  ]);
-  expect(stepsOf(todo([]))).toEqual([]);
-  // A refused call, or a result with no list, changes nothing.
-  expect(stepsOf(todo([{ id: 1, subject: "a", status: "pending" }], { error: "id 9 not found" }))).toBeUndefined();
-  expect(stepsOf({ content: [] })).toBeUndefined();
-  expect(stepsOf(undefined)).toBeUndefined();
-});
-
-it("keeps the first steps while they fit their bound", () => {
-  const steps = stepsOf(todo(Array.from({ length: 100 }, (_, n) => ({ id: n + 1, subject: `step ${n} ${"y".repeat(180)}`, status: "pending" }))))!;
-  expect(steps.length).toBeGreaterThan(20);
-  expect(steps.length).toBeLessThan(100);
-  expect(steps[0]!.words.startsWith("step 0 ")).toBe(true);
-  expect(Buffer.byteLength(JSON.stringify(steps))).toBeLessThanOrEqual(STEPS_MAX_BYTES);
-});
-
-it("puts a helper's steps on its card as each `todo` call ends well, and keeps them through its file and at its end", async () => {
-  const s = session();
-  const run = runDir(s.cwd, "run-1");
-  s.call("c1", { task: "compare rivals" });
-  s.started({ id: "run-1", toolCallId: "c1", asyncDir: run.dir });
-  const card = () => s.card("20261105-093000-helper-subagent-run-1.md");
-  const call = (id: string, result: unknown, isError = false, toolName = "todo") => {
-    run.event({ type: "tool_execution_start", toolCallId: id, toolName, args: {} });
-    run.event({ type: "tool_execution_end", toolCallId: id, toolName, result, isError });
-  };
-  call("t1", todo([{ id: 1, subject: "Read", status: "in_progress" }, { id: 2, subject: "Write", status: "pending" }]));
-  await eventually(card, (one) => one?.steps?.length === 2);
-  expect(card()?.steps).toEqual([{ words: "Read", state: "now" }, { words: "Write", state: "todo" }]);
-  // A refused call, an error, and another tool's result leave them as they are.
-  call("t2", todo([], { error: "bad" }));
-  call("t3", todo([{ id: 1, subject: "Lost", status: "pending" }]), true);
-  call("t4", todo([{ id: 1, subject: "Other", status: "pending" }]), false, "bash");
-  // The log is read in order: once a later call's file is on the card, the three before it were read.
-  run.event({ type: "tool_execution_start", toolCallId: "w1", toolName: "write", args: { path: "out.md" } });
-  run.event({ type: "tool_execution_end", toolCallId: "w1", toolName: "write", result: {}, isError: false });
-  await eventually(card, (one) => one?.files?.length === 1);
-  expect(card()?.steps).toEqual([{ words: "Read", state: "now" }, { words: "Write", state: "todo" }]);
-  call("t5", todo([{ id: 1, subject: "Read", status: "completed" }, { id: 2, subject: "Write", status: "in_progress" }]));
-  await eventually(card, (one) => one?.steps?.[0]?.state === "done");
-  expect(card()?.steps).toEqual([{ words: "Read", state: "done" }, { words: "Write", state: "now" }]);
-  s.complete({ id: "run-1", state: "complete", success: true, durationMs: 1000 });
-  expect([card()?.state, card()?.steps]).toEqual(["done", [{ words: "Read", state: "done" }, { words: "Write", state: "now" }]]);
-  // An empty list writes no line.
-  expect(cardText({ file: "x.md", name: "x", face: 0, state: "working", at: T0, run: "x", task: "t", steps: [] })).not.toMatch(/^steps:/m);
-});
-
 it("tells cx the run of the card a seller's message was written on, read from the board's own mark, where two cards bear one name", () => {
   const s = session();
   s.start();
@@ -609,24 +431,6 @@ it("tells cx the run of the card a seller's message was written on, read from th
   ]);
 });
 
-it("keeps a helper's steps when it goes on, paused, done or failed, until it lists its steps again", async () => {
-  for (const ended of ["done", "failed", "paused"] as const) {
-    const s = session();
-    s.start();
-    const file = "20261105-093000-subagent-run-1.md";
-    mkdirSync(s.tab, { recursive: true });
-    writeFileSync(join(s.tab, file), cardText({ file, name: "Rivals", face: 0, state: ended, at: T0, run: "run-1", task: "t", steps: [{ words: "Read", state: "done" }, { words: "Write", state: "now" }] }));
-    s.call("c2", { action: "resume", id: "run-1", message: "go on" });
-    const run = runDir(s.cwd, "run-2");
-    s.started({ id: "run-2", asyncDir: run.dir });
-    expect([ended, s.card(file)?.state, s.card(file)?.run, s.card(file)?.steps]).toEqual([ended, "working", "run-2", [{ words: "Read", state: "done" }, { words: "Write", state: "now" }]]);
-    run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "todo", args: {} });
-    run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "todo", result: todo([{ id: 1, subject: "Add Japan", status: "in_progress" }]), isError: false });
-    expect(await eventually(() => s.card(file)?.steps, (steps) => steps?.length === 1)).toEqual([{ words: "Add Japan", state: "now" }]);
-    s.result("c2");
-  }
-});
-
 it("reads a card with no state as done, as the page does: a press it cannot do writes it back done, not at work", () => {
   const s = session();
   s.start();
@@ -638,66 +442,7 @@ it("reads a card with no state as done, as the page does: a press it cannot do w
   expect(readFileSync(join(s.tab, file), "utf8")).not.toMatch(/^press: /m);
 });
 
-it("names as starter the person whose pi writes a helper's card, on every write, whatever id the card held", () => {
-  const s = session(["acct-ann"]);
-  s.call("c1", { task: "lost" });
-  s.started({ id: "run-lost", toolCallId: "c1", asyncDir: join(s.cwd, "runs", "run-lost") });
-  s.result("c1");
-  const [name] = s.files();
-  // The card as an import or a hand left it, naming another member.
-  const file = join(s.tab, name!);
-  writeFileSync(file, readFileSync(file, "utf8").replace('startedBy: "acct-ann"', 'startedBy: "acct-bob"'));
-  expect(s.card(name!)?.startedBy).toBe("acct-bob");
-  s.start();
-  expect([s.card(name!)?.state, s.card(name!)?.startedBy]).toEqual(["off", "acct-ann"]);
-});
-
-it("names a helper as the package that brings it says on the bus, heard before or after the session's start, and at its job's start", () => {
-  const s = session();
-  const title = { zh: "Buy Box 帮手", en: "Buy Box helper" };
-  // Heard before this package's start: the file is made at the start, so the card stands before the helper's first job.
-  s.bus.emit(HELPER_NAME, { agent: "buy-box", title });
-  s.start();
-  expect(s.helper("buy-box")).toMatch(/^title: {"zh":"Buy Box 帮手","en":"Buy Box helper"}$/m);
-  // A file written with the bare name at a job's start takes the name when it is heard.
-  s.started({ id: "run-1", agent: "guard", toolCallId: "call-1" });
-  expect(s.helper("guard")).toMatch(/^title: "guard"$/m);
-  s.bus.emit(HELPER_NAME, { agent: "guard", title: { zh: "守护", en: "Guard" } });
-  expect(s.helper("guard")).toMatch(/^title: {"zh":"守护","en":"Guard"}$/m);
-  // A name heard first is written when the helper's first job makes its file; one with no name in both languages is not heard.
-  s.bus.emit(HELPER_NAME, { agent: "late", title: { zh: "迟到" } });
-  s.started({ id: "run-2", agent: "late", toolCallId: "call-2" });
-  expect(s.helper("late")).toMatch(/^title: "late"$/m);
-});
-
-it("a job a scheduled task started is titled with the task's name; one with no name given keeps the task's first line, as one cx hands out does", () => {
-  const s = session();
-  s.start();
-  s.bus.emit(JOB, { toolCallId: "rpc-spawn-1", task: "Buy Box check of B0EXAMPLE1.\nSay who holds it.", name: "Buy Box guard" });
-  s.started({ id: "run-1", agent: "buy-box", toolCallId: "rpc-spawn-1" });
-  s.bus.emit(JOB, { toolCallId: "rpc-spawn-2", task: "Buy Box check of B0EXAMPLE2.\nSay who holds it." });
-  s.clock.at += 1000;
-  s.started({ id: "run-2", agent: "buy-box", toolCallId: "rpc-spawn-2" });
-  s.call("call-3", { agent: "helper", task: "Compare rivals' titles.\nList three." });
-  s.clock.at += 1000;
-  s.started({ id: "run-3", agent: "helper", toolCallId: "call-3" });
-  const names = Object.fromEntries(s.files().map((file) => [s.card(file)!.run, s.card(file)!.name]));
-  expect(names).toEqual({ "run-1": "Buy Box guard", "run-2": "Buy Box check of B0EXAMPLE2.", "run-3": "Compare rivals' titles." });
-});
-
-it("a job's card made before keeps its title: a name the seller gave it, or a run started before the task's name was handed", () => {
-  const s = session();
-  s.start();
-  s.bus.emit(JOB, { toolCallId: "rpc-spawn-1", task: "Buy Box check of B0EXAMPLE1." });
-  s.started({ id: "run-1", agent: "buy-box", toolCallId: "rpc-spawn-1" });
-  const [file] = s.files();
-  writeFileSync(join(s.tab, file!), readFileSync(join(s.tab, file!), "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("My guard")}`));
-  s.bus.emit(JOB, { toolCallId: "rpc-spawn-1", task: "Buy Box check of B0EXAMPLE1.", name: "Buy Box guard" });
-  s.started({ id: "run-1", agent: "buy-box", toolCallId: "rpc-spawn-1" });
-  expect(s.card(file!)).toMatchObject({ run: "run-1", name: "My guard" });
-});
-
-it("draws a card from any source of runs, not pi-subagents' alone: its start, its tools' calls, a press and its end", async () => {
+it("draws a card from any source of runs: its start, its tools' calls, a press and its end", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "cx-subagents-runs-"));
   scratches.push(cwd);
   mkdirSync(join(cwd, "board", "acct_1"), { recursive: true });
@@ -741,6 +486,167 @@ it("draws a card from any source of runs, not pi-subagents' alone: its start, it
   await eventually(() => pressed, (all) => all.length > 0);
   expect(pressed).toEqual(["pause r1"]);
 
-  end!({ run: "r1", state: "done", at: T0 + 90_000, reports: [join(cwd, "out", "titles-report.md")], sessions: [] });
+  end!({ run: "r1", state: "done", at: T0 + 90_000, reports: [join(cwd, "out", "titles-report.md")] });
   expect(card()).toMatchObject({ state: "done", took: 90, files: ["out/titles-report.md", "titles.md"] });
+});
+
+it("loads as pi loads it: the default export takes pi's events, and draws nothing in a helper's own pi", () => {
+  const seen: string[] = [];
+  const pi = { on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI;
+  boardCardsDefault(pi);
+  expect(seen.sort()).toEqual([RUN, DUE, HELPER_NAME, "agent_end", "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
+  seen.length = 0;
+  process.env["PI_SUBAGENT_CHILD"] = "1";
+  try { boardCardsDefault(pi); } finally { delete process.env["PI_SUBAGENT_CHILD"]; }
+  expect(seen).toEqual([]);
+});
+
+const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
+
+it("puts the report a finished run made first among its files, each once", () => {
+  const report = "/tenant/.pi/cx-helpers/runs/run-1/result.md";
+  expect(withReport(["notes.md"], [report], "/tenant")).toEqual({ files: [".pi/cx-helpers/runs/run-1/result.md", "notes.md"] });
+  expect(withReport([".pi/cx-helpers/runs/run-1/result.md"], [report], "/tenant")).toEqual({ files: [".pi/cx-helpers/runs/run-1/result.md"] });
+  expect(withReport(["notes.md"], [], "/tenant")).toEqual({ files: ["notes.md"] });
+  expect(withReport(undefined, [], "/tenant")).toEqual({});
+});
+
+it("puts a helper's steps on its card as each `todo` call ends well, and keeps them through its file and at its end", async () => {
+  const s = session();
+  s.start();
+  const run = s.run("run-1");
+  const card = () => s.card(FILE);
+  const call = (id: string, result: unknown, isError = false, toolName = "todo") => {
+    run.event({ type: "tool_execution_start", toolCallId: id, toolName, args: {} });
+    run.event({ type: "tool_execution_end", toolCallId: id, toolName, result, isError });
+  };
+  call("t1", todo([{ id: 1, subject: "Read", status: "in_progress" }, { id: 2, subject: "Write", status: "pending" }]));
+  await eventually(card, (one) => one?.steps?.length === 2);
+  expect(card()?.steps).toEqual([{ words: "Read", state: "now" }, { words: "Write", state: "todo" }]);
+  // A refused call, an error, and another tool's result leave them as they are.
+  call("t2", todo([], { error: "bad" }));
+  call("t3", todo([{ id: 1, subject: "Lost", status: "pending" }]), true);
+  call("t4", todo([{ id: 1, subject: "Other", status: "pending" }]), false, "bash");
+  // The log is read in order: once a later call's file is on the card, the three before it were read.
+  run.event({ type: "tool_execution_start", toolCallId: "w1", toolName: "write", args: { path: "out.md" } });
+  run.event({ type: "tool_execution_end", toolCallId: "w1", toolName: "write", result: {}, isError: false });
+  await eventually(card, (one) => one?.files?.length === 1);
+  expect(card()?.steps).toEqual([{ words: "Read", state: "now" }, { words: "Write", state: "todo" }]);
+  call("t5", todo([{ id: 1, subject: "Read", status: "completed" }, { id: 2, subject: "Write", status: "in_progress" }]));
+  await eventually(card, (one) => one?.steps?.[0]?.state === "done");
+  s.end("run-1", "done", T0 + 1000);
+  expect([card()?.state, card()?.steps]).toEqual(["done", [{ words: "Read", state: "done" }, { words: "Write", state: "now" }]]);
+  // An empty list writes no line.
+  expect(cardText({ file: "x.md", name: "x", face: 0, state: "working", at: T0, run: "x", task: "t", steps: [] })).not.toMatch(/^steps:/m);
+});
+
+it("tells cx which card a helper's question comes from, once a message, so the conversation reads the same each time", () => {
+  const s = session();
+  s.start();
+  s.run("run-1", { task: "Rivals\nCompare." });
+  const asked = { role: "custom", customType: QUESTION, timestamp: 5, content: "Helper run run-1 (helper) asks you: with shipping?", details: { run: "run-1" } };
+  const read = () => String(s.context([asked])[0]!["content"]).split("\n\n").at(-1);
+  expect(read()).toBe("(On the seller's board this helper is the card “Rivals”.)");
+  const file = join(s.tab, FILE);
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("Renamed")}`));
+  expect(read()).toBe("(On the seller's board this helper is the card “Rivals”.)");
+});
+
+it("keeps a helper's steps when it goes on, paused, done or failed, until it lists its steps again", async () => {
+  for (const ended of ["done", "failed", "paused"] as const) {
+    const s = session();
+    s.start();
+    const run = s.run("run-1");
+    run.event({ type: "tool_execution_start", toolCallId: "t0", toolName: "todo", args: {} });
+    run.event({ type: "tool_execution_end", toolCallId: "t0", toolName: "todo", result: todo([{ id: 1, subject: "Read", status: "completed" }, { id: 2, subject: "Write", status: "in_progress" }]), isError: false });
+    await eventually(() => s.card(FILE)?.steps, (steps) => steps?.length === 2);
+    s.end("run-1", ended, T0 + 1000);
+    s.again("run-1", T0 + 60_000);
+    expect([ended, s.card(FILE)?.state, s.card(FILE)?.run, s.card(FILE)?.steps]).toEqual([ended, "working", "run-1", [{ words: "Read", state: "done" }, { words: "Write", state: "now" }]]);
+    run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "todo", args: {} });
+    run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "todo", result: todo([{ id: 1, subject: "Add Japan", status: "in_progress" }]), isError: false });
+    expect(await eventually(() => s.card(FILE)?.steps, (steps) => steps?.length === 1)).toEqual([{ words: "Add Japan", state: "now" }]);
+  }
+});
+
+it("names as starter the person whose pi writes a helper's card, on every write, whatever id the card held", () => {
+  const s = session(["acct-ann"]);
+  s.start();
+  s.run("run-1");
+  const file = join(s.tab, FILE);
+  // The card as an import or a hand left it, naming another member.
+  writeFileSync(file, readFileSync(file, "utf8").replace('startedBy: "acct-ann"', 'startedBy: "acct-bob"'));
+  expect(s.card(FILE)?.startedBy).toBe("acct-bob");
+  s.end("run-1", "done", T0 + 1000);
+  expect([s.card(FILE)?.state, s.card(FILE)?.startedBy]).toEqual(["done", "acct-ann"]);
+});
+
+it("names a helper as the package that brings it says on the bus, heard before or after the session's start, and at its job's start", () => {
+  const s = session();
+  const title = { zh: "Buy Box 帮手", en: "Buy Box helper" };
+  // Heard before this package's start: the file is made at the start, so the card stands before the helper's first job.
+  s.bus.emit(HELPER_NAME, { agent: "buy-box", title });
+  s.start();
+  expect(s.helper("buy-box")).toMatch(/^title: {"zh":"Buy Box 帮手","en":"Buy Box helper"}$/m);
+  // A file written with the bare name at a job's start takes the name when it is heard.
+  s.run("run-1", { agent: "guard" });
+  expect(s.helper("guard")).toMatch(/^title: "guard"$/m);
+  s.bus.emit(HELPER_NAME, { agent: "guard", title: { zh: "守护", en: "Guard" } });
+  expect(s.helper("guard")).toMatch(/^title: {"zh":"守护","en":"Guard"}$/m);
+  // One with no name in both languages is not heard.
+  s.bus.emit(HELPER_NAME, { agent: "late", title: { zh: "迟到" } });
+  s.run("run-2", { agent: "late" });
+  expect(s.helper("late")).toMatch(/^title: "late"$/m);
+});
+
+it("titles a job a scheduled task started with the task's name; one with no name given keeps the task's first line, as one cx hands out does", () => {
+  const s = session();
+  s.start();
+  s.run("run-1", { agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.\nSay who holds it.", title: "Buy Box guard" });
+  s.clock.at += 1000;
+  s.run("run-2", { agent: "buy-box", task: "Buy Box check of B0EXAMPLE2.\nSay who holds it." });
+  s.clock.at += 1000;
+  s.run("run-3", { agent: "helper", task: "Compare rivals' titles.\nList three." });
+  const names = Object.fromEntries(s.files().map((file) => [s.card(file)!.run, s.card(file)!.name]));
+  expect(names).toEqual({ "run-1": "Buy Box guard", "run-2": "Buy Box check of B0EXAMPLE2.", "run-3": "Compare rivals' titles." });
+});
+
+it("keeps the title a seller gave a card when its run starts again", () => {
+  const s = session();
+  s.start();
+  s.run("run-1", { agent: "buy-box", task: "Buy Box check of B0EXAMPLE1." });
+  const [file] = s.files();
+  writeFileSync(join(s.tab, file!), readFileSync(join(s.tab, file!), "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("My guard")}`));
+  s.end("run-1", "paused", T0 + 1000);
+  s.again("run-1", T0 + 2000);
+  expect(s.card(file!)).toMatchObject({ run: "run-1", name: "My guard", state: "working" });
+});
+
+it("reads a helper's steps from rpiv-todo's whole list, in its order: done, in work, not started; a deleted or empty one left out", () => {
+  expect(stepsOf(todo([
+    { id: 1, subject: "Read the reviews", status: "completed" },
+    { id: 2, subject: "Compare prices\nby country", activeForm: "Comparing prices", status: "in_progress" },
+    { id: 3, subject: "Old idea", status: "deleted" },
+    { id: 4, subject: "  ", status: "pending" },
+    { id: 5, subject: "Write the report", status: "pending" },
+    { id: 6, subject: "x".repeat(300), status: "pending" },
+  ]))).toEqual([
+    { words: "Read the reviews", state: "done" },
+    { words: "Compare prices", state: "now" },
+    { words: "Write the report", state: "todo" },
+    { words: `${"x".repeat(199)}…`, state: "todo" },
+  ]);
+  expect(stepsOf(todo([]))).toEqual([]);
+  // A refused call, or a result with no list, changes nothing.
+  expect(stepsOf(todo([{ id: 1, subject: "a", status: "pending" }], { error: "id 9 not found" }))).toBeUndefined();
+  expect(stepsOf({ content: [] })).toBeUndefined();
+  expect(stepsOf(undefined)).toBeUndefined();
+});
+
+it("keeps the first steps while they fit their bound", () => {
+  const steps = stepsOf(todo(Array.from({ length: 100 }, (_, n) => ({ id: n + 1, subject: `step ${n} ${"y".repeat(180)}`, status: "pending" }))))!;
+  expect(steps.length).toBeGreaterThan(20);
+  expect(steps.length).toBeLessThan(100);
+  expect(steps[0]!.words.startsWith("step 0 ")).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(steps))).toBeLessThanOrEqual(STEPS_MAX_BYTES);
 });

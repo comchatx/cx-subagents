@@ -77,7 +77,7 @@ it("writes a helper's file once, keeping the one its package wrote, and reads th
   expect(ensureHelper(p.tab, "buy-box", () => 9, Date.UTC(2026, 11, 14))).toBe(7);
   expect(readFileSync(join(p.tab, "agent-buy-box.md"), "utf8")).toContain("Ask me first.");
   expect([helperFaces(p.tab).sort(), faceOf('---\nkind: "agent"\nface: 2\n---\n'), faceOf("---\nface: 2\n---\n"), faceOf("no head")]).toEqual([[3, 7], 2, undefined, undefined]);
-  // A name pi-subagents would not take gets no file.
+  // A name no agent file could carry gets no file.
   expect(ensureHelper(p.tab, "../x", () => 1, 0)).toBeUndefined();
 });
 

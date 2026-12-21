@@ -1,0 +1,194 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { alive, claim, clearStale, holder, line, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
+import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
+
+const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
+const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "FAKE_PI_EXIT", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR"] as const;
+const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+let cwd = "";
+let log = "";
+
+beforeEach(() => {
+  cwd = realpathSync(mkdtempSync(join(tmpdir(), "cx-helper-runner-")));
+  log = join(cwd, "fake.log");
+  mkdirSync(join(cwd, "agent"), { recursive: true });
+  mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+  for (const name of ["helper", "lister"]) writeFileSync(join(cwd, ".pi", "agents", `${name}.md`), `---\nname: ${name}\ndescription: Does one part\ninheritSkills: false\n---\nDo the task.\n`);
+  process.env["PI_CODING_AGENT_DIR"] = join(cwd, "agent");
+  process.env["FAKE_PI_LOG"] = log;
+});
+afterEach(async () => {
+  // Every runner a test started has ended, or is ended here, before its folder goes.
+  const runs = join(rootOf(cwd), "runs");
+  for (const run of existsSync(runs) ? readdirSync(runs) : []) {
+    const pid = readStatus(runDir(rootOf(cwd), run))?.pid;
+    if (typeof pid === "number") try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+  }
+  for (const key of KEYS) { if (kept[key] === undefined) delete process.env[key]; else process.env[key] = kept[key]; }
+  await new Promise((done) => setTimeout(done, 50));
+  rmSync(cwd, { recursive: true, force: true });
+});
+
+const asked = (over: Partial<Asked> = {}): Asked => ({ cwd, agent: "helper", task: "Check the titles.", owner: "acct_1", cli: FAKE, ...over });
+const script = (turns: readonly Record<string, unknown>[]): void => { process.env["FAKE_PI_SCRIPT"] = JSON.stringify(turns); };
+const status = (run: string) => readStatus(runDir(rootOf(cwd), run)) ?? {};
+const logged = (): Record<string, unknown>[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter((one) => one !== "").map((one) => JSON.parse(one) as Record<string, unknown>) : []);
+
+async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15_000): Promise<T> {
+  const end = Date.now() + boundMs;
+  for (;;) {
+    const value = read();
+    if (test(value)) return value;
+    if (Date.now() > end) throw new Error(`not so within ${boundMs} ms: ${JSON.stringify(value)}`);
+    await new Promise((done) => setTimeout(done, 25));
+  }
+}
+const ended = (run: string) => until(() => status(run), (one) => one["endedAt"] !== undefined && !alive(one["pid"]));
+const started = (done: ReturnType<typeof start>): string => { if (!done.ok) throw new Error(done.words); return done.run; };
+
+it("runs a job in a runner of its own: the helper's pi on the run's session, its tools' calls kept, its last words the result", async () => {
+  script([{ tools: [{ id: "t1", name: "write", args: { path: "a.md" } }], say: "Three titles are thin." }]);
+  const done = start(asked());
+  expect(done).toMatchObject({ ok: true, words: expect.stringContaining("正在处理") });
+  const run = started(done);
+  const end = await ended(run);
+  const dir = runDir(rootOf(cwd), run);
+  expect(end).toMatchObject({ run, agent: "helper", owner: "acct_1", state: "done", result: "result.md" });
+  expect(end["startedAt"]).toBe(end["firstAt"]);
+  expect(readFileSync(join(dir, "result.md"), "utf8")).toBe("Three titles are thin.\n");
+  const kinds = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((one) => (JSON.parse(one) as { type: string }).type);
+  expect(kinds).toEqual(["agent_start", "tool_execution_start", "tool_execution_end", "agent_end"]);
+  // Started as pi in RPC mode, the helper's own words appended, no skills where the helper takes none, on its own session; marked a helper's pi.
+  const [first] = logged();
+  const argv = first!["started"] as string[];
+  expect(argv.slice(0, 2)).toEqual(["--mode", "rpc"]);
+  expect(argv).toEqual(expect.arrayContaining(["--append-system-prompt", join(dir, "agent.md"), "--no-skills", "--session-dir", join(dir, "session"), "--session-id", run]));
+  expect(argv).not.toContain("--no-context-files");
+  expect(argv).not.toContain("--fork");
+  expect([first!["child"], first!["run"]]).toEqual(["1", dir]);
+  expect(readFileSync(join(dir, "agent.md"), "utf8")).toBe("Do the task.\n");
+  expect(holder(rootOf(cwd), "helper")).toBeUndefined();
+}, 30_000);
+
+it("takes one job a helper at a time: a second waits its turn, 排队中, and starts when the first ends; another helper starts at once", async () => {
+  script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "one" }, { say: "two" }, { say: "three" }]);
+  const one = started(start(asked({ task: "ONE" })));
+  const two = start(asked({ task: "TWO" }));
+  expect(two).toMatchObject({ ok: true, words: expect.stringContaining("排队中") });
+  const other = started(start(asked({ agent: "lister", task: "OTHER" })));
+  expect(status(started(two))["state"]).toBe("queued");
+  expect(line(rootOf(cwd), "helper")).toEqual([started(two)]);
+  await until(() => status(other)["state"], (state) => state === "working" || state === "done");
+  expect(status(one)["state"]).toBe("working");
+  const second = await ended(started(two));
+  expect(second["state"]).toBe("done");
+  expect(second["startedAt"]).toBeGreaterThanOrEqual(status(one)["endedAt"] as number);
+}, 30_000);
+
+it("takes cx's words into a run at work at its next step, and goes on with a run that ended on the same run, its time added", async () => {
+  script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "first" }, { say: "again" }]);
+  const run = started(start(asked()));
+  await until(() => status(run)["state"], (state) => state === "working");
+  await until(logged, (lines) => lines.some((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt"));
+  expect(message(cwd, run, "Add Japan.")).toMatchObject({ ok: true });
+  const first = await ended(run);
+  expect(logged().map((one) => one["command"] as { type?: string; message?: string } | undefined).filter((one) => one?.type === "steer")).toEqual([{ type: "steer", message: "Add Japan." }]);
+  const again = message(cwd, run, "Now the UK.");
+  expect(again).toMatchObject({ ok: true, run, words: expect.stringContaining("正在处理") });
+  await until(() => status(run)["startedAt"], (at) => at !== first["startedAt"]);
+  const second = await ended(run);
+  expect(second).toMatchObject({ state: "done", firstAt: first["firstAt"] });
+  expect(second["ran"] as number).toBeGreaterThanOrEqual(first["ran"] as number);
+  expect(readFileSync(join(runDir(rootOf(cwd), run), "result.md"), "utf8")).toBe("again\n");
+  // The second start reopened the run's session, under the same id, and was given the words as its prompt.
+  const starts = logged().filter((one) => one["started"] !== undefined).map((one) => one["started"] as string[]);
+  expect(starts.map((argv) => argv[argv.indexOf("--session-id") + 1])).toEqual([run, run]);
+  expect(logged().filter((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt").map((one) => (one["command"] as { message: string }).message)).toEqual(["Check the titles.", "Now the UK."]);
+}, 30_000);
+
+it("pauses a run at work at its next step, stops one waiting its turn at once, and does not go on with a stopped run", async () => {
+  script([{ tools: [{ id: "t1", name: "bash", ms: 10_000 }], say: "never" }]);
+  const run = started(start(asked()));
+  const queued = started(start(asked({ task: "later" })));
+  expect(stop(cwd, queued)).toBe(true);
+  expect(status(queued)["state"]).toBe("stopped");
+  expect(message(cwd, queued, "go on")).toMatchObject({ ok: false, words: expect.stringContaining("已停止") });
+  await until(() => status(run)["state"], (state) => state === "working");
+  await until(logged, (lines) => lines.some((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt"));
+  expect(pause(cwd, run)).toBe(true);
+  expect((await ended(run))["state"]).toBe("paused");
+  expect(standing(runDir(rootOf(cwd), run))).toBe(PAGE_STATE["paused"]);
+  expect([pause(cwd, run), stop(cwd, "no-such-run")]).toEqual([false, false]);
+  expect(stop(cwd, run)).toBe(true);
+  expect(status(run)["state"]).toBe("stopped");
+}, 30_000);
+
+it("ends a run failed, with pi's own last line, where the helper's pi ends or its model errs", async () => {
+  process.env["FAKE_PI_EXIT"] = "3";
+  const gone = await ended(started(start(asked())));
+  expect(gone).toMatchObject({ state: "failed", error: expect.stringContaining("code 3") });
+  delete process.env["FAKE_PI_EXIT"];
+  script([{ error: "429 quota" }]);
+  expect(await ended(started(start(asked())))).toMatchObject({ state: "failed", error: "429 quota" });
+}, 30_000);
+
+it("says once of a tool that stays open past its bound, and clears it when the tool ends", async () => {
+  process.env["CX_HELPER_OPEN_MS"] = "300";
+  script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "done" }]);
+  const run = started(start(asked()));
+  const open = await until(() => status(run)["open"] as { tool?: string; since?: number } | undefined, (one) => one !== undefined);
+  expect(open.tool).toBe("bash");
+  expect((await ended(run))["open"]).toBeUndefined();
+}, 30_000);
+
+it("lets a helper go whose run's runner is gone, marking the run off, so the next in its line starts", async () => {
+  script([{ say: "next" }]);
+  const root = rootOf(cwd);
+  const dead = 2 ** 22 + 12_345;
+  const cut = "20261105-093000-cut000";
+  mkdirSync(runDir(root, cut), { recursive: true });
+  writeStatus(runDir(root, cut), { run: cut, agent: "helper", owner: "acct_1", state: "working", pid: dead, startedAt: 1 });
+  expect(claim(root, "helper", cut)).toBe(true);
+  const next = started(start(asked()));
+  expect(status(cut)["state"]).toBe("off");
+  expect((await ended(next))["state"]).toBe("done");
+  // A claim taken and whose runner died before it said it works: let go, the run kept in the line.
+  const waiting = "20261105-093100-wait00";
+  mkdirSync(runDir(root, waiting), { recursive: true });
+  writeStatus(runDir(root, waiting), { run: waiting, agent: "helper", state: "queued", askedAt: 1 });
+  expect(claim(root, "helper", waiting)).toBe(true);
+  writeFileSync(join(root, "at-work", "helper", "pid"), String(dead));
+  clearStale(root, "helper");
+  expect([holder(root, "helper"), status(waiting)["state"]]).toEqual([undefined, "queued"]);
+}, 30_000);
+
+it("refuses a helper no plugin brings, naming the ones there are, and a helper whose plugin the seller switched off", async () => {
+  expect(start(asked({ agent: "nobody" }))).toEqual({ ok: false, words: "No helper is named nobody. The helpers this computer has: helper, lister." });
+  const pkg = join(cwd, "pkg");
+  mkdirSync(join(pkg, "agents"), { recursive: true });
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "cx-guard", "pi-subagents": { agents: ["./agents"] } }));
+  writeFileSync(join(pkg, "agents", "guard.md"), "---\nname: guard\ndescription: Guards\n---\nGuard.\n");
+  writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [{ source: pkg, extensions: [], skills: [], prompts: [], themes: [] }] }));
+  expect(start(asked({ agent: "guard" }))).toMatchObject({ ok: false, gone: { off: true } });
+  writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [pkg] }));
+  // On again, it starts; a pi that cannot start ends the run failed.
+  expect(await ended(started(start(asked({ agent: "guard", cli: join(cwd, "no-pi.mjs") }))))).toMatchObject({ state: "failed" });
+}, 30_000);
+
+it("reads the question a run waits on, and writes cx's answer beside it, the run then at work again", () => {
+  const dir = runDir(rootOf(cwd), "r1");
+  mkdirSync(join(dir, "asks"), { recursive: true });
+  writeStatus(dir, { run: "r1", agent: "helper", state: "working", pid: process.pid });
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "r1", agent: "helper" }));
+  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "progress_update", message: "half" }));
+  expect([openAsk(dir), standing(dir)]).toEqual([undefined, "正在处理"]);
+  writeFileSync(join(dir, "asks", "2.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?" }));
+  expect([openAsk(dir), standing(dir)]).toEqual([{ n: 2, message: "With shipping?" }, "等待 cx 回答"]);
+  expect(message(cwd, "r1", "Yes.")).toMatchObject({ ok: true });
+  expect(JSON.parse(readFileSync(join(dir, "asks", "2.answer.json"), "utf8"))).toMatchObject({ text: "Yes." });
+  expect([openAsk(dir), standing(dir)]).toEqual([undefined, "正在处理"]);
+  expect(message(cwd, "nothing", "x")).toEqual({ ok: false, words: "No helper run has the id nothing." });
+});
