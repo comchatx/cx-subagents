@@ -74,7 +74,8 @@ it("runs a job in a runner of its own: the helper's pi on the run's session, its
   expect(argv).not.toContain("--fork");
   expect([first!["child"], first!["run"]]).toEqual(["1", dir]);
   expect(readFileSync(join(dir, "agent.md"), "utf8")).toBe("Do the task.\n");
-  expect(holder(rootOf(cwd), "helper")).toBeUndefined();
+  // The runner lets its helper go just after it writes its end.
+  await until(() => holder(rootOf(cwd), "helper"), (one) => one === undefined);
 }, 30_000);
 
 it("takes one job a helper at a time: a second waits its turn, 排队中, and starts when the first ends; another helper starts at once", async () => {
