@@ -57,7 +57,7 @@ it("ships its extensions with the runner, its one helper, its page and the card 
 it("loads rpiv-todo's `todo` tool and the helper's folder in a helper alone: its helper names both files, which pi does not load for cx", async () => {
   const helper = readFileSync(join(ROOT, "agents", "helper.md"), "utf8");
   expect(/^subagentOnlyExtensions: (.*)$/m.exec(helper)?.[1]).toBe("../extensions/steps.ts, ../extensions/own-folder.ts");
-  expect(readFileSync(join(ROOT, "extensions", "steps.ts"), "utf8")).toMatch(/^export \{ default \} from "@juicesharp\/rpiv-todo";$/m);
+  expect(readFileSync(join(ROOT, "extensions", "steps.ts"), "utf8")).toMatch(/^import rpivTodo from "@juicesharp\/rpiv-todo";$/m);
   const { extensions } = await loaded();
   expect(extensions.extensions.flatMap((one) => [...one.tools.keys()])).not.toContain("todo");
   // cx's own words pass as typed: only a helper's first prompt is told its folder.

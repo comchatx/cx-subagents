@@ -1,8 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readCard, TAB, type ReadCard } from "../extensions/board-cards.js";
-import { Box, firstUser, scriptedModel, type Answer } from "./world.js";
+import { Box, firstUser, ROOT, scriptedModel, type Answer } from "./world.js";
 
 const PERSON = "acct_7Qm2";
 const boxes: Box[] = [];
@@ -31,7 +32,7 @@ async function eventually<T>(read: () => T, test: (value: T) => boolean, boundMs
   }
 }
 
-it("gives a helper alone rpiv-todo's `todo`, and puts the steps it keeps on its card as they change, kept at the end", async () => {
+async function stepsOnCard(packages: readonly string[]): Promise<void> {
   let turn = 0;
   const model = await scriptedModel((body, last) => {
     if (firstUser(body).includes("STEPS-TASK")) {
@@ -50,7 +51,7 @@ it("gives a helper alone rpiv-todo's `todo`, and puts the steps it keeps on its 
     return { role: "parent", answer: tool("helper_start", { agent: "helper", task: "STEPS-TASK: check the titles" }) };
   });
   closers.push(model.close);
-  const box = new Box(model.url);
+  const box = new Box(model.url, { packages });
   boxes.push(box);
   mkdirSync(join(box.home, "tenant", "board", PERSON), { recursive: true });
   const tab = join(box.home, "tenant", "board", PERSON, TAB);
@@ -63,5 +64,19 @@ it("gives a helper alone rpiv-todo's `todo`, and puts the steps it keeps on its 
 
   const asked = model.asked;
   expect(asked.filter((one) => one.role === "helper").every((one) => one.tools.includes("todo"))).toBe(true);
-  expect(asked.filter((one) => one.role === "parent").some((one) => one.tools.includes("todo"))).toBe(false);
+  // cx has a `todo` only where the seller installed rpiv-todo, as any package of theirs.
+  expect(asked.filter((one) => one.role === "parent").some((one) => one.tools.includes("todo"))).toBe(packages.length > 0);
+  expect(asked.filter((one) => one.role === "helper").every((one) => one.tools.filter((name) => name === "todo").length === 1)).toBe(true);
+}
+
+it("gives a helper alone rpiv-todo's `todo`, and puts the steps it keeps on its card as they change, kept at the end", async () => {
+  await stepsOnCard([]);
+}, 120_000);
+
+it("starts a helper beside the seller's own rpiv-todo, with one `todo`, the seller's, and the same steps on its card", async () => {
+  // The seller's copy, installed apart from this package's own, as `pi install` puts it: pi loads both in a helper.
+  const seller = realpathSync(mkdtempSync(join(tmpdir(), "seller-packages-")));
+  closers.push(async () => rmSync(seller, { recursive: true, force: true }));
+  for (const name of ["rpiv-todo", "rpiv-config"]) cpSync(join(ROOT, "node_modules", "@juicesharp", name), join(seller, "node_modules", "@juicesharp", name), { recursive: true });
+  await stepsOnCard([join(seller, "node_modules", "@juicesharp", "rpiv-todo")]);
 }, 120_000);
