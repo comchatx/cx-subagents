@@ -18,6 +18,22 @@ export const RUN_STATE = "cx-subagents:run:v1:state";
 export type EndState = "done" | "failed" | "stopped" | "paused" | "timeout";
 export type RunState = { readonly version: 1; readonly key: string; readonly agent: string; readonly state: "waiting" | "running" | "not-started" | EndState; readonly at: number; readonly started?: number };
 
+/**
+ * cx-schedule's word that a task is due, `{ version: 1, key, name?, prompt }`, its contract and its names. A prompt whose first line is
+ * `helper: <agent>` is taken here: the request comes back with `taken: { by }`, and the rest of the prompt is the helper's job. Any other
+ * is left as it came, and cx-schedule gives it to cx. The states of a job taken from either event are said on both channels, `RUN_STATE`
+ * and cx-schedule's `DUE_STATE`, with `by` the helper that runs it.
+ */
+export const DUE = "cx-schedule:due:v1";
+export const DUE_STATE = "cx-schedule:run:v1:state";
+export type DueRequest = { readonly version: 1; readonly key: string; readonly name?: string; readonly prompt: string; taken?: { readonly by: string } };
+const NAMED = /^helper:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*\r?\n([\s\S]*\S[\s\S]*)$/;
+/** The helper a prompt names on its first line and the task after it; none where it names none. */
+export function namedHelper(prompt: unknown): { readonly agent: string; readonly task: string } | undefined {
+  const named = typeof prompt === "string" ? NAMED.exec(prompt) : null;
+  return named === null ? undefined : { agent: named[1]!, task: named[2]!.replace(/^\s+/, "") };
+}
+
 /** A run's end as pi-subagents reports it: at its time limit, paused, stopped, done, or else failed. */
 export function endState(event: Record<string, unknown>): EndState {
   const state = typeof event["state"] === "string" ? event["state"] : undefined;
@@ -221,7 +237,9 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
   const onItsWay = (key: string): boolean =>
     [...line.values()].some((jobs) => jobs.some((one) => one.key === key)) || [...keyOf.values()].some((one) => one.key === key) || [...jobOfRun.values()].some((one) => one.job.key === key);
   const report = (job: Waiting, state: RunState["state"], at: number, started?: number): void => {
-    pi.events.emit(RUN_STATE, { version: 1, key: job.key, agent: job.agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState);
+    const said = { version: 1, key: job.key, agent: job.agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState;
+    pi.events.emit(RUN_STATE, said);
+    pi.events.emit(DUE_STATE, { ...said, by: job.agent });
   };
   const tell = (job: Waiting, reason: string, off?: string): void => {
     pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, reason, off), display: false }, { triggerTurn: true, deliverAs: "followUp" });
@@ -377,19 +395,29 @@ export function oneJob(pi: ExtensionAPI, bounds: Bounds = {}): void {
     setTimeout(() => { for (const agent of [...line.keys()]) void kick(agent); }, 0);
   });
 
+  const take = (agent: string, task: string, key: string, given: unknown): void => {
+    // A task has one occurrence at a time: one still waiting, being started or at work stands, and this one is not started.
+    if (onItsWay(key)) { void kick(agent); return; }
+    const name = text(given)?.trim();
+    const job = { key, agent, task, since: Date.now(), ...(name === undefined ? {} : { name }) };
+    line.set(agent, [...waiting(agent), job]);
+    report(job, "waiting", job.since);
+    void kick(agent);
+  };
   pi.events.on(RUN, (data) => {
     const request = data as RunRequest;
     const agent = agentName(request?.agent);
     if (request?.version !== 1 || agent === undefined || typeof request.task !== "string") return;
     request.taken = true;
-    const key = text(request.key) ?? request.task;
-    // A task has one occurrence at a time: one still waiting, being started or at work stands, and this one is not started.
-    if (onItsWay(key)) { void kick(agent); return; }
-    const name = text(request.name)?.trim();
-    const job = { key, agent, task: request.task, since: Date.now(), ...(name === undefined ? {} : { name }) };
-    line.set(agent, [...waiting(agent), job]);
-    report(job, "waiting", job.since);
-    void kick(agent);
+    take(agent, request.task, text(request.key) ?? request.task, request.name);
+  });
+  // A run reaches this package by one of the two events, as the installed cx-schedule sends one or the other: nothing is taken twice.
+  pi.events.on(DUE, (data) => {
+    const request = data as DueRequest;
+    const named = request?.version === 1 && typeof request.key === "string" ? namedHelper(request.prompt) : undefined;
+    if (named === undefined) return;
+    request.taken = { by: "cx-subagents" };
+    take(named.agent, named.task, request.key, request.name);
   });
 
   pi.on("session_shutdown", () => { holding.clear(); holder.clear(); line.clear(); keyOf.clear(); jobOfRun.clear(); refusals.clear(); });

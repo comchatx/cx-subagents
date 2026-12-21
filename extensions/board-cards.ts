@@ -2,7 +2,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, rea
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { copyTasks, ensureHelper, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
-import { endState, GENERAL, JOB, RUN, RUN_STATE } from "./one-job.js";
+import { DUE, DUE_STATE, endState, GENERAL, JOB, RUN, RUN_STATE } from "./one-job.js";
 import { takeIn } from "./take-in.js";
 
 export { endState };
@@ -625,7 +625,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   const unfollow = (run: string): void => { followers.get(run)?.stop(); followers.delete(run); cut.delete(run); };
 
   /**
-   * Each helper's facts as last said on the bus, by name: a helper's title and face go to cx-schedule (`RUN_STATE`, with no task) at each
+   * Each helper's facts as last said on the bus, by name: a helper's title and face go to cx-schedule (`RUN_STATE` and `DUE_STATE`, with no task) at each
    * session start and when the helper's file is made or changed, so a task's row draws the face of a helper that has not run yet.
    */
   const told = new Map<string, string>();
@@ -635,11 +635,13 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       if (told.get(agent) === said) continue;
       told.set(agent, said);
       pi.events.emit(RUN_STATE, { version: 1, agent, helper });
+      pi.events.emit(DUE_STATE, { version: 1, by: agent, helper });
     }
   };
   /** The helpers' tasks copied again, once the session has read 定时任务's cards: at each job another package asks for, as well as at a change. */
   let copyNow: (() => void) | undefined;
   pi.events.on(RUN, () => { copyNow?.(); });
+  pi.events.on(DUE, () => { copyNow?.(); });
   // A task cx makes or changes in its turn: its copy at the turn's end, where the 后台任务 tab was not there to watch at the start.
   pi.on("agent_end", () => { copyNow?.(); });
 
