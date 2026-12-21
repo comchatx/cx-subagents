@@ -111,7 +111,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
         else if (ENDS.has(state) || state === "off") report(now.key, now.agent, state === "off" ? "failed" : state as RunState["state"], now.endedAt ?? Date.now(), now.startedAt);
       }
     }
-    if (ENDS.has(state) && now.endedAt !== undefined && once(join(dir, `told-${now.endedAt}`))) tell(END, endWords(run, now, dir), { run, state });
+    // A run a stop of the computer cut is told as an end too, once a cut: its leg's start names it, a cut run having no end time.
+    const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
+    if (told !== undefined && once(join(dir, told))) tell(END, endWords(run, now, dir), { run, state });
     if (now.open?.since !== undefined && once(join(dir, `open-${now.open.since}`))) {
       tell(OPEN, `Helper run ${run} (${now.agent ?? GENERAL}) has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }

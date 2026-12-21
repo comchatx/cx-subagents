@@ -201,6 +201,11 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   await until(() => alive(pid), (on) => !on);
   const one = cx();
   expect(status(cutRun)).toMatchObject({ state: "off" });
+  // cx is told the cut once, in the words helper_status gives for it.
+  const told = await until(() => one.sent.filter((sent) => sent.customType === END && sent.details?.["run"] === cutRun), (list) => list.length === 1);
+  expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run: cutRun, state: "off" } });
+  expect(told[0]!.content).toBe(`Helper run ${cutRun} (helper) ended: cx 的电脑关机，已中断.`);
+  expect((await one.call("helper_status", { run: cutRun })).content[0]!.text).toContain("cx 的电脑关机，已中断");
   await ended(nextRun);
   await until(() => one.widget.at(-1), (lines) => lines === undefined);
   // A scheduled job on the cut run's key is not held back by it.
@@ -210,4 +215,5 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   // cx's words to the cut run go on from it, and are not left for a runner that is gone.
   const answer = await one.call("helper_message", { run: cutRun, message: "Go on." });
   expect(answer.content[0]!.text).toMatch(/goes on with your words/);
+  expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
