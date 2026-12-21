@@ -13,7 +13,15 @@ const REASONS = ["need_decision", "interview_request", "progress_update"] as con
 const PARAMS = Type.Object({
   reason: Type.Union(REASONS.map((one) => Type.Literal(one))),
   message: Type.Optional(Type.String()),
+  interview: Type.Optional(Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true })),
 });
+
+/** cx's answer to an interview, read as JSON, bare or in a ```json fence, as pi-subagents reads it. */
+function structured(answer: string): { readonly structuredReply: unknown } | { readonly structuredReplyParseError: string } {
+  const trimmed = answer.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1]?.trim();
+  try { return { structuredReply: JSON.parse(fenced ?? trimmed) as unknown }; } catch (error) { return { structuredReplyParseError: error instanceof Error ? `${error.name}: ${error.message}` : String(error) }; }
+}
 
 /** cx's answer to the question, when it is written beside it. */
 function answered(file: string, signal: AbortSignal | undefined): Promise<string | undefined> {
@@ -49,11 +57,11 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
       const asks = join(dir, "asks");
       mkdirSync(asks, { recursive: true });
       const n = readdirSync(asks).filter((name) => /^\d+\.json$/.test(name)).length + 1;
-      writeWhole(join(asks, `${n}.json`), JSON.stringify({ reason: params.reason, message, at: Date.now() }));
+      writeWhole(join(asks, `${n}.json`), JSON.stringify({ reason: params.reason, message, ...(params.interview === undefined ? {} : { interview: params.interview }), at: Date.now() }));
       if (params.reason === "progress_update") return { content: [{ type: "text", text: "cx was told." }], details: { asked: n, reason: params.reason } };
       const answer = await answered(join(asks, `${n}.answer.json`), signal);
       if (answer === undefined) throw new Error("The question was withdrawn before cx answered.");
-      return { content: [{ type: "text", text: `**cx's answer:**\n${answer}` }], details: { asked: n, reason: params.reason } };
+      return { content: [{ type: "text", text: `**cx's answer:**\n${answer}` }], details: { asked: n, reason: params.reason, ...(params.reason === "interview_request" ? structured(answer) : {}) } };
     },
   });
 }

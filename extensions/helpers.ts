@@ -89,7 +89,11 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       try { ask = record(JSON.parse(readFileSync(join(dir, "asks", name), "utf8"))); } catch { continue; }
       if (!once(join(dir, "asks", name.replace(/\.json$/, ".told")))) continue;
       const waits = ask["reason"] !== "progress_update";
-      tell(QUESTION, `Helper run ${run} (${agent}) ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${waits ? `\nAnswer with helper_message, run ${run}.` : ""}`, { run, reason: ask["reason"] });
+      // An interview asks for an answer in a shape: cx is shown the shape, and answers in JSON.
+      const shape = ask["reason"] === "interview_request"
+        ? `\nIt asks for a structured answer: reply with JSON, optionally in a \`\`\`json fence, matching this interview.${ask["interview"] === undefined ? "" : `\n${JSON.stringify(ask["interview"], null, 2)}`}`
+        : "";
+      tell(QUESTION, `Helper run ${run} (${agent}) ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message, run ${run}.` : ""}`, { run, reason: ask["reason"] });
     }
   };
 
