@@ -8,6 +8,8 @@ import { writeWhole } from "./helper-line.mjs";
 export const RUN_ENV = "CX_HELPER_RUN";
 /** The tool a helper asks cx with: the name a helper's own words may give it, as the guard's helper does. */
 export const ASK_TOOL = "contact_supervisor";
+/** The length, in tokens, past which a helper's conversation is made short when a stretch of its work has ended. */
+const LONG = 100_000;
 const REASONS = ["need_decision", "interview_request", "progress_update"] as const;
 
 const PARAMS = Type.Object({
@@ -60,12 +62,24 @@ function tellCommands(pi: ExtensionAPI): void {
 }
 
 /**
+ * A helper's conversation is kept for good, so a long one is made short by pi's own compaction, once its work is said and before its runner
+ * hears of the end. Words that come meanwhile wait in pi's queue. One that cannot be made short stays as it is until the next stretch's end.
+ */
+function keepShort(pi: ExtensionAPI): void {
+  pi.on("agent_settled", async (event, ctx) => {
+    if (event.aborted || (ctx.getContextUsage()?.tokens ?? 0) <= LONG) return;
+    await new Promise<void>((done) => ctx.compact({ onComplete: () => done(), onError: () => done() }));
+  });
+}
+
+/**
  * Inside a helper alone: `contact_supervisor` asks cx. A decision or an interview waits for cx's answer, which comes back as the tool's
  * result; a progress note is handed on and the helper goes on. The question is a file in the run's `asks/`, the answer one beside it.
  */
 export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env[RUN_ENV]): void {
   if (dir === undefined || dir === "") return;
   tellCommands(pi);
+  keepShort(pi);
   pi.registerTool({
     name: ASK_TOOL,
     label: "Ask cx",
