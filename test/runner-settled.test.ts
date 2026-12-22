@@ -74,11 +74,34 @@ it("ends a job failed with pi's last error once pi gives up", async () => {
   expect(bodies).toHaveLength(2);
 }, 90_000);
 
+it.each([
+  ["fails", busy(503), "failed", undefined], ["ends with no words", say(""), "done", undefined], ["answers", say("The whole answer."), "done", "The whole answer."],
+] as const)("keeps no words of an answer that broke off where pi's next attempt %s", async (_how, next, state, kept) => {
+  await job([{ ...say("EARLY-HALF"), broken: true }, next], { retry: { enabled: true, maxRetries: 1, baseDelayMs: 200 } });
+  await ended();
+  expect(status()["state"]).toBe(state);
+  expect(status()["result"] === undefined ? undefined : result()).toBe(kept);
+}, 90_000);
+
+it("does not name an earlier start's result as that of a job that went on and said nothing", async () => {
+  await job([say("First answer."), say("")]);
+  await ended();
+  expect(status()["result"]).toBe("result.md");
+  message(cwd, run, "Go on.");
+  await until(() => status()["endedAt"] === undefined);
+  await ended();
+  expect(status()).toMatchObject({ state: "done" });
+  expect(status()).not.toHaveProperty("result");
+}, 90_000);
+
 it("hands the helper words that come while pi waits to try again, in its next attempt", async () => {
   const bodies = await job([busy(503), say("Both read.")], SLOW_RETRY);
   await until(() => events().includes('"agent_end"'));
+  const { startedAt } = status();
   expect(message(cwd, run, "MID-WORDS-7c").ok).toBe(true);
   await ended();
+  // The same start went on: a job ended by the first answer would have started again for the words.
+  expect(status()).toMatchObject({ startedAt });
   expect(status()).toMatchObject({ state: "done" });
   expect(status()).not.toHaveProperty("error");
   expect(bodies.at(-1)).toContain("MID-WORDS-7c");

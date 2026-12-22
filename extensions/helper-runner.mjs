@@ -35,6 +35,8 @@ let streaming = false;
 let awaiting = true;
 let asked;
 let lastText = "";
+/** What `lastText` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
+let textBefore = "";
 let lastStop;
 let lastError;
 let finished = false;
@@ -50,7 +52,7 @@ const finish = (failure) => {
   writeStatus(dir, {
     state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null, open: null,
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
-    ...(lastText !== "" ? { result: "result.md" } : {}),
+    result: lastText !== "" ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
   const kill = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } }, 3_000);
@@ -115,6 +117,8 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   }
   if (event.type === "message_end" && event.message?.role === "assistant") {
     const words = (Array.isArray(event.message.content) ? event.message.content : []).filter((part) => part?.type === "text").map((part) => part.text).join("").trim();
+    if (lastStop === "error") lastText = textBefore;
+    textBefore = lastText;
     if (words !== "") lastText = words;
     lastStop = event.message.stopReason;
     lastError = typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;

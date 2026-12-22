@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.20.4
+## 0.21.0
 
+- Installing cx Helpers installs the board with it: `@comchatx/cx-board` is a required build. A helper on a computer that has no board goes on working as before.
+- A half answer from an attempt that failed is no longer handed to cx as what the helper returned, where pi's next attempt fails or says nothing.
 - A helper no longer shows 失败 / Failed because the model's service was busy for a moment. A job ends when pi has settled, so pi's own next attempt decides it; before, the first failed answer ended the job. A compaction pi makes to go on with a job no longer ends it either.
 
 ## 0.20.3
