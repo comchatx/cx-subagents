@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { base, discover, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
 import { helperFile, helpersIn } from "./helper-files.js";
-import { carry, clearStale, helperDir, helperKey, holder, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
+import { carry, clearStale, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** The extension a helper's own pi loads beside the seller's, for its question to cx. */
 const IN_HELPER = fileURLToPath(new URL("./in-helper.ts", import.meta.url));
@@ -150,6 +150,8 @@ export function message(cwd: string, run: string, text: string): Done {
   const held = pausedRun(root, key);
   if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent, held), paused: true };
   writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, fork: undefined }));
+  // A pause or stop pressed twice was for the stretch that ended, and would end this one as it begins.
+  for (const one of items(join(dir, "inbox"))) if (one.kind === "pause" || one.kind === "stop") rmSync(join(dir, "inbox", one.name), { force: true });
   put(dir, { kind: "message", text });
   writeStatus(dir, { state: "queued", askedAt: Date.now(), endedAt: null, error: null });
   const now = place(root, run);

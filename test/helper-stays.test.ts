@@ -197,6 +197,8 @@ it("tells a helper that goes on that its pause ended the command it had running"
   begin("PIECE-A");
   await until(() => bodies.length === 2);
   await new Promise((done) => setTimeout(done, 700));
+  // Pressed twice before the runner took the first, as a card looked at twice is.
+  pause(cwd, run);
   pause(cwd, run);
   await ended();
   expect(status()).toMatchObject({ state: "paused" });
