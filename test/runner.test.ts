@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, claim, clearStale, helperDir, holder, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
+import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
 import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { watchRuns } from "../extensions/run-watch.js";
 
@@ -92,8 +92,8 @@ it("puts work for a helper at work into the same stretch at once, and starts ano
   await ended(other);
   await ended(theirs);
   expect(await ended(one)).toMatchObject({ state: "done", pieces: 2 });
-  const sent = logged().map((each) => each["command"] as { type?: string; message?: string } | undefined).filter((each) => each?.message === "ONE" || each?.message === "TWO");
-  expect(sent).toEqual([{ type: "prompt", message: "ONE" }, { type: "steer", message: "TWO" }]);
+  const sent = logged().map((each) => each["command"] as { type?: string; message?: string } | undefined).filter((each) => each?.message === "ONE" || each?.message?.startsWith("TWO"));
+  expect(sent).toEqual([{ type: "prompt", message: "ONE" }, { type: "steer", message: `TWO\n\n${NOW}` }]);
   expect(readdirSync(join(rootOf(cwd), "runs")).sort()).toEqual([one, other, theirs].sort());
 }, 30_000);
 
@@ -104,7 +104,7 @@ it("takes cx's words into a run at work at its next step, and goes on with a run
   await until(logged, (lines) => lines.some((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt"));
   expect(message(cwd, run, "Add Japan.")).toMatchObject({ ok: true });
   const first = await ended(run);
-  expect(logged().map((one) => one["command"] as { type?: string; message?: string } | undefined).filter((one) => one?.type === "steer")).toEqual([{ type: "steer", message: "Add Japan." }]);
+  expect(logged().map((one) => one["command"] as { type?: string; message?: string } | undefined).filter((one) => one?.type === "steer")).toEqual([{ type: "steer", message: `Add Japan.\n\n${NOW}` }]);
   const again = message(cwd, run, "Now the UK.");
   expect(again).toMatchObject({ ok: true, run, words: expect.stringContaining("正在处理") });
   await until(() => status(run)["startedAt"], (at) => at !== first["startedAt"]);
@@ -115,7 +115,7 @@ it("takes cx's words into a run at work at its next step, and goes on with a run
   // The second start reopened the run's session, under the same id, and was given the words as its prompt.
   const starts = logged().filter((one) => one["started"] !== undefined).map((one) => one["started"] as string[]);
   expect(starts.map((argv) => argv[argv.indexOf("--session-id") + 1])).toEqual([run, run]);
-  expect(logged().filter((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt").map((one) => (one["command"] as { message: string }).message)).toEqual(["Check the titles.", "Now the UK."]);
+  expect(logged().filter((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt").map((one) => (one["command"] as { message: string }).message)).toEqual(["Check the titles.", `Now the UK.\n\n${NOW}`]);
 }, 30_000);
 
 it("pauses a run at work at its next step, holds its helper from new work until it goes on or is stopped, and does not go on with a stopped run", async () => {
