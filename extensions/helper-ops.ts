@@ -128,7 +128,7 @@ export function message(cwd: string, run: string, text: string): Done {
   const dir = runDir(root, run);
   const status = readStatus(dir);
   const job = readJob(dir);
-  if (status === undefined || job === undefined) return { ok: false, words: unknownRun(run) };
+  if (status === undefined || job?.helper === undefined) return { ok: false, words: unknownRun(String(status?.agent ?? run)) };
   const ask = openAsk(dir);
   if (ask !== undefined && status.state === "working") {
     writeWhole(join(dir, "asks", `${ask.n}.answer.json`), JSON.stringify({ text, at: Date.now() }));

@@ -149,6 +149,11 @@ it("lists the helpers, each with what it is doing and what it did last, makes on
   expect(listed.split("\n")).toEqual([`- helper: 正在处理 · “First”, “Second”; 0 done`, "- lister: no work yet"]);
   await ended(first);
   expect((await one.call("helper_status", {})).content[0]!.text).toMatch(/^- helper: 已完成 · “First”, “Second”, \d{4}-\d\d-\d\dT\d\d:\d\dZ; 2 done$/m);
+  // One stopped before it began, as 0.21.0 leaves it, is not what cx means by the helper's name.
+  const left = runDir(rootOf(cwd), "20991231-000000-left00");
+  mkdirSync(left, { recursive: true });
+  writeFileSync(join(left, "job.json"), JSON.stringify({ run: "20991231-000000-left00", agent: "helper", prompt: "Left.", task: "Left." }));
+  writeStatus(left, { run: "20991231-000000-left00", agent: "helper", owner: "acct_1", state: "stopped", askedAt: 1, endedAt: 2 });
   expect((await one.call("helper_pause", { agent: "helper" })).content[0]!.text).toBe(`helper is 已完成, so nothing was paused.`);
   expect((await one.call("helper_stop", { agent: "nothing" })).content[0]!.text).toBe("nothing is not known, so nothing was stopped.");
   const made = await one.call("helper_start", { agent: "de-ads", title: "德国站广告", task: "Bids\nRaise them." });

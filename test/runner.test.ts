@@ -189,7 +189,7 @@ it("refuses a helper no plugin brings, naming the ones there are, one whose plug
   // A run it did while on is not continued while it is off, and its status is left as it was.
   const old = runDir(rootOf(cwd), "r-old");
   mkdirSync(old, { recursive: true });
-  writeStatus(old, { run: "r-old", agent: "guard", state: "done", endedAt: 1 });
+  writeStatus(old, { run: "r-old", agent: "guard", state: "done", startedAt: 1, endedAt: 2 });
   writeFileSync(join(old, "job.json"), JSON.stringify({ run: "r-old", agent: "guard", prompt: "Before." }));
   const before = readFileSync(join(old, "status.json"), "utf8");
   expect(message(cwd, "r-old", "Go on.")).toMatchObject({ ok: false, gone: { off: true } });
@@ -203,7 +203,7 @@ it("reads the question a run waits on, and writes cx's answer beside it, the run
   const dir = runDir(rootOf(cwd), "r1");
   mkdirSync(join(dir, "asks"), { recursive: true });
   writeStatus(dir, { run: "r1", agent: "helper", state: "working", pid: process.pid });
-  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "r1", agent: "helper" }));
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ helper: "helper", run: "r1", agent: "helper" }));
   writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "progress_update", message: "half" }));
   expect([openAsk(dir), standing(dir)]).toEqual([undefined, "正在处理"]);
   writeFileSync(join(dir, "asks", "2.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?" }));

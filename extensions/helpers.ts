@@ -54,10 +54,10 @@ const once = (file: string): boolean => { try { closeSync(openSync(file, "wx"));
 /** The scheduled tasks a run holds, each with when it came due. */
 const keysOf = (dir: string): ReadonlyMap<string, number> => new Map(pieces(dir).flatMap((one) => (typeof one.key === "string" ? [[one.key, one.at] as const] : [])));
 
-/** One helper's runs, the latest last: it is the one cx means by the helper's name. */
+/** One helper's runs, but those paused or stopped before they began, the latest last: it is the one cx means by the helper's name. */
 const runsOf = (root: string, name: string, owner: string) => runs(root).flatMap((run) => {
   const dir = runDir(root, run), status = readStatus(dir);
-  return status?.agent === name && (status.owner ?? "") === owner ? [{ run, dir, status }] : [];
+  return status?.agent === name && (status.owner ?? "") === owner && (status.startedAt !== undefined || status.state === "queued") ? [{ run, dir, status }] : [];
 }).sort((a, b) => (a.status.startedAt ?? Infinity) - (b.status.startedAt ?? Infinity));
 const latest = (cwd: string, name: string): string => runsOf(rootOf(cwd), name.trim(), ownerOf(cwd)).at(-1)?.run ?? name.trim();
 
