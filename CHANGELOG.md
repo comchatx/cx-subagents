@@ -8,7 +8,7 @@
 - cx names a helper, not a run: its tools take the helper's name, and what it reads bears no run's id. `helper_status` lists every helper, and cx is told the names at each session's start.
 - A pause keeps every piece of work that waited, and cx's words after it go to the question that is open.
 - Due scheduled work that ends with nothing to say gives cx no turn.
-- What 0.20.x left on a computer goes on: finished jobs, paused ones, and those that waited.
+- A job an earlier version left waiting or paused is stopped by the update, and its card says so; ask again for what you still want. Finished jobs stay, and scheduled tasks go on at their next time.
 - The skill's description is in English throughout, so the Plugins page draws it.
 
 ## 0.21.0

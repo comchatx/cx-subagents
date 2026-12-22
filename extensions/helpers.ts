@@ -2,7 +2,6 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { takeIn020 } from "./from-020.mjs";
 import { firstLine, newHelper, personDir, TAB } from "./board-cards.js";
 import { helpersIn } from "./helper-files.js";
 import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
@@ -52,7 +51,7 @@ const reply = (words: string, details: Record<string, unknown> = {}) => ({ conte
 const once = (file: string): boolean => { try { closeSync(openSync(file, "wx")); return true; } catch { return false; } };
 
 /** The scheduled tasks a run holds, each with when it came due. */
-const keysOf = (dir: string): ReadonlyMap<string, number> => new Map(pieces(dir).flatMap((one) => (typeof one.key === "string" ? [[one.key, one.at] as const] : [])));
+const keysOf = (dir: string): ReadonlyMap<string, number> => new Map([readStatus(dir) ?? {}, ...pieces(dir)].flatMap((one) => (typeof one.key === "string" ? [[one.key, one.at ?? one.askedAt ?? 0] as const] : [])));
 
 /** One helper's runs, but those paused or stopped before they began, the latest last: it is the one cx means by the helper's name. */
 const runsOf = (root: string, name: string, owner: string) => runs(root).flatMap((run) => {
@@ -78,7 +77,7 @@ export function endWords(status: Status, dir: string): string {
   let result = "";
   if (status.result !== undefined) { try { result = readFileSync(join(dir, status.result), "utf8").trim(); } catch { /* none */ } }
   if (result.length > RESULT_MAX) result = `${result.slice(0, RESULT_MAX)}…\n(The whole is in ${join(dir, status.result ?? "")}.)`;
-  const why = status.state === "failed" && status.error !== undefined ? `\n${status.error}` : "";
+  const why = status.byUpdate === true ? "\nStopped by an update. Ask again if you still want it." : status.state === "failed" && status.error !== undefined ? `\n${status.error}` : "";
   return `${status.agent ?? GENERAL} ended: ${state}.${why}${result === "" ? "" : `\nWhat it returned:\n${result}`}`;
 }
 
@@ -132,9 +131,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     count();
     for (const [key, at] of keysOf(dir)) {
       const said = `${state} ${now.startedAt ?? ""} ${now.endedAt ?? ""}`;
-      if (now.agent === undefined || now.startedAt === undefined || keyed.get(`${run} ${key}`) === said) continue;
+      if (now.agent === undefined || (now.startedAt === undefined && now.byUpdate !== true) || keyed.get(`${run} ${key}`) === said) continue;
       keyed.set(`${run} ${key}`, said);
-      const began = Math.max(at, now.startedAt);
+      const began = Math.max(at, now.startedAt ?? at);
       if (state === "working") report(key, now.agent, "running", began, began);
       else if (ENDS.has(state) || state === "off") report(key, now.agent, state === "off" ? "failed" : state as RunState["state"], now.endedAt ?? Date.now(), began);
     }
@@ -159,7 +158,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   questions.unref();
 
   // A run a stop of the computer cut is marked off before anything reads it, so every reader takes it as ended.
-  pi.on("session_start", (_event, ctx) => { seen(ctx); takeIn020(rootOf(ctx.cwd)); settle(rootOf(ctx.cwd)); watcher.look(); });
+  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd)); watcher.look(); });
   pi.on("model_select", (_event, ctx) => { seen(ctx); });
   pi.on("session_shutdown", () => { watcher.stop(); clearInterval(questions); });
 

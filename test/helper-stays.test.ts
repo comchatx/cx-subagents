@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, bootId, carry, helperDir, items, make, pieces, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
-import { takeIn020 } from "../extensions/from-020.mjs";
+import { alive, bootId, carry, helperDir, items, make, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
+import { endOld } from "../extensions/from-020.mjs";
 import { message, openAsk, pause, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 
@@ -276,50 +276,7 @@ it("kills the command a helper waits on when the helper is stopped", async () =>
   expect(existsSync(flag)).toBe(false);
 }, 90_000);
 
-it("takes up what 0.20.x left: a job in its helper's line goes into the conversation, and a paused one goes on in its own session", async () => {
-  const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
-  // A 0.20 job's folder: its session its own, its prompt in `job.json`.
-  const old = (name: string, state: Record<string, unknown>, prompt: string): string => {
-    const dir = runDir(root(), name);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "agent.md"), "Do the task.\n");
-    writeFileSync(join(dir, "job.json"), JSON.stringify({ run: name, agent: "helper", cwd, node: process.execPath, cli: CLI, args: ["--append-system-prompt", join(dir, "agent.md")], prompt, task: prompt }));
-    writeStatus(dir, { run: name, agent: "helper", owner: "acct_1", askedAt: 1, ...state });
-    return dir;
-  };
-  const name = begin("OLD-PAUSED");
-  await ended();
-  // Its session made its own, as 0.20 kept it.
-  rmSync(runDir(root(), name), { recursive: true });
-  const paused = old(name, { state: "paused", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-PAUSED");
-  renameSync(join(helperDir(root(), "helper@acct_1"), "session"), join(paused, "session"));
-  old("20261101-090000-queue0", { state: "queued", key: "task-1" }, "OLD-QUEUED");
-  const done = old("20261101-070000-done00", { state: "done", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-DONE");
-  takeIn020(root());
-  // Each is there after it, and a second time finds nothing to do.
-  const taken = readFileSync(join(done, "job.json"), "utf8");
-  takeIn020(root());
-  expect(readFileSync(join(done, "job.json"), "utf8")).toBe(taken);
-  expect(readStatus(done)).toMatchObject({ state: "done", endedAt: 2 });
-  expect(pieces(done).map((one) => one.text)).toEqual(["OLD-DONE"]);
-  settle(root());
-  run = "20261101-090000-queue0";
-  await ended();
-  expect(status()).toMatchObject({ state: "done" });
-  expect(pieces(runDir(root(), run)).map((one) => one.key)).toEqual(["task-1"]);
-  expect(bodies[1]).toContain("OLD-QUEUED");
-  expect(bodies[1]).not.toContain("OLD-PAUSED");
-  // The paused one did not hold its helper from work, and goes on where it was.
-  expect(message(cwd, name, "GO-ON")).toMatchObject({ ok: true, run: name });
-  run = name;
-  await until(() => status()["state"] === "done");
-  await ended();
-  expect(bodies[2]).toContain("GO-ON");
-  expect(count(bodies[2]!, "OLD-PAUSED")).toBe(1);
-  expect(bodies[2]).not.toContain("OLD-QUEUED");
-}, 90_000);
-
-it("leaves a 0.20 job at work to its runner over an update: words reach it, nothing starts beside it, and it goes on once it has ended", async () => {
+it("leaves a 0.20 job at work to its runner over an update: words reach it, nothing starts beside it, and once it has ended it does not go on", async () => {
   const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
   run = "20261101-100000-live00";
   const dir = runDir(root(), run);
@@ -329,21 +286,16 @@ it("leaves a 0.20 job at work to its runner over an update: words reach it, noth
   writeFileSync(join(dir, "agent.md"), "Do the task.\n");
   writeFileSync(join(dir, "job.json"), JSON.stringify({ run, agent: "helper", cwd, node: process.execPath, cli: CLI, args: ["--append-system-prompt", join(dir, "agent.md")], prompt: "OLD-LIVE", task: "OLD-LIVE" }));
   writeStatus(dir, { run, agent: "helper", owner: "acct_1", askedAt: 1, state: "working", key: "task-1", pid: runner.pid, boot: bootId(), startedAt: 2, firstAt: 2 });
-  takeIn020(root());
+  endOld(root());
   settle(root());
   expect(message(cwd, run, "MID-UPDATE")).toMatchObject({ ok: true, run });
   expect(items(join(dir, "inbox")).map((one) => [one.kind, one.text])).toEqual([["message", "MID-UPDATE"]]);
   expect(status()).toMatchObject({ state: "working", pid: runner.pid });
   expect(runs(root())).toEqual([run]);
-  // Its task is still on its way, so the next due time starts nothing.
-  expect(pieces(dir).map((one) => one.key)).toEqual(["task-1"]);
-  // It ends, having read the words, and goes on as any other run.
+  // It ends, having read the words, and is as any other run of the older version.
   process.kill(runner.pid!, "SIGKILL");
   rmSync(join(dir, "inbox", items(join(dir, "inbox"))[0]!.name));
   writeStatus(dir, { state: "done", endedAt: 3, pid: null });
-  expect(message(cwd, run, "AFTER-IT")).toMatchObject({ ok: true, run });
-  await until(() => status()["state"] === "done" && status()["endedAt"] !== 3);
-  await ended();
-  expect(bodies).toHaveLength(1);
-  expect(bodies[0]).toContain("AFTER-IT");
+  expect(message(cwd, run, "AFTER-IT")).toMatchObject({ ok: false });
+  expect(bodies).toHaveLength(0);
 }, 90_000);

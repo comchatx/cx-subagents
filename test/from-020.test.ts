@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { takeIn020 } from "../extensions/from-020.mjs";
-import { alive, readStatus, rootOf, runDir, runs, settle } from "../extensions/helper-line.mjs";
-import { message, start, stop } from "../extensions/helper-ops.js";
+import { endOld } from "../extensions/from-020.mjs";
+import { alive, items, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
+import { message, start } from "../extensions/helper-ops.js";
 import { removeHelper } from "../extensions/remove-helper.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 
@@ -29,7 +29,7 @@ async function until(what: string, test: () => boolean): Promise<void> {
 }
 const ended = (run: string, state = "done"): Promise<void> => until(`${run} ${state}`, () => status(run)["state"] === state && !alive(status(run)["pid"]));
 /** The update: a session of this version starts. */
-const update = async (): Promise<void> => { takeIn020(root()); settle(root()); await new Promise((done) => setTimeout(done, 3_000)); };
+const update = async (): Promise<void> => { endOld(root()); settle(root()); await new Promise((done) => setTimeout(done, 1_500)); };
 
 beforeEach(async () => {
   cwd = realpathSync(mkdtempSync(join(tmpdir(), "cx-helper-020-")));
@@ -56,70 +56,64 @@ afterEach(async () => {
 });
 
 /** The line of a helper of 0.21.0's whose runner is gone before it starts the next: what waits stays waiting. */
-const cutLine = (run: string): void => { process.kill(-(status(run)["pid"] as number), "SIGKILL"); };
+const cutLine = async (run: string): Promise<void> => { process.kill(-(status(run)["pid"] as number), "SIGKILL"); await until("cut", () => !alive(status(run)["pid"])); };
+const ok = (done: { readonly ok: boolean }): void => { expect(done.ok).toBe(true); };
+/** A job at work, and what one that waits behind it goes through, `done` one that had ended before. */
+const waiting = async (then: (run: string) => void): Promise<string> => { const first = begin("LONG-A"); await until("at work", () => bodies.length === 1); const run = begin("TASK-B"); then(run); await cutLine(first); return run; };
+const requeued = async (then: (run: string) => void): Promise<string> => { const run = begin("TASK-B"); await ended(run); const first = begin("LONG-A"); await until("at work", () => bodies.length === 2); then(run); expect(status(run)["state"]).not.toBe("done"); await cutLine(first); return run; };
 
-it.each([["stopped", oldStop], ["paused", oldPause]] as const)("leaves a job that was %s while it waited in 0.21.0's line as it is: it never runs, holds nobody, and is no work of its helper's", async (state, press) => {
-  const first = begin("LONG-A");
-  await until("at work", () => bodies.length === 1);
-  const waited = begin("LEFT-B");
-  expect(press(cwd, waited)).toBe(true);
-  await ended(first);
-  const files = (): string[] => ["job.json", "status.json"].map((name) => readFileSync(join(runDir(root(), waited), name), "utf8"));
-  const [before, asWas] = [bodies.length, files()];
+const rows: readonly (readonly [string, "ended" | "as it was", () => Promise<string>])[] = [
+  ["waited", "ended", () => waiting(() => undefined)],
+  ["waited and got more words", "ended", () => waiting((run) => ok(oldMessage(cwd, run, "MORE")))],
+  ["was stopped as it waited", "as it was", () => waiting((run) => { oldStop(cwd, run); })],
+  ["got more words as it waited, then was stopped", "as it was", () => waiting((run) => { ok(oldMessage(cwd, run, "MORE")); oldStop(cwd, run); })],
+  ["was paused as it waited", "ended", () => waiting((run) => { oldPause(cwd, run); })],
+  ["had ended", "as it was", async () => { const run = begin("TASK-B"); await ended(run); return run; }],
+  ["had ended and waited to go on with new words", "ended", () => requeued((run) => ok(oldMessage(cwd, run, "MORE")))],
+  ["had ended and waited to go on with the same words", "ended", () => requeued((run) => ok(oldMessage(cwd, run, "TASK-B")))],
+  ["had ended, waited to go on, and was paused", "ended", () => requeued((run) => { ok(oldMessage(cwd, run, "MORE")); oldPause(cwd, run); })],
+  ["had gone on once and was paused at work", "ended", async () => {
+    const run = begin("TASK-B");
+    await ended(run);
+    ok(oldMessage(cwd, run, "LONG-MORE"));
+    await until("at work", () => bodies.length === 2);
+    await new Promise((next) => setTimeout(next, 300));
+    oldPause(cwd, run);
+    await ended(run, "paused");
+    return run;
+  }],
+  ["was cut at work", "ended", async () => { const run = begin("LONG-A"); await until("at work", () => bodies.length === 1); await cutLine(run); return run; }],
+];
+it.each(rows)("runs nothing of a 0.21.0 job that %s: it is %s, and its helper takes new work", async (_what, end, left) => {
+  const run = await left();
+  const [there, before, asWas] = [runs(root()), bodies.length, status(run)];
   await update();
-  expect([bodies.length, files()]).toEqual([before, asWas]);
-  expect(runs(root())).toEqual([first, waited].sort());
-  // Words by its id are refused at once, and its helper takes new work.
-  expect(message(cwd, waited, "GO-ON")).toEqual({ ok: false, words: "No helper is named helper, or it has had no work yet." });
+  expect([bodies.length, runs(root())]).toEqual([before, there]);
+  expect(existsSync(join(runDir(root(), run), "inbox"))).toBe(false);
+  if (end === "ended") expect(status(run)).toMatchObject({ state: "stopped", byUpdate: true }); else expect(status(run)).toEqual(asWas);
+  // Words by its id are refused at once, a second start changes nothing, and its helper takes new work.
+  const now = status(run);
+  expect(message(cwd, run, "GO-ON").ok).toBe(false);
+  await update();
+  expect(status(run)).toEqual(now);
   const next = start(asked("NEW-C"));
   if (!next.ok) throw new Error(next.words);
   await ended(next.run);
-  expect([times("NEW-C"), times("LEFT-B")]).toEqual([1, 0]);
-  // A stop takes it where it was paused, and a removal takes it with its helper.
-  expect(stop(cwd, waited)).toBe(state === "paused");
-  expect(status(waited)["state"]).toBe("stopped");
+  expect([times("NEW-C"), times("TASK-B"), times("MORE")]).toEqual([1, 0, 0]);
   rmSync(join(cwd, ".pi", "agents", "helper.md"));
   expect(await removeHelper({ sendUserMessage: () => undefined } as unknown as ExtensionAPI, { cwd, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "s1" } } as unknown as ExtensionContext, "helper")).toBeUndefined();
   expect(runs(root())).toEqual([]);
 }, 90_000);
 
-it("runs a job that waited in 0.21.0's line, once", async () => {
-  const first = begin("LONG-A");
-  await until("at work", () => bodies.length === 1);
-  const waited = begin("WAITED-B");
-  cutLine(first);
-  await until("cut", () => !alive(status(first)["pid"]));
-  await update();
-  await ended(waited);
-  expect(times("WAITED-B")).toBe(1);
-}, 90_000);
-
-it.each([["waited", "MORE"], ["was paused as it waited", "PAUSED-MORE"]])("gives a finished job the words it was sent on 0.21.0 where it %s to go on, once, and its task not again", async (_how, words) => {
-  const done = begin("TASK-B");
-  await ended(done);
-  const first = begin("LONG-A");
-  await until("at work", () => bodies.length === 2);
-  expect(oldMessage(cwd, done, words).ok).toBe(true);
-  expect(status(done)["state"]).toBe("queued");
-  if (words === "PAUSED-MORE") oldPause(cwd, done);
-  cutLine(first);
-  await until("cut", () => !alive(status(first)["pid"]));
-  await update();
-  if (words === "PAUSED-MORE") message(cwd, done, "GO-ON");
-  await ended(done);
-  expect([times("TASK-B"), times(words)]).toEqual([1, 1]);
-}, 90_000);
-
-it("sends no task again to a job that went on once on 0.21.0 and was paused at work", async () => {
-  const done = begin("TASK-B");
-  await ended(done);
-  expect(oldMessage(cwd, done, "LONG-MORE").ok).toBe(true);
-  await until("at work", () => bodies.length === 2);
-  await new Promise((next) => setTimeout(next, 300));
-  oldPause(cwd, done);
-  await ended(done, "paused");
-  await update();
-  message(cwd, done, "GO-ON");
-  await ended(done);
-  expect([times("TASK-B"), times("LONG-MORE"), times("GO-ON")]).toEqual([1, 1, 1]);
-}, 90_000);
+it("starts a session over a run of no helper's, whatever it holds", () => {
+  for (const [run, state, job] of [["a", "stopped", { run: "a", agent: "helper" }], ["b", "queued", { run: "b", agent: "helper" }], ["c", "done", undefined], ["d", undefined, {}]] as const) {
+    const dir = runDir(root(), run);
+    mkdirSync(join(dir, "inbox"), { recursive: true });
+    if (job !== undefined) writeFileSync(join(dir, "job.json"), JSON.stringify(job));
+    if (state !== undefined) writeStatus(dir, { run, agent: "helper", owner: "acct_1", state });
+    writeFileSync(join(dir, "inbox", "1.json"), JSON.stringify({ kind: "message", text: "LEFT", at: 1 }));
+  }
+  settle(root());
+  expect(runs(root())).toEqual(["a", "b", "c", "d"]);
+  expect(runs(root()).map((run) => items(join(runDir(root(), run), "inbox")).length)).toEqual([1, 1, 1, 1]);
+});

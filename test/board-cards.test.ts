@@ -226,6 +226,16 @@ it("goes on on the same card from what its earlier starts took, so a run continu
   }
 });
 
+it("ends, at the first session after an update, the card of a job an older version left paused, and says the update did it", () => {
+  const s = session();
+  s.start();
+  s.run("run-1");
+  s.end("run-1", "paused", T0 + 50_000);
+  writeFileSync(join(folderOf(s.root, "run-1"), "job.json"), JSON.stringify({ run: "run-1", agent: "helper", prompt: "x", task: "x" }));
+  s.start();
+  expect(s.card(FILE)).toMatchObject({ state: "stopped", byUpdate: true, run: "run-1" });
+});
+
 it("marks off, when a session starts, a card at work whose run's runner is gone, under another boot or by its own end, or whose folder went, and keeps it off", () => {
   const s = session();
   s.start();

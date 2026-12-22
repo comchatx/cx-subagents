@@ -72,7 +72,7 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
   if (state === undefined) return { cut: true, workflow: false };
   if (state === "off") return { cut: true, workflow: false };
   if (state === "working") return { cut: cut(status, boot), workflow: false };
-  return { cut: false, workflow: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt } } : {}) };
+  return { cut: false, workflow: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt, byUpdate: status?.byUpdate } } : {}) };
 }
 
 /** This package's own runs, as the card sees them. */

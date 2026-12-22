@@ -13,7 +13,7 @@ export const rootOf = (cwd) => join(cwd, ".pi", "cx-helpers");
 export const runDir = (root, run) => join(root, "runs", run);
 const claimDir = (root, agent) => join(root, "at-work", agent);
 /** A helper's name in its folder and its claim: the helper of one person, whose pi opened it. */
-export const helperKey = (agent, owner) => (owner === "" ? agent : `${agent}@${owner}`);
+export const helperKey = (agent, owner) => `${agent}@${owner}`;
 export const helperDir = (root, key) => join(root, "helpers", key);
 /** The runner each run is, a detached process of its own. */
 export const RUNNER = fileURLToPath(new URL("./helper-runner.mjs", import.meta.url));
@@ -156,7 +156,7 @@ export function clearStale(root, key, boot = bootId()) {
   release(root, key, run);
 }
 
-/** Starts a run whose helper is free; one whose helper is at work goes into the stretch there. Answers the run its work is in. */
+/** Starts a run whose helper is free; one whose helper is at work goes into the stretch there. Answers the run its work is in. A claim naming no run is what a cut left of one let go. */
 export function place(root, run) {
   const dir = runDir(root, run);
   const key = readJob(dir).helper;
@@ -168,7 +168,7 @@ export function place(root, run) {
     }
     const there = holder(root, key);
     if (there === run) return run;
-    if (there === undefined) continue;
+    if (there === undefined) { release(root, key, run); continue; }
     hand(dir, runDir(root, there));
     if (readStatus(dir)?.firstAt === undefined) rmSync(dir, { recursive: true, force: true });
     return carry(root, there) ?? there;
@@ -197,14 +197,15 @@ export function make(root, job, owner, fill) {
   return run;
 }
 
-/** At a session's start: helpers whose run was cut let go, and each run not started and all words left in an ended one sent on their way. */
+/** At a session's start: helpers whose run was cut let go, and each run not started and all words left in an ended one sent on their way. A run of no `helper`, as an older version left, is nobody's to start. */
 export function settle(root, boot = bootId()) {
   let keys = [];
-  try { keys = readdirSync(join(root, "at-work")).filter((key) => !key.startsWith(".")); } catch { /* none at work */ }
+  try { keys = readdirSync(join(root, "at-work")).filter((key) => !key.startsWith(".") && key.includes("@")); } catch { /* none at work */ }
   for (const key of keys) clearStale(root, key, boot);
   const held = new Set(keys.map((key) => holder(root, key)));
   for (const run of runs(root)) {
     const dir = runDir(root, run);
+    if (readJob(dir)?.helper === undefined) continue;
     const status = readStatus(dir);
     if (status?.state !== "queued") carry(root, run);
     else if (!held.has(run) && words(dir).length > 0) place(root, run);

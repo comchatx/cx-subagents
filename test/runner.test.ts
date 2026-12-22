@@ -190,7 +190,7 @@ it("refuses a helper no plugin brings, naming the ones there are, one whose plug
   const old = runDir(rootOf(cwd), "r-old");
   mkdirSync(old, { recursive: true });
   writeStatus(old, { run: "r-old", agent: "guard", state: "done", startedAt: 1, endedAt: 2 });
-  writeFileSync(join(old, "job.json"), JSON.stringify({ run: "r-old", agent: "guard", prompt: "Before." }));
+  writeFileSync(join(old, "job.json"), JSON.stringify({ run: "r-old", agent: "guard", helper: "guard@", task: "Before." }));
   const before = readFileSync(join(old, "status.json"), "utf8");
   expect(message(cwd, "r-old", "Go on.")).toMatchObject({ ok: false, gone: { off: true } });
   expect(readFileSync(join(old, "status.json"), "utf8")).toEqual(before);

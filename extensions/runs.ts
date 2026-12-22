@@ -46,7 +46,7 @@ export type RunEnded = {
 /** What a run's folder says when a session starts. */
 export type Folder = {
   /** The run ended while no session heard it: how, and when where the folder says. */
-  readonly ended?: { readonly state: EndState; readonly at?: number | undefined } | undefined;
+  readonly ended?: { readonly state: EndState; readonly at?: number | undefined; readonly byUpdate?: boolean | undefined } | undefined;
   /** The run was at work under a boot of the computer that is not this one. */
   readonly cut: boolean;
   readonly workflow: boolean;

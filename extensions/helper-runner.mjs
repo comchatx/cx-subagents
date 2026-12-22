@@ -5,7 +5,6 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { takeIn020 } from "./from-020.mjs";
 import { bootId, carry, conversation, items, move, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
@@ -16,10 +15,9 @@ const COMMANDS = "cx-helpers.commands";
 const KEPT = new Set(["tool_execution_start", "tool_execution_end", "agent_start", "agent_end"]);
 
 const dir = process.argv[2];
-// A 0.20 runner that outlived the update starts the next in its line with this file.
-takeIn020(dirname(dirname(dir)));
 const job = readJob(dir);
-if (job === undefined) process.exit(1);
+// An older version's runner that outlived the update starts the next in its line with this file.
+if (job?.helper === undefined) process.exit(1);
 const root = dirname(dirname(dir));
 const before = readStatus(dir) ?? {};
 const startedAt = Date.now();

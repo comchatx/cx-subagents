@@ -760,6 +760,7 @@
         paused: "已暂停",
         done: (at, t) => `${at} 完成，用时 ${t}`,
         stopped: (at) => `${at} 已停止`,
+        byUpdate: "更新时停下的，要做的话再说一遍。",
         limit: (at) => `${at} 达到时间上限，已停止`,
         off: "cx 的电脑关机，已中断",
         named: (words, name) => `${words}“${name}”`,
@@ -790,6 +791,7 @@
         paused: "Paused",
         done: (at, t) => `Done in ${t} · ${at}`,
         stopped: (at) => `Stopped · ${at}`,
+        byUpdate: "Stopped by an update. Ask again if you still want it.",
         limit: (at) => `Stopped at the time limit · ${at}`,
         off: "Interrupted when cx's computer switched off",
         named: (words, name) => `${words} “${name}”`,
@@ -866,7 +868,7 @@
       if (facts.kind !== "helper" || !Number.isFinite(at)) return undefined;
       const steps = Array.isArray(facts.steps) ? facts.steps.filter((one) => typeof one?.words === "string" && one.words !== "" && ["done", "now", "todo"].includes(one.state)) : [];
       const list = (value) => (Array.isArray(value) ? value.filter((one) => typeof one === "string" && one !== "") : []);
-      return pressedAs({ file, raw, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
+      return pressedAs({ file, raw, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined, byUpdate: facts.byUpdate === true });
     }
     /**
      * A helper's file read (`agent-<name>.md`): its name and face in its head, the seller's instruction under it, a line a rule. The package
@@ -984,7 +986,7 @@
       if (card.state === "paused") return [w().paused];
       // A job kept from another day says its day, as the 后台任务 page says a run's (main's row time).
       if (card.state === "done") return [w().done(rows.rowTime(end), span(card.took ?? Math.round((end - card.at) / 1000)))];
-      if (card.state === "stopped") return [w().stopped(rows.rowTime(end))];
+      if (card.state === "stopped") return [w().stopped(rows.rowTime(end)), card.byUpdate && ` · ${w().byUpdate}`];
       // A failed run says the task row's word for a failed run, so one state reads one way on the card and the row.
       return [alertIcon(), card.state === "timeout" ? w().limit(rows.rowTime(end)) : card.state === "failed" ? rows.words().didAt(rows.words().did.error, rows.rowTime(end)) : w().off];
     }

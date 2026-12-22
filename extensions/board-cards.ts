@@ -3,6 +3,8 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { copyTasks, ensureHelper, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
 import { DUE, DUE_STATE, GENERAL, RUN, RUN_STATE } from "./one-job.js";
+import { endOld } from "./from-020.mjs";
+import { rootOf } from "./helper-line.mjs";
 import { helperRuns } from "./helper-runs.js";
 import type { Runs, ToolEvent } from "./runs.js";
 import { takeIn } from "./take-in.js";
@@ -80,8 +82,9 @@ export type Card = {
   readonly steps?: readonly Step[];
   /** Whose pi started it: the id of the person whose board holds the card, the last part of its directory. */
   readonly startedBy?: string;
-  /** The first lines of the pieces of work put into it, the last twenty, where there are two or more; `task` holds them whole. */
+  /** The first lines of the pieces of work put into it, the last twenty, where there are two or more; `task` holds them whole. And whether an update stopped it. */
   readonly pieces?: readonly string[];
+  readonly byUpdate?: boolean;
   readonly task: string;
 };
 /** A card as read back: one of the package's earlier versions (`kind: finding`) has no state and no face. */
@@ -130,6 +133,7 @@ export function cardText(card: Card): string {
   if (card.steps !== undefined && card.steps.length > 0) facts.push(["steps", card.steps]);
   if (card.startedBy !== undefined) facts.push(["startedBy", card.startedBy]);
   if (card.pieces !== undefined) facts.push(["pieces", card.pieces]);
+  if (card.byUpdate === true) facts.push(["byUpdate", true]);
   const head = `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n`;
   const room = CARD_MAX_BYTES - Buffer.byteLength(head) - 1;
   const body = Buffer.byteLength(card.task) <= room ? card.task : `${Buffer.from(card.task).subarray(0, room - 3).toString().replace(/�+$/, "")}…`;
@@ -173,7 +177,7 @@ export function readCard(file: string, raw: string): ReadCard | undefined {
     ...(ended === undefined ? {} : { ended }), ...(typeof took === "number" ? { took } : {}), ...(dir === undefined ? {} : { dir }),
     ...(typeof ran === "number" ? { ran } : {}), ...(since === undefined ? {} : { since }),
     ...(files === undefined ? {} : { files }), ...(reads === undefined ? {} : { reads }), ...(steps === undefined ? {} : { steps }),
-    ...(press !== undefined && PRESSES.has(press) ? { press: press as Press } : {}), ...(startedBy === undefined ? {} : { startedBy }), ...(pieces === undefined ? {} : { pieces }),
+    ...(press !== undefined && PRESSES.has(press) ? { press: press as Press } : {}), ...(startedBy === undefined ? {} : { startedBy }), ...(pieces === undefined ? {} : { pieces }), ...(facts.get("byUpdate") === true ? { byUpdate: true } : {}),
   };
 }
 
@@ -503,6 +507,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
 
   pi.on("session_start", (_event, ctx) => {
     cwd = ctx.cwd;
+    endOld(rootOf(cwd));
     told.clear();
     copyNow = undefined;
     const person = personDir(cwd);
@@ -517,7 +522,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       if (ended === undefined) { follow(person, card.run, card.dir); continue; }
       const at = ended.at ?? now();
       const took = (card.ran ?? 0) + Math.max(0, Math.round((at - (card.since ?? at)) / 1000));
-      write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took });
+      write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took, ...(ended.byUpdate === true ? { byUpdate: true } : {}) });
     }
     mkdirSync(tabDir(person), { recursive: true });
     for (const [agent, title] of names) nameHelper(person, agent, title);

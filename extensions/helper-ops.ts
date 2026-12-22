@@ -3,9 +3,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { base, CX, discover, notHelper, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
-import { takeIn020 } from "./from-020.mjs";
 import { helperFile, helpersIn } from "./helper-files.js";
-import { carry, clearStale, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
+import { bootId, carry, clearStale, cut, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** The extension a helper's own pi loads beside the seller's, for its question to cx. */
 const IN_HELPER = fileURLToPath(new URL("./in-helper.ts", import.meta.url));
@@ -28,6 +27,7 @@ export const goneHelper = (agent: string, gone: Gone): string => gone.off
   ? `${agent} came with ${gone.name}, which the seller switched off on the plugins page.`
   : `${agent} came with ${gone.name}, which is no longer installed or is switched off.`;
 export const unknownRun = (run: string): string => `No helper is named ${run}, or it has had no work yet.`;
+const readsIt = (agent: string): string => `${agent} is at work and reads your words after its current step. Its end wakes you.`;
 export const stoppedRun = (agent: string): string => `${agent} was stopped (已停止), and what it was on does not go on. It takes new work with helper_start.`;
 
 /** What a start or a message did. */
@@ -56,7 +56,7 @@ export function helperNames(cwd: string, owner: string, brought: Iterable<string
   const person = personDir(cwd);
   let kept: string[];
   try { kept = readdirSync(helperDir(rootOf(cwd), "")); } catch { kept = []; }
-  const own = kept.flatMap((key) => { const name = owner === "" ? key : key.slice(0, -owner.length - 1); return !name.includes("@") && helperKey(name, owner) === key ? [name] : []; });
+  const own = kept.flatMap((key) => { const name = key.slice(0, -owner.length - 1); return !name.includes("@") && helperKey(name, owner) === key ? [name] : []; });
   return [...new Set([...brought, ...own, ...(person === undefined ? [] : helpersIn(join(person, TAB), "").keys())])].sort();
 }
 /** The run a pause holds a helper in: the helper is one conversation, so new work would wake what was paused. */
@@ -124,11 +124,10 @@ export function start(asked: Asked): Done {
  */
 export function message(cwd: string, run: string, text: string): Done {
   const root = rootOf(cwd);
-  takeIn020(root);
   const dir = runDir(root, run);
   const status = readStatus(dir);
   const job = readJob(dir);
-  if (status === undefined || job?.helper === undefined) return { ok: false, words: unknownRun(String(status?.agent ?? run)) };
+  if (status === undefined || job === undefined) return { ok: false, words: unknownRun(run) };
   const ask = openAsk(dir);
   if (ask !== undefined && status.state === "working") {
     writeWhole(join(dir, "asks", `${ask.n}.answer.json`), JSON.stringify({ text, at: Date.now() }));
@@ -137,12 +136,14 @@ export function message(cwd: string, run: string, text: string): Done {
   if (status.state === "stopped") return { ok: false, words: stoppedRun(String(status.agent)) };
   const agent = String(status.agent);
   const key = job.helper;
+  if (key === undefined && (status.state !== "working" || cut(status, bootId()))) return { ok: false, words: `What ${agent} did before the last update does not go on. It takes new work with helper_start.` };
+  if (key === undefined) { put(dir, { kind: "message", text }); return { ok: true, run, words: readsIt(agent) }; }
   clearStale(root, key);
   const at = holder(root, key);
   if (at !== undefined) {
     put(runDir(root, at), { kind: "message", text });
     const now = carry(root, at) ?? at;
-    return { ok: true, run: now, words: `${agent} is at work and reads your words after its current step. Its end wakes you.` };
+    return { ok: true, run: now, words: readsIt(agent) };
   }
   const found = discover(cwd);
   const gone = found.gone(agent);
