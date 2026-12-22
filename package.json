@@ -26,11 +26,6 @@
       "./skills"
     ]
   },
-  "pi-subagents": {
-    "agents": [
-      "./agents"
-    ]
-  },
   "files": [
     "agents",
     "extensions",

@@ -115,11 +115,11 @@ it("tells a helper whose task names a place that the place wins, and the result 
   expect(existsSync(join(tenant, folder))).toBe(true);
 }, 180_000);
 
-it("tells each of two jobs for the helper once of a folder of its own, the second at its own start after the first", async () => {
+it("tells each of two helpers once of a folder of its own", async () => {
   const { box, model, tenant } = await boxWith((body, last) => {
     const asked = firstUser(body);
     if (asked.includes("HELPER-ONE") || asked.includes("HELPER-TWO")) return { role: asked.includes("HELPER-ONE") ? "one" : "two", answer: text("CHILD-DONE") };
-    if (last.includes("Start both.")) return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_start", args: { task: "HELPER-ONE: price A." } } }, { functionCall: { name: "helper_start", args: { task: "HELPER-TWO: price B." } } }] } };
+    if (last.includes("Start both.")) return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_start", args: { agent: "one", task: "HELPER-ONE: price A." } } }, { functionCall: { name: "helper_start", args: { agent: "two", task: "HELPER-TWO: price B." } } }] } };
     return { role: "parent", answer: text("PARENT-NOTED") };
   });
   box.prompt("Start both.");

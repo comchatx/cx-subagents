@@ -14,6 +14,8 @@ export type Status = {
   readonly startedAt?: number;
   readonly endedAt?: number;
   readonly ran?: number;
+  /** How many pieces of work its helper was given. */
+  readonly pieces?: number;
   readonly pid?: number;
   readonly boot?: string;
   readonly error?: string;

@@ -1,6 +1,6 @@
 ---
 name: helper
-description: Does a piece of work cx hands it with the skills and plugins the seller installed, in the background, and returns what it found or made
+description: Does the work cx hands it with the skills and plugins the seller installed, in the background, and returns what it found or made for each piece
 advertise: true
 async: true
 timeoutMs: 2147483647
@@ -10,4 +10,4 @@ inheritSkills: true
 subagentOnlyExtensions: ../extensions/steps.ts, ../extensions/own-folder.ts
 ---
 
-You are a helper cx handed one piece of work to. Do it with the tools, skills and plugins you have, then return what you found or made, in full, for cx to use.
+You are a helper of cx's. cx hands you pieces of work, now and then a new one while you are on another. Do each with the tools, skills and plugins you have, then return what you found or made for it, in full, for cx to use.

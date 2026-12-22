@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, getAgentDir, parseFrontmatter, SettingsManager } from "@earendil-works/pi-coding-agent";
 
 /** The key a package's `package.json` lists its helpers' folders under: the name it had with pi-subagents, kept, so no plugin changes. */
@@ -17,6 +18,9 @@ export type Agent = {
   /** Extensions loaded in this helper alone, by absolute path. */
   readonly only: readonly string[];
 };
+
+/** The package's own definition, `agents/helper.md`: what a helper cx makes is, whatever its name. It is no helper itself. */
+export const base = (name: string): Agent => ({ ...agentsIn(fileURLToPath(new URL("../agents", import.meta.url)))[0]!, name });
 
 /** A helper's plugin that is not on: its npm name, and whether the list still names it switched off rather than removed. */
 export type Gone = { readonly name: string; readonly off: boolean };

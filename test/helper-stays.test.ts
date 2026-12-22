@@ -1,0 +1,237 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { alive, helperDir, make, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
+import { message, start, stop, type Asked } from "../extensions/helper-ops.js";
+import { ROOT, scriptedModel, type Answer } from "./world.js";
+
+// The runner on a real pi: the pinned one, or the `cli.js` that `CX_TEST_PI` names.
+const CLI = process.env["CX_TEST_PI"] ?? join(ROOT, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
+const KEYS = ["PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_TELEMETRY"] as const;
+const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+let cwd = "";
+let run = "";
+let close: (() => Promise<void>) | undefined;
+
+beforeEach(() => {
+  cwd = realpathSync(mkdtempSync(join(tmpdir(), "cx-helper-settled-")));
+  mkdirSync(join(cwd, "agent"), { recursive: true });
+  mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+  writeFileSync(join(cwd, ".pi", "agents", "helper.md"), "---\nname: helper\ndescription: Does one part\ninheritSkills: false\n---\nDo the task.\n");
+  Object.assign(process.env, { PI_CODING_AGENT_DIR: join(cwd, "agent"), PI_OFFLINE: "1", PI_TELEMETRY: "0" });
+});
+afterEach(async () => {
+  const pid = run === "" ? undefined : status()["pid"];
+  if (typeof pid === "number" && pid > 0) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+  await close?.();
+  for (const key of KEYS) { if (kept[key] === undefined) delete process.env[key]; else process.env[key] = kept[key]; }
+  run = "";
+  rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+const status = (): Record<string, unknown> => ({ ...readStatus(runDir(rootOf(cwd), run)) });
+const result = (): string => readFileSync(join(runDir(rootOf(cwd), run), "result.md"), "utf8").trim();
+const events = (): string => { try { return readFileSync(join(runDir(rootOf(cwd), run), "events.jsonl"), "utf8"); } catch { return ""; } };
+async function until(test: () => boolean, boundMs = 60_000): Promise<void> {
+  const end = Date.now() + boundMs;
+  while (!test()) {
+    if (Date.now() > end) throw new Error(`not so within ${boundMs} ms: ${JSON.stringify(status())}`);
+    await new Promise((done) => setTimeout(done, 25));
+  }
+}
+const ended = () => until(() => status()["endedAt"] != null && !alive(status()["pid"]));
+
+type Body = { readonly contents?: readonly { readonly role: string; readonly parts?: readonly Record<string, unknown>[] }[] };
+/** A model on loopback that answers by the request; the requests it was sent, each as its text. */
+async function model(answer: (all: string, last: string, n: number) => Answer, retry: Record<string, unknown> = { enabled: false }): Promise<string[]> {
+  const bodies: string[] = [];
+  const served = await scriptedModel((body, last) => { const all = JSON.stringify((body as Body).contents); bodies.push(all); return { role: "helper", answer: answer(all, last, bodies.length) }; });
+  close = served.close;
+  writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ defaultProvider: "google", defaultModel: "gemini-3.6-flash", defaultThinkingLevel: "low", transport: "sse", quietStartup: true, defaultProjectTrust: "always", cacheWarming: "off", extensions: ["-builtin:llama.cpp", COMMANDS], retry }));
+  writeFileSync(join(cwd, "agent", "models.json"), JSON.stringify({ providers: { google: { baseUrl: served.url, apiKey: "cmx-placeholder-key" } } }));
+  return bodies;
+}
+const COMMANDS = join(ROOT, "test", "fixtures", "commands.ts");
+const asked = (task: string, over: Partial<Asked> = {}): Asked => ({ cwd, agent: "helper", task, owner: "acct_1", cli: CLI, ...over });
+const begin = (task: string): string => { const done = start(asked(task)); if (!done.ok) throw new Error(done.words); return run = done.run; };
+const bash = (words: string, command: string): Answer => ({ parts: [...(words === "" ? [] : [{ text: words }]), { functionCall: { name: "bash", args: { command } } }] });
+const bg = (command: string): Answer => ({ parts: [{ functionCall: { name: "bg_run", args: { command } } }] });
+const root = (): string => rootOf(cwd);
+const count = (all: string, words: string): number => all.split(words).length - 1;
+/** The computer switched off under the helper: its runner and its pi gone at once, nothing written. */
+const powerCut = (pi: number): void => { for (const pid of [status()["pid"] as number, pi]) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } };
+/** The pi a runner started: its one child. */
+const piOf = (): number => Number(execFileSync("pgrep", ["-P", String(status()["pid"])], { encoding: "utf8" }).trim().split("\n")[0]);
+const say = (words: string): Answer => ({ parts: [{ text: words }] });
+
+it("goes on in one conversation from one stretch of work to the next, each on a run of its own", async () => {
+  const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
+  const first = begin("FIRST-WORK");
+  await ended();
+  const second = begin("SECOND-WORK");
+  await ended();
+  expect(second).not.toBe(first);
+  expect(result()).toBe("ANSWER-2");
+  expect(bodies[1]).toMatch(/FIRST-WORK[\s\S]*ANSWER-1[\s\S]*SECOND-WORK/);
+  expect(readdirSync(join(helperDir(root(), "helper@acct_1"), "session"))).toHaveLength(1);
+}, 90_000);
+
+it.each([
+  ["while it writes its answer to the first", [bash("", "true"), { ...say("A-RESULT"), holdMs: 2_000 }, bash("", "true"), say("B-RESULT")], 2],
+  ["in the first's tool, the first's answer told on the way to the second", [bash("", "sleep 2"), bash("A-RESULT", "true"), say("B-RESULT")], 1],
+] as const)("hands cx both answers where a second piece came %s", async (_when, answers, at) => {
+  const bodies = await model((_all, _last, n) => answers[n - 1] as Answer);
+  begin("PIECE-A");
+  await until(() => bodies.length === at);
+  expect(start(asked("PIECE-B"))).toMatchObject({ ok: true, run });
+  await ended();
+  expect(result()).toBe("A-RESULT\n\nB-RESULT");
+  expect(status()).toMatchObject({ state: "done", pieces: 2 });
+}, 90_000);
+
+it("keeps no words of an answer that broke off, in a stretch of two pieces", async () => {
+  const answers = [bash("", "sleep 2"), { ...say("B-HALF"), broken: true }, say("A-RESULT and B-RESULT")];
+  const bodies = await model((_all, _last, n) => answers[n - 1]!, { enabled: true, maxRetries: 1, baseDelayMs: 200 });
+  begin("PIECE-A");
+  await until(() => bodies.length === 1);
+  start(asked("PIECE-B"));
+  await ended();
+  expect(result()).toBe("A-RESULT and B-RESULT");
+}, 90_000);
+
+it("keeps a stretch of one piece to the helper's last words", async () => {
+  await model((_all, _last, n) => (n === 1 ? bash("Looking first.", "true") : say("The answer.")));
+  begin("PIECE-A");
+  await ended();
+  expect(result()).toBe("The answer.");
+}, 90_000);
+
+it("sends a piece the power cut before pi read it once more, and one pi had read not again", async () => {
+  let cut = false;
+  const bodies = await model((_all, _last, n) => (cut ? say("AFTER-CUT") : n === 1 ? bash("", "sleep 30") : say("no")));
+  const first = begin("PIECE-READ");
+  await until(() => bodies.length === 1 && events().includes("tool_execution_start"));
+  start(asked("PIECE-UNREAD"));
+  // Its runner took it and pi was sent it: it waits in pi for the end of the tool.
+  await until(() => status()["pieces"] === 2);
+  await new Promise((done) => setTimeout(done, 300));
+  powerCut(piOf());
+  await until(() => !alive(status()["pid"]));
+  cut = true;
+  settle(root());
+  expect(status()).toMatchObject({ state: "off" });
+  const next = runs(root()).filter((one) => one !== first);
+  expect(next).toHaveLength(1);
+  run = next[0]!;
+  await ended();
+  expect(bodies).toHaveLength(2);
+  expect([count(bodies[1]!, "PIECE-READ"), count(bodies[1]!, "PIECE-UNREAD")]).toEqual([1, 1]);
+  settle(root());
+  expect(runs(root())).toHaveLength(2);
+}, 90_000);
+
+it("starts at the next session work whose record was made as the power went, and nothing of a record made half", async () => {
+  const bodies = await model(() => say("DONE"));
+  begin("BEFORE");
+  await ended();
+  const job = JSON.parse(readFileSync(join(runDir(root(), run), "job.json"), "utf8")) as Record<string, unknown>;
+  run = make(root(), { ...job, task: "RECORDED" }, "acct_1", (dir: string) => put(dir, { kind: "piece", text: "RECORDED" }));
+  make(root(), { ...job, task: "HALF" }, "acct_1", () => undefined);
+  settle(root());
+  settle(root());
+  await ended();
+  expect(bodies).toHaveLength(2);
+  expect(count(bodies[1]!, "RECORDED")).toBe(1);
+}, 90_000);
+
+it("goes on at once with work that reached a stretch as it ended", async () => {
+  const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
+  const first = begin("FIRST-WORK");
+  await ended();
+  // As a start does that saw the helper at work a moment before it ended.
+  put(runDir(root(), first), { kind: "piece", text: "LATE-WORK" });
+  settle(root());
+  run = runs(root()).find((one) => one !== first)!;
+  await ended();
+  expect(bodies[1]).toMatch(/FIRST-WORK[\s\S]*LATE-WORK/);
+}, 90_000);
+
+it("stops every piece of a stretch, one pi has not read among them, and takes new work in the same conversation", async () => {
+  const bodies = await model((all) => (all.includes("NEW-WORK") ? say("NEW-DONE") : bash("", "sleep 30")));
+  begin("PIECE-A");
+  await until(() => events().includes("tool_execution_start"));
+  start(asked("PIECE-STOPPED"));
+  await until(() => status()["pieces"] === 2);
+  await new Promise((done) => setTimeout(done, 300));
+  stop(cwd, run);
+  await ended();
+  expect(status()).toMatchObject({ state: "stopped" });
+  begin("NEW-WORK");
+  await ended();
+  expect(result()).toBe("NEW-DONE");
+  expect(bodies.at(-1)).toContain("PIECE-A");
+  expect(bodies.at(-1)).not.toContain("PIECE-STOPPED");
+}, 90_000);
+
+it("stays while a command of its own runs, reads new work at once, and hears the command's end in its conversation", async () => {
+  const flag = join(cwd, "made");
+  const bodies = await model((_all, last, n) => (n === 1 ? bg(`sleep 5; echo x > ${flag}`) : last.includes("COMMAND-ENDED") ? say("The command made it.") : last.includes("PIECE-B") ? say("B-RESULT") : say("Started it.")));
+  begin("PIECE-A");
+  await until(() => bodies.length === 2);
+  await new Promise((done) => setTimeout(done, 1_000));
+  expect(status()).toMatchObject({ state: "working" });
+  start(asked("PIECE-B"));
+  await until(() => bodies.some((one) => one.includes("PIECE-B")));
+  expect(existsSync(flag)).toBe(false);
+  await ended();
+  expect(existsSync(flag)).toBe(true);
+  expect(status()).toMatchObject({ state: "done" });
+  expect(result()).toBe("Started it.\n\nB-RESULT\n\nThe command made it.");
+}, 90_000);
+
+it("kills the command a helper waits on when the helper is stopped", async () => {
+  const flag = join(cwd, "made");
+  const bodies = await model((_all, _last, n) => (n === 1 ? bg(`sleep 4; echo x > ${flag}`) : say("Started it.")));
+  begin("PIECE-A");
+  await until(() => bodies.length === 2);
+  await new Promise((done) => setTimeout(done, 700));
+  stop(cwd, run);
+  await ended();
+  await new Promise((done) => setTimeout(done, 4_500));
+  expect(status()).toMatchObject({ state: "stopped" });
+  expect(existsSync(flag)).toBe(false);
+}, 90_000);
+
+it("takes up what 0.20.x left: a job in its helper's line goes into the conversation, and a paused one goes on in its own session", async () => {
+  const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
+  // A 0.20 job's folder: its session its own, its prompt in `job.json`.
+  const old = (name: string, state: Record<string, unknown>, prompt: string): string => {
+    const dir = runDir(root(), name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "agent.md"), "Do the task.\n");
+    writeFileSync(join(dir, "job.json"), JSON.stringify({ run: name, agent: "helper", cwd, node: process.execPath, cli: CLI, args: ["--append-system-prompt", join(dir, "agent.md")], prompt, task: prompt }));
+    writeStatus(dir, { run: name, agent: "helper", owner: "acct_1", askedAt: 1, ...state });
+    return dir;
+  };
+  begin("WAS-DONE");
+  await ended();
+  // Its session made its own, as 0.20 kept it.
+  const paused = old("20261101-080000-pausd0", { state: "paused", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-PAUSED");
+  renameSync(join(helperDir(root(), "helper@acct_1"), "session"), join(paused, "session"));
+  old("20261101-090000-queue0", { state: "queued", key: "task-1" }, "OLD-QUEUED");
+  settle(root());
+  run = "20261101-090000-queue0";
+  await ended();
+  expect(status()).toMatchObject({ state: "done", key: "task-1" });
+  expect(bodies[1]).toContain("OLD-QUEUED");
+  expect(bodies[1]).not.toContain("WAS-DONE");
+  // The paused one did not hold its helper from work, and goes on where it was.
+  expect(message(cwd, "20261101-080000-pausd0", "GO-ON")).toMatchObject({ ok: true, run: "20261101-080000-pausd0" });
+  run = "20261101-080000-pausd0";
+  await until(() => status()["state"] === "done");
+  await ended();
+  expect(bodies[2]).toContain("GO-ON");
+  expect(bodies[2]).not.toContain("OLD-QUEUED");
+}, 90_000);

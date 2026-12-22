@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, watch, type FSWatcher } from 
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { personDir } from "./board-cards.js";
-import { cut, readJob, readStatus, rootOf } from "./helper-line.mjs";
+import { cut, pieces, readJob, readStatus, rootOf } from "./helper-line.mjs";
 import { message, pause, stop } from "./helper-ops.js";
 import type { EndState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";
@@ -79,6 +79,7 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
 export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void } {
   const started: ((run: RunStarted) => void)[] = [];
   const ended: ((run: RunEnded) => void)[] = [];
+  const given: ((run: string, pieces: readonly string[]) => void)[] = [];
   const followers = new Map<string, Follower>();
   let cwd: string | undefined;
 
@@ -95,6 +96,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
       for (const listener of started) listener(one);
       if (!quick) return;
     }
+    if ((now.pieces ?? 0) > 1 && now.pieces !== before?.pieces) for (const listener of given) listener(run, pieces(dir).map((one: { text?: unknown }) => String(one.text)));
     // An end seen as it comes: one that came while no session looked is the session start's (`folder`). The computer's stop under a run
     // is marked `off` with no time of its own.
     const off = now.state === "off" && before?.state !== "off";
@@ -117,6 +119,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
   return {
     look: () => watcher.look(),
     onStarted: (listener) => { started.push(listener); },
+    onPieces: (listener) => { given.push(listener); },
     onEnded: (listener) => { ended.push(listener); },
     follow: (run, dir, heard) => {
       if (followers.has(run)) return;

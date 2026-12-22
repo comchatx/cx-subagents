@@ -1,29 +1,32 @@
-// One run of a helper: a detached process that owns one `pi --mode rpc` child on the run's own session, so the run outlives a reload of
+// One run of a helper: a detached process that owns one `pi --mode rpc` child, so the run outlives a reload of
 // cx's pi and the steward's stop of its process group. It writes the run's `status.json`, appends pi's own events of the helper's tools to
-// `events.jsonl`, takes the seller's and cx's words from `inbox/`, and at its end lets its helper go and starts the next in its line.
+// `events.jsonl`, takes the seller's and cx's words from `inbox/`, and at its end lets its helper go. The session is its helper's, which every run of the helper goes on.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, watch } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, readJob, readStatus, release, startNext, writeStatus, writeWhole } from "./helper-line.mjs";
+import { adopt, bootId, carry, conversation, items, move, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
 const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;
+/** The widget the helper's pi says its running commands with. */
+const COMMANDS = "cx-helpers.commands";
 /** The events of pi's a card reads, appended as pi sends them; a run's other events are its session's own. */
 const KEPT = new Set(["tool_execution_start", "tool_execution_end", "agent_start", "agent_end"]);
 
 const dir = process.argv[2];
+if (readJob(dir) === undefined) process.exit(1);
+adopt(dir);
 const job = readJob(dir);
-if (job === undefined) process.exit(1);
 const root = dirname(dirname(dir));
 const before = readStatus(dir) ?? {};
 const startedAt = Date.now();
 writeStatus(dir, { state: "working", pid: process.pid, boot: bootId(), startedAt, firstAt: before.firstAt ?? startedAt, open: null, error: null, endedAt: null });
 
-const sessionDir = join(dir, "session");
+const { folder: sessionDir, id: sessionId } = conversation(dir, job);
 const hasSession = existsSync(sessionDir) && readdirSync(sessionDir).some((name) => name.endsWith(".jsonl"));
 mkdirSync(sessionDir, { recursive: true });
-const args = [job.cli, "--mode", "rpc", ...job.args, "--session-dir", sessionDir, "--session-id", job.run, ...(job.fork !== undefined && !hasSession ? ["--fork", job.fork] : [])];
+const args = [job.cli, "--mode", "rpc", ...job.args, "--session-dir", sessionDir, "--session-id", sessionId, ...(job.fork !== undefined && !hasSession ? ["--fork", job.fork] : [])];
 const child = spawn(job.node, args, { cwd: job.cwd, env: { ...process.env, PI_SUBAGENT_CHILD: "1", CX_HELPER_RUN: dir }, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
 child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
@@ -32,11 +35,17 @@ const send = (command) => { try { child.stdin.write(`${JSON.stringify(command)}\
 /** pi at work, from its `agent_start` to its `agent_settled`: between two attempts and while it compacts it still takes a steer. */
 let streaming = false;
 /** A prompt sent while the helper was idle, not yet begun. */
-let awaiting = true;
+let awaiting = false;
+/** Words went in; and a second piece of work after them. */
+let began = false;
+let more = false;
+/** The helper's own commands still running in the background, as its pi says (`in-helper.ts`): while one runs, the helper stays. */
+let commands = 0;
 let asked;
-let lastText = "";
-/** What `lastText` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
-let textBefore = "";
+/** What the helper said last; once a second piece is in, all it said from then on too, as its last words may be of one piece alone. */
+let said = [];
+/** What `said` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
+let saidBefore = said;
 let lastStop;
 let lastError;
 let finished = false;
@@ -48,48 +57,51 @@ const finish = (failure) => {
   finished = true;
   const now = Date.now();
   const state = asked === "pause" ? "paused" : asked === "stop" ? "stopped" : failure !== undefined || lastStop === "error" ? "failed" : "done";
-  if (lastText !== "") writeWhole(join(dir, "result.md"), `${lastText}\n`);
+  if (said.length > 0) writeWhole(join(dir, "result.md"), `${said.join("\n\n")}\n`);
   writeStatus(dir, {
     state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null, open: null,
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
-    result: lastText !== "" ? "result.md" : null,
+    result: said.length > 0 ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
   const kill = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } }, 3_000);
   kill.unref();
-  release(root, job.agent, job.run);
-  startNext(root, job.agent);
+  // A run started before 0.22.0 was claimed by its helper's name alone.
+  for (const key of [job.helper ?? job.run, job.agent]) release(root, key, job.run);
+  carry(root, job.run);
   setTimeout(() => process.exit(0), 3_500).unref();
 };
 
-/** The words waiting in the run's inbox, oldest first, each taken once. */
 const inbox = join(dir, "inbox");
 mkdirSync(inbox, { recursive: true });
-const take = () => {
-  let names;
-  try { names = readdirSync(inbox).filter((name) => name.endsWith(".json")).sort(); } catch { return []; }
-  return names.flatMap((name) => {
-    const file = join(inbox, name);
-    let one;
-    try { one = JSON.parse(readFileSync(file, "utf8")); } catch { return []; }
-    rmSync(file, { force: true });
-    return [one];
-  });
+/** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
+const say = (text) => {
+  began = true;
+  if (!streaming) awaiting = true;
+  send({ type: streaming ? "steer" : "prompt", message: text });
 };
 const drain = () => {
-  if (finished) return;
-  for (const one of take()) {
-    if (one.kind === "pause" || one.kind === "stop") {
-      asked ??= one.kind;
-      if (streaming || awaiting) send({ type: "abort" });
-      if (!streaming) finish();
-      return;
-    }
-    if (one.kind !== "message" || typeof one.text !== "string" || asked !== undefined) continue;
-    if (!streaming) awaiting = true;
-    send({ type: streaming ? "steer" : "prompt", message: one.text });
+  if (finished || asked !== undefined) return;
+  const all = items(inbox);
+  const press = all.findIndex((one) => one.kind === "pause" || one.kind === "stop");
+  if (press >= 0) {
+    asked = all[press].kind;
+    rmSync(join(inbox, all[press].name), { force: true });
+    // What came before a stop is stopped with it, in pi's queue too; what came after, and all that a pause found, is kept.
+    if (asked === "stop") { for (const one of all.slice(0, press)) move(inbox, join(dir, "pieces"), one.name); send({ type: "clear_queue" }); }
+    if (streaming || awaiting) send({ type: "abort" });
+    if (!streaming) finish();
+    return;
+  }
+  for (const one of all) {
+    // pi takes no second prompt while the first begins: the rest goes in at its `agent_start`.
+    if (awaiting) return;
+    if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
+    if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
+    say(one.text);
   }
 };
+const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };
 try { watch(inbox, () => drain()).on("error", () => undefined); } catch { /* the poll below reads it */ }
 setInterval(drain, 1_000).unref();
 
@@ -105,35 +117,45 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   let event;
   try { event = JSON.parse(line); } catch { return; }
   if (event.type === "response") {
+    if (event.command === "clear_queue" && !streaming && asked === undefined) {
+      const late = event.data?.steering ?? [];
+      if (late.length > 0) say(late.join("\n\n"));
+      drain();
+      rest();
+    }
     if (event.success === false && (event.command === "prompt" || event.command === "steer")) finish(typeof event.error === "string" ? event.error : "pi refused the helper's message.");
     return;
   }
+  if (event.type === "extension_ui_request" && event.method === "setWidget" && event.widgetKey === COMMANDS) {
+    commands = Number(event.widgetLines?.[0]) || 0;
+    // A command's end wakes pi; one that ended without a word leaves the helper at rest.
+    if (commands === 0) setTimeout(rest, 5_000).unref();
+    return;
+  }
   if (KEPT.has(event.type)) appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(event)}\n`);
-  if (event.type === "agent_start") { streaming = true; awaiting = false; }
+  if (event.type === "agent_start") { streaming = true; awaiting = false; drain(); }
   if (event.type === "tool_execution_start") open.set(event.toolCallId, { tool: event.toolName, since: Date.now() });
   if (event.type === "tool_execution_end") {
     open.delete(event.toolCallId);
     if (told.delete(event.toolCallId)) writeStatus(dir, { open: null });
   }
   if (event.type === "message_end" && event.message?.role === "assistant") {
-    const words = (Array.isArray(event.message.content) ? event.message.content : []).filter((part) => part?.type === "text").map((part) => part.text).join("").trim();
-    if (lastStop === "error") lastText = textBefore;
-    textBefore = lastText;
-    if (words !== "") lastText = words;
+    const words = textOf(event.message.content).trim();
+    if (lastStop === "error") said = saidBefore;
+    saidBefore = said;
+    if (words !== "") said = more ? [...said, words] : [words];
     lastStop = event.message.stopReason;
     lastError = typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;
   }
   // An `agent_end` is not the end: pi may try a failed answer again, compact, or go on with queued words before it settles.
   if (event.type === "agent_settled") {
     streaming = false;
-    // Words that came as the helper ended go on as its next prompt; with none, the run ends.
-    setImmediate(() => {
-      drain();
-      if (!streaming && !awaiting) finish();
-    });
+    // Words steered as pi settled wait in its queue: pi hands them back, and they go on as its next prompt.
+    if (asked !== undefined) finish(); else send({ type: "clear_queue" });
   }
 });
 child.on("exit", (code) => { if (!finished) finish(asked !== undefined ? undefined : `The helper's pi ended${code === null ? "" : ` with code ${code}`}: ${stderr.trim().split("\n").at(-1) ?? ""}`.trim()); });
 child.on("error", (error) => finish(`The helper's pi could not start: ${error.message}`));
 
-send({ type: "prompt", message: job.prompt });
+drain();
+if (!awaiting) finish("The helper was given no work.");

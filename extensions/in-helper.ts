@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { writeWhole } from "./helper-line.mjs";
 
@@ -41,11 +41,31 @@ function answered(file: string, signal: AbortSignal | undefined): Promise<string
 }
 
 /**
+ * How many commands the helper runs in the background, by pi-background's own count, told to its runner, which keeps pi open while one
+ * runs. It is told before pi says it has settled, so a helper that only started a command is not ended with it.
+ */
+function tellCommands(pi: ExtensionAPI): void {
+  let told = 0;
+  let tick: NodeJS.Timeout | undefined;
+  const tell = (ctx: ExtensionContext): void => {
+    const count = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-background.running")];
+    const now = typeof count === "function" ? Number(count()) || 0 : 0;
+    if (now === told) return;
+    told = now;
+    ctx.ui.setWidget("cx-helpers.commands", [String(now)]);
+  };
+  pi.on("session_start", (_event, ctx) => { tick = setInterval(() => tell(ctx), 1_000); });
+  pi.on("agent_settled", (_event, ctx) => tell(ctx));
+  pi.on("session_shutdown", () => clearInterval(tick));
+}
+
+/**
  * Inside a helper alone: `contact_supervisor` asks cx. A decision or an interview waits for cx's answer, which comes back as the tool's
  * result; a progress note is handed on and the helper goes on. The question is a file in the run's `asks/`, the answer one beside it.
  */
 export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env[RUN_ENV]): void {
   if (dir === undefined || dir === "") return;
+  tellCommands(pi);
   pi.registerTool({
     name: ASK_TOOL,
     label: "Ask cx",

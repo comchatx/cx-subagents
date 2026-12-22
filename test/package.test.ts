@@ -37,8 +37,8 @@ it("ships its extensions with the runner, its one helper, its page and the card 
   expect(packed[0]!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "agents/helper.md", "extensions/agents.ts", "extensions/board-cards.ts", "extensions/helper-files.ts", "extensions/helper-line.mjs", "extensions/helper-ops.ts", "extensions/helper-runner.mjs", "extensions/helper-runs.ts", "extensions/helpers.ts", "extensions/in-helper.ts", "extensions/one-job.ts", "extensions/own-folder.ts", "extensions/run-watch.ts", "extensions/runs.ts", "extensions/steps.ts", "extensions/take-in.ts", "package.json", "page/helper-card.js", "page/helpers.html", "prompts/listing-sweep.md", "prompts/review-report.md", "prompts/rival-batch.md", "scripts/fill-helper-card.mjs", "skills/cx-subagents/SKILL.md"]);
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { pi: unknown; "pi-subagents": unknown; dependencies?: unknown; peerDependencies?: unknown; devDependencies: Record<string, string>; comchatx: Record<string, unknown> };
   expect(manifest.pi).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/helpers.ts"], prompts: ["./prompts"], skills: ["./skills"] });
-  // A plugin's helpers are listed under the key they had, so no plugin changes.
-  expect(manifest["pi-subagents"]).toEqual({ agents: ["./agents"] });
+  // Its one agent file is what a helper cx makes is, and no helper itself: it is not listed as a plugin's helpers are.
+  expect(manifest["pi-subagents"]).toBeUndefined();
   expect(manifest.comchatx["builds"]).toEqual([
     // The board comes with it: the helpers' cards are drawn there.
     { on: "@comchatx/cx-board", need: "required", why: { en: "Puts helpers' cards on the board.", zh: "用于在看板上放帮手的卡片。" } },

@@ -75,7 +75,7 @@ const writeWhole = (dir: string, file: string, body: string): void => {
  * the bare name, and that is its face. A file that stands keeps all it holds, but for a title this package wrote, the bare name, which
  * takes the name its package gave; its 指令 and any other name are the seller's. Where it gives no face that reads, the job takes `face` alone.
  */
-export function ensureHelper(tab: string, agent: string, face: () => number, now: number, title?: HelperTitle): number | undefined {
+export function ensureHelper(tab: string, agent: string, face: () => number, now: number, title?: HelperTitle | string): number | undefined {
   const file = helperFile(agent);
   if (file === undefined) return undefined;
   let raw: string | undefined;
