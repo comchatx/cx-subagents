@@ -46,6 +46,8 @@ let asked;
 let said = [];
 /** What `said` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
 let saidBefore = said;
+/** What goes with a piece that came due by itself, and with no other: a turn wants an end, so the model has a word for none. */
+const DUE = "If this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
 /** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
 let lastWords = false;
 let lastStop;
@@ -103,7 +105,7 @@ const drain = () => {
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
-    say(one.text);
+    say(one.key === undefined ? one.text : `${one.text}\n\n${DUE}`);
   }
 };
 const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };
@@ -145,7 +147,7 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     if (told.delete(event.toolCallId)) writeStatus(dir, { open: null });
   }
   if (event.type === "message_end" && event.message?.role === "assistant") {
-    const words = textOf(event.message.content).trim();
+    const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");
     if (lastStop === "error") said = saidBefore;
     saidBefore = said;
     if (words !== "") said = more ? [...said, words] : [words];
