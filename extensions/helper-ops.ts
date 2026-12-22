@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { base, discover, type Gone } from "./agents.js";
+import { base, CX, discover, notHelper, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
+import { takeIn020 } from "./from-020.mjs";
 import { helperFile, helpersIn } from "./helper-files.js";
-import { carry, clearStale, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
+import { carry, clearStale, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** The extension a helper's own pi loads beside the seller's, for its question to cx. */
 const IN_HELPER = fileURLToPath(new URL("./in-helper.ts", import.meta.url));
@@ -22,12 +23,12 @@ export const unknownHelper = (agent: string, names: readonly string[]): string =
   `No helper is named ${agent}. The helpers here: ${names.length === 0 ? "none" : names.join(", ")}.`;
 export const badName = (agent: string): string => `“${agent}” cannot name a helper: a name is 1 to 80 letters, digits, _ or -.`;
 export const forkedAlready = (agent: string): string => `${agent} has a conversation already, so it cannot start from yours. \`fork\` makes a new helper, under a name no helper has.`;
-export const pausedHelper = (agent: string, run: string): string => `${agent} is 已暂停 in run ${run}, and nothing was handed to it. helper_message to that run lets it go on; helper_stop ends that run, and the helper then takes new work.`;
+export const pausedHelper = (agent: string): string => `${agent} is 已暂停, and nothing was handed to it. helper_message lets it go on; helper_stop ends what it was on, and it then takes new work.`;
 export const goneHelper = (agent: string, gone: Gone): string => gone.off
   ? `${agent} came with ${gone.name}, which the seller switched off on the plugins page.`
   : `${agent} came with ${gone.name}, which is no longer installed or is switched off.`;
-export const unknownRun = (run: string): string => `No helper run has the id ${run}.`;
-export const stoppedRun = (run: string): string => `Run ${run} was stopped (已停止), and a stopped run does not go on. Its helper takes new work with helper_start.`;
+export const unknownRun = (run: string): string => `No helper is named ${run}, or it has had no work yet.`;
+export const stoppedRun = (agent: string): string => `${agent} was stopped (已停止), and what it was on does not go on. It takes new work with helper_start.`;
 
 /** What a start or a message did. */
 export type Done = { readonly ok: true; readonly run: string; readonly words: string; readonly made?: boolean } | { readonly ok: false; readonly words: string; readonly gone?: Gone; readonly paused?: boolean };
@@ -61,15 +62,15 @@ export function helperNames(cwd: string, owner: string, brought: Iterable<string
 /** The run a pause holds a helper in: the helper is one conversation, so new work would wake what was paused. */
 export const pausedRun = (root: string, key: string): string | undefined => runs(root).find((run) => readJob(runDir(root, run))?.helper === key && readStatus(runDir(root, run))?.state === "paused");
 
-/** The question a run asked cx that waits for cx's answer, the first such. */
+/** The question a run asked cx that waits for cx's answer, the first such: one from before the run's start went with the pi that asked it. */
 export function openAsk(dir: string): { readonly n: number; readonly message: string } | undefined {
   let names: string[];
   try { names = readdirSync(join(dir, "asks")); } catch { return undefined; }
   for (const n of names.flatMap((name) => /^(\d+)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b)) {
     if (existsSync(join(dir, "asks", `${n}.answer.json`))) continue;
     try {
-      const ask = JSON.parse(readFileSync(join(dir, "asks", `${n}.json`), "utf8")) as { reason?: unknown; message?: unknown };
-      if (ask.reason !== "progress_update") return { n, message: String(ask.message ?? "") };
+      const ask = JSON.parse(readFileSync(join(dir, "asks", `${n}.json`), "utf8")) as { reason?: unknown; message?: unknown; at?: number };
+      if (ask.reason !== "progress_update" && (ask.at ?? 0) >= (readStatus(dir)?.startedAt ?? 0)) return { n, message: String(ask.message ?? "") };
     } catch { /* half written: read at the next look */ }
   }
   return undefined;
@@ -87,6 +88,7 @@ export function standing(dir: string): string | undefined {
  * prompt. A name no helper has makes a helper of the package's own definition. A helper whose plugin is removed or switched off takes none.
  */
 export function start(asked: Asked): Done {
+  if (asked.agent === CX) return { ok: false, words: notHelper };
   const found = discover(asked.cwd);
   const gone = found.gone(asked.agent);
   if (gone !== undefined) return { ok: false, words: goneHelper(asked.agent, gone), gone };
@@ -99,8 +101,7 @@ export function start(asked: Asked): Done {
   const key = helperKey(agent.name, asked.owner);
   const own = helperDir(root, key);
   if (asked.fork !== undefined && existsSync(join(own, "session"))) return { ok: false, words: forkedAlready(agent.name) };
-  const held = pausedRun(root, key);
-  if (held !== undefined) return { ok: false, words: pausedHelper(agent.name, held), paused: true };
+  if (pausedRun(root, key) !== undefined) return { ok: false, words: pausedHelper(agent.name), paused: true };
   mkdirSync(own, { recursive: true });
   writeWhole(join(own, "agent.md"), `${agent.body}\n`);
   const args = [
@@ -113,8 +114,8 @@ export function start(asked: Asked): Done {
     (dir: string) => put(dir, { kind: "piece", text: asked.task, title: asked.title, key: asked.key }));
   const run = place(root, mine);
   return { ok: true, run, made, words: run === mine
-    ? `Started helper run ${run} (${agent.name}), 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
-    : `${agent.name} is at work in helper run ${run} and reads this after its current step. The end of that run wakes you.` };
+    ? `${agent.name} has started, 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
+    : `${agent.name} is at work and reads this after its current step. Its end wakes you.` };
 }
 
 /**
@@ -123,6 +124,7 @@ export function start(asked: Asked): Done {
  */
 export function message(cwd: string, run: string, text: string): Done {
   const root = rootOf(cwd);
+  takeIn020(root);
   const dir = runDir(root, run);
   const status = readStatus(dir);
   const job = readJob(dir);
@@ -130,9 +132,9 @@ export function message(cwd: string, run: string, text: string): Done {
   const ask = openAsk(dir);
   if (ask !== undefined && status.state === "working") {
     writeWhole(join(dir, "asks", `${ask.n}.answer.json`), JSON.stringify({ text, at: Date.now() }));
-    return { ok: true, run, words: `Your answer reached helper run ${run}, which goes on.` };
+    return { ok: true, run, words: `Your answer reached ${status.agent}, which goes on.` };
   }
-  if (status.state === "stopped") return { ok: false, words: stoppedRun(run) };
+  if (status.state === "stopped") return { ok: false, words: stoppedRun(String(status.agent)) };
   const agent = String(status.agent);
   const key = job.helper;
   clearStale(root, key);
@@ -140,7 +142,7 @@ export function message(cwd: string, run: string, text: string): Done {
   if (at !== undefined) {
     put(runDir(root, at), { kind: "message", text });
     const now = carry(root, at) ?? at;
-    return { ok: true, run: now, words: now === run ? `Helper run ${run} takes your words in at its next step.` : `${agent} is at work in helper run ${now} and reads your words there after its current step. The end of that run wakes you.` };
+    return { ok: true, run: now, words: `${agent} is at work and reads your words after its current step. Its end wakes you.` };
   }
   const found = discover(cwd);
   const gone = found.gone(agent);
@@ -148,15 +150,17 @@ export function message(cwd: string, run: string, text: string): Done {
   const names = helperNames(cwd, String(status.owner ?? ""), found.agents.keys());
   if (!names.includes(agent)) return { ok: false, words: unknownHelper(agent, names) };
   const held = pausedRun(root, key);
-  if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent, held), paused: true };
+  if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent), paused: true };
   writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, fork: undefined }));
   // A pause or stop pressed twice was for the stretch that ended, and would end this one as it begins.
   for (const one of items(join(dir, "inbox"))) if (one.kind === "pause" || one.kind === "stop") rmSync(join(dir, "inbox", one.name), { force: true });
+  // A pause ends pi with what waited behind its tool.
+  if (status.state === "paused") giveBack(dir, job);
   put(dir, { kind: "message", text });
   writeStatus(dir, { state: "queued", askedAt: Date.now(), endedAt: null, error: null });
   const now = place(root, run);
   if (now !== run) writeStatus(dir, { ...status });
-  return { ok: true, run: now, words: `Helper run ${now} goes on with your words, 正在处理${now === run ? ", on the same card" : ""}. Its end wakes you.` };
+  return { ok: true, run: now, words: `${agent} goes on with your words, 正在处理. Its end wakes you.` };
 }
 
 /** Pauses a run: it stops at its next step and keeps its session. */

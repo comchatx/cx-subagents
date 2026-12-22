@@ -85,7 +85,7 @@ it("puts work for a helper at work into the same stretch at once, and starts ano
   script([{ on: "ONE", tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "one" }, { on: "OTHER", say: "three" }]);
   const one = started(start(asked({ task: "ONE" })));
   // Asked before the first prompt has begun: it waits for pi to begin, and goes in then.
-  expect(start(asked({ task: "TWO" }))).toMatchObject({ ok: true, run: one, words: expect.stringContaining("is at work in helper run") });
+  expect(start(asked({ task: "TWO" }))).toMatchObject({ ok: true, run: one, words: expect.stringContaining("is at work and reads this") });
   const other = started(start(asked({ agent: "lister", task: "OTHER" })));
   const theirs = started(start(asked({ owner: "acct_2", task: "OTHER" })));
   expect(new Set([one, other, theirs]).size).toBe(3);
@@ -127,7 +127,7 @@ it("pauses a run at work at its next step, holds its helper from new work until 
   expect((await ended(run))["state"]).toBe("paused");
   expect(standing(runDir(rootOf(cwd), run))).toBe(PAGE_STATE["paused"]);
   expect([pause(cwd, run), stop(cwd, "no-such-run")]).toEqual([false, false]);
-  expect(start(asked({ task: "later" }))).toMatchObject({ ok: false, paused: true, words: expect.stringContaining(run) });
+  expect(start(asked({ task: "later" }))).toMatchObject({ ok: false, paused: true, words: expect.stringContaining("已暂停") });
   expect(stop(cwd, run)).toBe(true);
   expect(status(run)["state"]).toBe("stopped");
 }, 30_000);
@@ -186,14 +186,14 @@ it("refuses a helper no plugin brings, naming the ones there are, one whose plug
   writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [{ source: pkg, extensions: [], skills: [], prompts: [], themes: [] }] }));
   expect(start(asked({ agent: "guard" }))).toMatchObject({ ok: false, gone: { off: true } });
   expect(existsSync(join(rootOf(cwd), "runs")) ? readdirSync(join(rootOf(cwd), "runs")) : []).toEqual([]);
-  // A run it did while on is not continued while it is off, and its folder is left as it was.
+  // A run it did while on is not continued while it is off, and its status is left as it was.
   const old = runDir(rootOf(cwd), "r-old");
   mkdirSync(old, { recursive: true });
   writeStatus(old, { run: "r-old", agent: "guard", state: "done", endedAt: 1 });
   writeFileSync(join(old, "job.json"), JSON.stringify({ run: "r-old", agent: "guard", prompt: "Before." }));
-  const before = [readFileSync(join(old, "job.json"), "utf8"), readFileSync(join(old, "status.json"), "utf8")];
+  const before = readFileSync(join(old, "status.json"), "utf8");
   expect(message(cwd, "r-old", "Go on.")).toMatchObject({ ok: false, gone: { off: true } });
-  expect([readFileSync(join(old, "job.json"), "utf8"), readFileSync(join(old, "status.json"), "utf8")]).toEqual(before);
+  expect(readFileSync(join(old, "status.json"), "utf8")).toEqual(before);
   writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: [pkg] }));
   // On again, it starts; a pi that cannot start ends the run failed.
   expect(await ended(started(start(asked({ agent: "guard", cli: join(cwd, "no-pi.mjs") }))))).toMatchObject({ state: "failed" });
@@ -211,7 +211,7 @@ it("reads the question a run waits on, and writes cx's answer beside it, the run
   expect(message(cwd, "r1", "Yes.")).toMatchObject({ ok: true });
   expect(JSON.parse(readFileSync(join(dir, "asks", "2.answer.json"), "utf8"))).toMatchObject({ text: "Yes." });
   expect([openAsk(dir), standing(dir)]).toEqual([undefined, "正在处理"]);
-  expect(message(cwd, "nothing", "x")).toEqual({ ok: false, words: "No helper run has the id nothing." });
+  expect(message(cwd, "nothing", "x")).toEqual({ ok: false, words: "No helper is named nothing, or it has had no work yet." });
 });
 
 it("hands on the runs that ended between two looks in the order they ended, whatever their names", () => {

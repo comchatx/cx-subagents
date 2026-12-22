@@ -114,6 +114,7 @@
     }
   },
   "devDependencies": {
+    "@amaster.ai/pi-task-scheduler": "0.1.45",
     "@comchatx/cx-schedule": "0.10.6",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.2.0",

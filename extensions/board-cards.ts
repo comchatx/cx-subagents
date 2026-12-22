@@ -264,8 +264,8 @@ const nextFace = (person: string): number => [...cardsIn(person).map((card) => c
 export const newHelper = (person: string, agent: string, title: string | undefined): void => { ensureHelper(tabDir(person), agent, () => nextFace(person), Date.now(), title); };
 
 /** Where cx-schedule keeps its reader of its task cards; loaded where 定时任务 is installed beside this package. */
-const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
-export async function scheduleReader(): Promise<TaskReader | undefined> {
+export const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
+async function scheduleReader(): Promise<TaskReader | undefined> {
   try {
     const module = (await import(SCHEDULE_READER)) as { readCard?: unknown };
     return typeof module.readCard === "function" ? (module.readCard as TaskReader) : undefined;
@@ -547,7 +547,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
 
   /**
    * What cx's model reads, with the card's name where cx cannot know it: a helper's question says which card asks, and the seller's
-   * message to a helper which run the card's name is. Each line is made once a message, so the conversation reads the same each time.
+   * message to a helper which helper the card's name is. Each line is made once a message, so the conversation reads the same each time.
    */
   pi.on("context", (event) => {
     const person = personDir(cwd);
@@ -564,7 +564,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       if (line === undefined) {
         const card = run !== undefined ? found(person, run) : cardsIn(person).find((each) => each.file === file);
         if (card === undefined || oneLine(card.name) === "") return message;
-        line = run !== undefined ? `(On the seller's board this helper is the card “${oneLine(card.name)}”.)` : `(The card “${oneLine(card.name)}” on the seller's board is helper run ${card.run}.)`;
+        line = run !== undefined ? `(On the seller's board this helper is the card “${oneLine(card.name)}”.)` : `(The card “${oneLine(card.name)}” on the seller's board is the helper ${card.agent ?? GENERAL}.)`;
         added.set(key, line);
       }
       changed = true;

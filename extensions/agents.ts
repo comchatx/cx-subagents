@@ -6,6 +6,10 @@ import { DefaultPackageManager, getAgentDir, parseFrontmatter, SettingsManager }
 /** The key a package's `package.json` lists its helpers' folders under: the name it had with pi-subagents, kept, so no plugin changes. */
 export const AGENTS_KEY = "pi-subagents";
 
+/** cx itself: no helper has its name, which the scheduler's cards give every task that names no helper. */
+export const CX = "cx";
+export const notHelper = `“${CX}” is your own name, and no helper has it.`;
+
 /** A helper as its file defines it. */
 export type Agent = {
   readonly name: string;
@@ -46,7 +50,7 @@ function agentsIn(folder: string): Agent[] {
     try { parsed = parseFrontmatter(readFileSync(file, "utf8")); } catch { return []; }
     const head = parsed.frontmatter;
     const named = typeof head["name"] === "string" ? head["name"].trim() : "";
-    if (named === "") return [];
+    if (named === "" || named === CX) return [];
     const only = typeof head["subagentOnlyExtensions"] === "string" ? head["subagentOnlyExtensions"].split(",").map((one) => one.trim()).filter((one) => one !== "")
       : Array.isArray(head["subagentOnlyExtensions"]) ? head["subagentOnlyExtensions"].filter((one): one is string => typeof one === "string") : [];
     return [{

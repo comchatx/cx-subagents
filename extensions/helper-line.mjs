@@ -113,10 +113,10 @@ export function cut(status, boot) {
 }
 
 /**
- * The pieces a cut run's runner had taken and pi had not read, back in its inbox: a piece was read where the conversation holds its words
- * since it came. One that pi reads as other words, as a `/skill` command, cannot be told so and would be sent again.
+ * The pieces a cut or paused run's runner had taken and pi had not read, back in its inbox: a piece was read where the conversation holds
+ * its words since it came. One that pi reads as other words, as a `/skill` command, cannot be told so and would be sent again.
  */
-function giveBack(dir, job) {
+export function giveBack(dir, job) {
   const taken = items(join(dir, "pieces"));
   if (taken.length === 0) return;
   const { folder } = conversation(dir, job);
@@ -126,12 +126,13 @@ function giveBack(dir, job) {
       if (!row.includes('"role":"user"')) continue;
       let entry;
       try { entry = JSON.parse(row); } catch { continue; }
-      if (entry.message?.role === "user") read.push({ at: Date.parse(entry.timestamp), text: textOf(entry.message.content) });
+      if (entry.message?.role === "user") read.push({ at: Date.parse(entry.timestamp), text: `\n\n${textOf(entry.message.content)}` });
     }
   }
   for (const one of taken) {
-    const at = read.findIndex((each) => each.at >= one.at && each.text.startsWith(one.text));
-    if (at < 0) move(join(dir, "pieces"), join(dir, "inbox"), one.name); else read.splice(at, 1);
+    // Words pi handed back as it settled went on together, a blank line between them.
+    const there = read.find((each) => each.at >= one.at && each.text.includes(`\n\n${one.text}`));
+    if (there === undefined) move(join(dir, "pieces"), join(dir, "inbox"), one.name); else there.text = there.text.replace(`\n\n${one.text}`, () => "");
   }
 }
 export const textOf = (content) => (typeof content === "string" ? content : (Array.isArray(content) ? content : []).filter((part) => part?.type === "text").map((part) => part.text).join(""));

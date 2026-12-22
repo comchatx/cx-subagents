@@ -51,7 +51,6 @@ async function boxWith(script: (body: Body, last: string) => { role: string; ans
 }
 
 it("gives a new helper a folder of its own under the person's, which its files land in, its continuation finds, and the seller's plugins load beside", async () => {
-  let run: string | undefined;
   const { box, model, tenant, tab } = await boxWith((body, last) => {
     const asked = firstUser(body);
     if (asked.includes("FOLDER-TASK")) {
@@ -62,14 +61,13 @@ it("gives a new helper a folder of its own under the person's, which its files l
       return { role: "helper", answer: tool("write", { path: `${folder}/draft.md`, content: "FIRST-RUN-DRAFT" }) };
     }
     if (last.includes("ended:") && last.includes("HELPER-AGAIN-DONE")) return { role: "parent", answer: text("PARENT-AGAIN-NOTED") };
-    if (last.includes("ended:")) return { role: "parent", answer: tool("helper_message", { run: run!, message: "AGAIN-TASK: read your draft back." }) };
-    if (last.startsWith("[helper_start]")) { run ??= /helper run (\S+) \(helper\)/i.exec(last)?.[1]; return { role: "parent", answer: text("PARENT-HANDED") }; }
+    if (last.includes("ended:")) return { role: "parent", answer: tool("helper_message", { agent: "helper", message: "AGAIN-TASK: read your draft back." }) };
+    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     if (last.startsWith("[helper_")) return { role: "parent", answer: text("PARENT-NOTED") };
     return { role: "parent", answer: tool("helper_start", { agent: "helper", task: "FOLDER-TASK: draft the title." }) };
   });
   box.prompt("Draft the title.");
   const [first] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 90_000);
-  expect(run).toBe(first!.run);
   const helper = model.asked.find((one) => one.role === "helper")!;
   const folder = folderIn(helper.last)!;
   expect(folder).toMatch(new RegExp(`^${FOLDERS}/${PERSON}/\\d{8}-\\d{6}$`));

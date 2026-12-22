@@ -423,9 +423,9 @@ it("tells cx the run of the card a seller's message was written on, read from th
     { role: "user", timestamp: 4, content: `**@Same** from another tab\n\n<board from="待办" card="20261105-093000-subagent-run-old.md"></board>` },
   ]).map((one) => String(one["content"]).split("\n\n").at(-1));
   expect(read).toEqual([
-    "(The card “Same” on the seller's board is helper run run-old.)",
-    "(The card “Same” on the seller's board is helper run run-new.)",
-    "(The card “a *b* @c <i>” on the seller's board is helper run run-odd.)",
+    "(The card “Same” on the seller's board is the helper helper.)",
+    "(The card “Same” on the seller's board is the helper helper.)",
+    "(The card “a *b* @c <i>” on the seller's board is the helper helper.)",
     "**@Same** typed, not from a card",
     `<board from="待办" card="20261105-093000-subagent-run-old.md"></board>`,
   ]);

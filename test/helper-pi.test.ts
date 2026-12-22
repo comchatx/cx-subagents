@@ -45,7 +45,7 @@ it("hands work to the package's helper in the background: cx answers the next me
   await box.until(said("PARENT-RELAY"), 90_000);
   expect(answered).toBeLessThan(model.asked.find((one) => one.role === "helper" && one.last.startsWith("[bash]"))!.at);
   const handed = box.frames.find(({ frame }) => frame["type"] === "tool_execution_end" && frame["toolName"] === "helper_start")!.frame;
-  expect(JSON.stringify(handed)).toMatch(/Started helper run [0-9]{8}-[0-9]{6}-[a-z0-9]{6} \(helper\), 正在处理/);
+  expect(JSON.stringify(handed)).toMatch(/helper has started, 正在处理/);
   // The end came as the helpers' own message, drawn in the chat, which started cx's turn that relayed it.
   const notice = box.frames.find(({ frame }) => frame["type"] === "message_end" && (frame["message"] as { customType?: string }).customType === "subagent-notify")!.frame;
   expect(notice["message"]).toMatchObject({ role: "custom", display: true });
@@ -61,15 +61,14 @@ it("hands work to the package's helper in the background: cx answers the next me
 }, 180_000);
 
 it("tells cx a helper's question, and hands the helper cx's answer as its tool's result", async () => {
-  let run = "";
   const { model, box } = await boxWith((body, last) => {
     if (firstUser(body).includes(TASK)) {
       if (last.startsWith("[contact_supervisor]")) return { role: "helper-after", answer: text(`HELPER-RESULT: ${last.includes("WITH-SHIPPING") ? "with shipping" : "?"}`) };
       return { role: "helper", answer: tool("contact_supervisor", { reason: "need_decision", message: "Compare with shipping?" }) };
     }
     if (last.includes("ended: 已完成")) return { role: "parent", answer: text("PARENT-RELAY") };
-    const asked = /Helper run (\S+) \(helper\) asks you/.exec(last);
-    if (asked !== null) { run = asked[1]!; return { role: "parent", answer: tool("helper_message", { run, message: "WITH-SHIPPING" }) }; }
+    const asked = /(\S+) asks you/.exec(last);
+    if (asked !== null) return { role: "parent", answer: tool("helper_message", { agent: asked[1], message: "WITH-SHIPPING" }) };
     if (last.startsWith("[helper_message]")) return { role: "parent", answer: text("PARENT-REPLIED") };
     if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: tool("helper_start", { agent: "helper", task: `Rivals\n${TASK}: compare rivals.` }) };
@@ -78,7 +77,6 @@ it("tells cx a helper's question, and hands the helper cx's answer as its tool's
   await box.until(said("PARENT-RELAY"), 120_000);
   expect(model.asked.find((one) => one.role === "helper-after")!.last).toContain("**cx's answer:**\\nWITH-SHIPPING");
   expect(model.asked.filter((one) => one.role === "parent").map((one) => one.last).find((one) => one.includes("asks you"))).toContain("Compare with shipping?");
-  expect(run).not.toBe("");
 }, 180_000);
 
 it("starts a forked helper from cx's conversation, and another helper beside it, and tells cx both ends", async () => {
@@ -183,7 +181,6 @@ it("keeps a helper's run through a restart of cx's pi, and tells cx its end in t
 }, 180_000);
 
 it("hands a helper cx's message at its next step, the tool it is in finished uncut", async () => {
-  let run = "";
   let after: string | undefined;
   const { model, box } = await boxWith((body, last) => {
     if (firstUser(body).includes(TASK)) {
@@ -193,10 +190,9 @@ it("hands a helper cx's message at its next step, the tool it is in finished unc
       return { role: "helper-after", answer: text("STEERED-DONE") };
     }
     if (userTexts(body).includes("STEERED-DONE")) return { role: "parent", answer: text("PARENT-RELAY") };
-    if (last.includes("STEER-NOW")) return { role: "parent", answer: tool("helper_message", { run, message: "MID-WORDS-7c" }) };
+    if (last.includes("STEER-NOW")) return { role: "parent", answer: tool("helper_message", { agent: "helper", message: "MID-WORDS-7c" }) };
     if (last.startsWith("[helper_message]")) return { role: "parent", answer: text("PARENT-SENT") };
-    const started = /Started helper run (\S+)/.exec(last);
-    if (started !== null) { run = started[1]!; return { role: "parent", answer: text("PARENT-HANDED") }; }
+    if (last.includes("helper has started")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: tool("helper_start", { agent: "helper", task: `Steer\n${TASK}` }) };
   });
   box.prompt("A slow job for the helper.");
@@ -249,8 +245,8 @@ it("tells cx a helper's structured interview with no words of its own, its quest
       return { role: "helper", answer: tool("contact_supervisor", { reason: "interview_request", interview }) };
     }
     if (userTexts(body).includes("INTERVIEWED")) return { role: "parent", answer: text("PARENT-RELAY") };
-    const asked = /Helper run (\S+) \(helper\) asks you/.exec(last);
-    if (asked !== null) return { role: "parent-asked", answer: tool("helper_message", { run: asked[1], message: '```json\n{"ship": "yes"}\n```' }) };
+    const asked = /(\S+) asks you/.exec(last);
+    if (asked !== null) return { role: "parent-asked", answer: tool("helper_message", { agent: asked[1], message: '```json\n{"ship": "yes"}\n```' }) };
     if (last.startsWith("[helper_message]")) return { role: "parent", answer: text("PARENT-REPLIED") };
     if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: tool("helper_start", { agent: "helper", task: `Rivals\n${TASK}: compare rivals.` }) };

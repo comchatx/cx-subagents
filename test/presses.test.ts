@@ -115,12 +115,12 @@ it("goes on on a finished helper's card when cx sends it more words, and tells c
       if (!asked) { asked = true; return { role: "helper", answer: tool("contact_supervisor", { reason: "need_decision", message: "Which store?" }) }; }
       return { role: "helper", answer: tool("bash", { command: "sleep 1; echo ok" }) };
     }
-    const request = /Helper run (\S+) \(helper\) asks you/.exec(last);
-    if (request !== null) return { role: "parent-asked", answer: tool("helper_message", { run: request[1], message: "The US store." }) };
-    const ended = /Helper run (\S+) \(helper\) ended/.exec(last);
+    const request = /(\S+) asks you/.exec(last);
+    if (request !== null) return { role: "parent-asked", answer: tool("helper_message", { agent: request[1], message: "The US store." }) };
+    const ended = /(\S+) ended:/.exec(last);
     if (ended !== null && !resumed) {
       resumed = true;
-      return { role: "parent", answer: tool("helper_message", { run: ended[1], message: "MORE-WORK: the German store too" }) };
+      return { role: "parent", answer: tool("helper_message", { agent: ended[1], message: "MORE-WORK: the German store too" }) };
     }
     if (ended !== null) return { role: "parent", answer: text("PARENT-ALL-DONE") };
     if (last.startsWith("[helper_")) return { role: "parent", answer: text("PARENT-HANDED") };
@@ -138,5 +138,5 @@ it("goes on on a finished helper's card when cx sends it more words, and tells c
   // As the board sends a page's message: the words, then its own mark naming the tab and the card written on.
   box.prompt(`**@MORE-TASK: compare rivals** add Japan\n\n<board from="helpers" card="${first!.file}"></board>`);
   await box.until(said("PARENT-TOLD"), 60_000);
-  expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(`(The card “MORE-TASK: compare rivals” on the seller's board is helper run ${last!.run}.)`);
+  expect(model.asked.find((one) => one.role === "parent-told")!.last).toContain(`(The card “MORE-TASK: compare rivals” on the seller's board is the helper helper.)`);
 }, 240_000);

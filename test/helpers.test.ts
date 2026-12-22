@@ -1,13 +1,15 @@
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, pieces, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
+import { alive, helperDir, helperKey, pieces, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
 import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
 import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
-import { start } from "../extensions/helper-ops.js";
+import { standing, start } from "../extensions/helper-ops.js";
+import { SCHEDULE_READER } from "../extensions/board-cards.js";
 import { removeHelper } from "../extensions/remove-helper.js";
 import { DUE, DUE_STATE, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
@@ -95,14 +97,14 @@ it("starts a helper on cx's model, tells cx its end once with what it returned, 
   const one = cx();
   const answer = await one.call("helper_start", { agent: "helper", task: "Titles\nCheck the US titles." });
   const run = String(answer.details["run"]);
-  expect(answer.content[0]!.text).toBe(`Started helper run ${run} (helper), 正在处理. Its end wakes you.`);
+  expect(answer.content[0]!.text).toBe("helper has started, 正在处理. Its end wakes you.");
   // Counted at work from its start.
   await until(() => one.widget.at(-1), (lines) => lines !== undefined);
   expect(one.widget.filter((lines) => lines !== undefined)).toEqual(one.widget.filter((lines) => lines !== undefined).map(() => widgetLine(["running"])));
   await ended(run);
   const told = await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1);
   expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run, state: "done" } });
-  expect(told[0]!.content).toBe(`Helper run ${run} (helper) ended: 已完成.\nWhat it returned:\nB0A and B0C have thin titles.`);
+  expect(told[0]!.content).toBe(`helper ended: 已完成.\nWhat it returned:\nB0A and B0C have thin titles.`);
   await until(() => one.widget.at(-1), (lines) => lines === undefined);
   expect(status(run)).toMatchObject({ owner: "acct_1" });
   // The run's job carries cx's model and thinking level.
@@ -122,12 +124,12 @@ it("tells cx each question once, and a long-open tool once, and hands cx's answe
   const dir = runDir(rootOf(cwd), run);
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(join(dir, "asks"), { recursive: true });
-  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?", at: Date.now() }));
   const asked = await until(() => one.sent.filter((sent) => sent.customType === QUESTION), (list) => list.length === 1);
   expect(asked[0]).toMatchObject({ display: false, details: { run, reason: "need_decision" } });
-  expect(asked[0]!.content).toBe(`Helper run ${run} (helper) asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message, run ${run}.`);
-  expect((await one.call("helper_status", { run })).content[0]!.text).toBe(`Helper run ${run} (helper): 等待 cx 回答.\nIts question: With shipping?`);
-  expect((await one.call("helper_message", { run, message: "Yes." })).content[0]!.text).toBe(`Your answer reached helper run ${run}, which goes on.`);
+  expect(asked[0]!.content).toBe("helper asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message.");
+  expect((await one.call("helper_status", { agent: "helper" })).content[0]!.text).toBe(`helper: 等待 cx 回答.\nIts question: With shipping?`);
+  expect((await one.call("helper_message", { agent: "helper", message: "Yes." })).content[0]!.text).toBe("Your answer reached helper, which goes on.");
   const open = await until(() => one.sent.filter((sent) => sent.customType === OPEN), (list) => list.length === 1);
   expect(open[0]!.content).toContain("bash");
   await ended(run);
@@ -141,16 +143,16 @@ it("lists the helpers, each with what it is doing and what it did last, makes on
   expect((await one.call("helper_status", {})).content[0]!.text).toBe("- helper: no work yet\n- lister: no work yet");
   const first = String((await one.call("helper_start", { agent: "helper", task: "First\nOne." })).details["run"]);
   const second = await one.call("helper_start", { agent: "helper", task: "Second\nTwo." });
-  expect(second.content[0]!.text).toBe(`helper is at work in helper run ${first} and reads this after its current step. The end of that run wakes you.`);
+  expect(second.content[0]!.text).toBe("helper is at work and reads this after its current step. Its end wakes you.");
   expect(second.details).toEqual({ run: first });
   const listed = (await one.call("helper_status", {})).content[0]!.text;
-  expect(listed.split("\n")).toEqual([`- helper: 正在处理 · “First”, “Second” (run ${first}); 0 done`, "- lister: no work yet"]);
+  expect(listed.split("\n")).toEqual([`- helper: 正在处理 · “First”, “Second”; 0 done`, "- lister: no work yet"]);
   await ended(first);
-  expect((await one.call("helper_status", {})).content[0]!.text).toMatch(/^- helper: 已完成 · “First”, “Second” \(run \S+, \d{4}-\d\d-\d\dT\d\d:\d\dZ\); 2 done$/m);
-  expect((await one.call("helper_pause", { run: first })).content[0]!.text).toBe(`Helper run ${first} is 已完成, so nothing was paused.`);
-  expect((await one.call("helper_stop", { run: "nothing" })).content[0]!.text).toBe("Helper run nothing is not known, so nothing was stopped.");
+  expect((await one.call("helper_status", {})).content[0]!.text).toMatch(/^- helper: 已完成 · “First”, “Second”, \d{4}-\d\d-\d\dT\d\d:\d\dZ; 2 done$/m);
+  expect((await one.call("helper_pause", { agent: "helper" })).content[0]!.text).toBe(`helper is 已完成, so nothing was paused.`);
+  expect((await one.call("helper_stop", { agent: "nothing" })).content[0]!.text).toBe("nothing is not known, so nothing was stopped.");
   const made = await one.call("helper_start", { agent: "de-ads", title: "德国站广告", task: "Bids\nRaise them." });
-  expect(made.content[0]!.text).toMatch(/^Started helper run \S+ \(de-ads\), 正在处理\. It is a new helper\./);
+  expect(made.content[0]!.text).toMatch(/^de-ads has started, 正在处理\. It is a new helper\./);
   expect(readFileSync(join(cwd, "board", "acct_1", "helpers", "agent-de-ads.md"), "utf8")).toMatch(/title: "德国站广告"\nface: 0\n/);
   await ended(String(made.details["run"]));
   // Known from then on, to a session that starts later too, beside the helpers a plugin or the seller brings.
@@ -182,7 +184,7 @@ it("runs a job another package asks for on the bus, says its states under its ke
   await until(() => states.filter((each) => each.key === "t5").map((each) => each.state), (list) => list.length === 1);
   expect(states.at(-1)).toMatchObject({ key: "t5", state: "running" });
   expect(readdirSync(join(rootOf(cwd), "runs"))).toHaveLength(2);
-  await one.call("helper_pause", { run: readdirSync(join(rootOf(cwd), "runs")).sort().at(-1)! });
+  await one.call("helper_pause", { agent: "lister" });
   await until(() => states.filter((each) => each.state === "paused").map((each) => each.key).sort(), (list) => list.length === 2);
   one.bus.emit(RUN, { ...request, key: "t6" });
   expect(states.at(-1)).toMatchObject({ key: "t6", agent: "lister", state: "paused" });
@@ -203,10 +205,10 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   const dir = runDir(rootOf(cwd), "r1");
   mkdirSync(dir, { recursive: true });
   writeStatus(dir, { state: "failed", error: "429 quota" });
-  expect(endWords("r1", { state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("Helper run r1 (helper) ended: 失败.\n429 quota");
+  expect(endWords({ state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("helper ended: 失败.\n429 quota");
   writeStatus(dir, { state: "done", error: null, result: "result.md" });
   writeFileSync(join(dir, "result.md"), "字".repeat(40_001));
-  const words = endWords("r1", { state: "done", agent: "helper", result: "result.md" }, dir);
+  const words = endWords({ state: "done", agent: "helper", result: "result.md" }, dir);
   expect(words).toContain(`${"字".repeat(40_000)}…\n(The whole is in ${join(dir, "result.md")}.)`);
   expect(words).not.toContain("字".repeat(40_001));
 });
@@ -228,8 +230,8 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   // cx is told the cut once, in the words helper_status gives for it.
   const told = await until(() => one.sent.filter((sent) => sent.customType === END && sent.details?.["run"] === cutRun), (list) => list.length === 1);
   expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run: cutRun, state: "off" } });
-  expect(told[0]!.content).toBe(`Helper run ${cutRun} (helper) ended: cx 的电脑关机，已中断.`);
-  expect((await one.call("helper_status", { run: cutRun })).content[0]!.text).toContain("cx 的电脑关机，已中断");
+  expect(told[0]!.content).toBe(`helper ended: cx 的电脑关机，已中断.`);
+  expect(standing(runDir(rootOf(cwd), cutRun))).toBe("cx 的电脑关机，已中断");
   const nextRun = readdirSync(join(rootOf(cwd), "runs")).find((run) => run !== cutRun)!;
   await ended(nextRun);
   expect(pieces(runDir(rootOf(cwd), nextRun)).map((each) => each.key)).toEqual(["k2"]);
@@ -239,8 +241,8 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   one.bus.emit(DUE, due);
   expect(readdirSync(join(rootOf(cwd), "runs")).filter((run) => pieces(runDir(rootOf(cwd), run)).some((each) => each.key === "k1"))).toHaveLength(2);
   // cx's words to the cut run go on from it, and are not left for a runner that is gone.
-  const answer = await one.call("helper_message", { run: cutRun, message: "Go on." });
-  expect(answer.content[0]!.text).toMatch(/reads your words there after its current step|goes on with your words/);
+  const answer = await one.call("helper_message", { agent: "helper", message: "Go on." });
+  expect(answer.content[0]!.text).toMatch(/reads your words after its current step|goes on with your words/);
   expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
 
@@ -276,21 +278,38 @@ it("removes a helper: its work stopped, its scheduled tasks, cards, records and 
   const card = (name: string, agent: string): void => writeFileSync(join(tab, name), `---\nkind: "helper"\nagent: "${agent}"\ntitle: "x"\nface: 0\nstate: "done"\nat: "2026-12-01T00:00:00.000Z"\nrun: "${name}"\n---\n\nx\n`);
   card("20261201-000000-de-ads-subagent-a.md", "de-ads");
   card("20261201-000000-uk-ads-subagent-b.md", "uk-ads");
-  // As cx-schedule keeps its cards, read by its own reader.
+  // As cx-schedule keeps its tasks and its cards: the card of a task that names no helper says `cx`.
   const tasks = join(cwd, "board", "acct_1", "background-tasks");
   mkdirSync(tasks, { recursive: true });
-  const task = (id: string, runner: string): void => writeFileSync(join(tasks, `schedule-${id}.md`), `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "x"\nrunner: "${runner}"\n---\n`);
+  const stored: Record<string, unknown>[] = [];
+  const { dataDirOf, tasksFile } = await import(SCHEDULE_READER) as { dataDirOf: (cwd: string, trusted: boolean) => string; tasksFile: (dir: string, session: string) => string };
+  const kept = tasksFile(dataDirOf(cwd, true), "s1");
+  mkdirSync(dirname(kept), { recursive: true });
+  const task = (id: string, runner: string): void => {
+    writeFileSync(join(tasks, `schedule-${id}.md`), `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "x"\nrunner: "${runner}"\n---\n`);
+    stored.push({ id, name: "x", prompt: runner === "cx" && id !== "t-cx" ? "Check the price." : `helper: ${runner}\nCheck.` });
+    writeFileSync(kept, JSON.stringify(stored));
+  };
   task("t-de", "de-ads");
+  task("t-own", "cx");
+  task("t-cx", "cx");
   task("t-uk", "uk-ads");
   mkdirSync(join(cwd, "helpers", "acct_1", "work"), { recursive: true });
   writeFileSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"), "a");
-  expect(await removeHelper(one.pi, cwd, "de-ads")).toBeUndefined();
+  const ctx = { cwd, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "s1" } } as unknown as ExtensionContext;
+  expect(await removeHelper(one.pi, ctx, "de-ads")).toBeUndefined();
   expect(one.commands).toEqual(["/cron delete t-de"]);
+  // cx's own name is no helper's: every task of the seller's own bears it on its card.
+  mkdirSync(helperDir(rootOf(cwd), helperKey("cx", "acct_1")), { recursive: true });
+  expect(await removeHelper(one.pi, ctx, "cx")).toContain("no helper has it");
+  expect((await one.call("helper_start", { agent: "cx", task: "x" })).content[0]!.text).toContain("no helper has it");
+  expect(one.commands).toHaveLength(1);
+  rmSync(helperDir(rootOf(cwd), helperKey("cx", "acct_1")), { recursive: true });
   expect(readdirSync(tab).filter((name) => name.includes("de-ads"))).toEqual([]);
   expect(readdirSync(tab).filter((name) => name.includes("uk-ads")).sort()).toEqual(["20261201-000000-uk-ads-subagent-b.md", "agent-uk-ads.md"]);
   expect(readdirSync(join(rootOf(cwd), "runs"))).toEqual([other]);
   expect(readdirSync(join(rootOf(cwd), "helpers"))).toEqual(["uk-ads@acct_1"]);
   expect(existsSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"))).toBe(true);
   expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
-  expect(await removeHelper(one.pi, cwd, "lister")).toContain("goes with it");
+  expect(await removeHelper(one.pi, ctx, "lister")).toContain("goes with it");
 }, 30_000);

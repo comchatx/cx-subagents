@@ -98,14 +98,13 @@ it("writes one card a run: two helpers, two files, two faces, each ended on its 
 }, 180_000);
 
 it("goes on on the same card when cx sends a run that ended more words, its face and its first start kept", async () => {
-  let run: string | undefined;
   const { box, tab } = await boxWith((body, last) => {
     if (firstUser(body).includes("AGAIN-TASK")) {
       if (last.includes("ALSO-UK")) return { role: "helper", answer: { parts: [{ text: "UK-DONE" }] } };
       return { role: "helper", answer: { parts: [{ text: "US-DONE" }] } };
     }
     if (last.includes("UK-DONE")) return { role: "parent", answer: { parts: [{ text: "PARENT-BOTH" }] } };
-    if (last.includes("US-DONE")) { run = /Helper run (\S+) /.exec(last)?.[1]; return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_message", args: { run, message: "ALSO-UK: now the UK store." } } }] } }; }
+    if (last.includes("US-DONE")) { return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_message", args: { agent: "helper", message: "ALSO-UK: now the UK store." } } }] } }; }
     if (last.startsWith("[helper_")) return { role: "parent", answer: { parts: [{ text: "PARENT-HANDED" }] } };
     return { role: "parent", answer: { parts: [call({ task: "AGAIN-TASK: the US store" })] } };
   });
@@ -113,7 +112,8 @@ it("goes on on the same card when cx sends a run that ended more words, its face
   await box.until(said("PARENT-BOTH"), 120_000);
   const [card, ...more] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 10_000);
   expect(more).toEqual([]);
-  expect(card).toMatchObject({ run, face: 0, name: "AGAIN-TASK: the US store", state: "done" });
+  expect(readdirSync(join(box.home, "tenant", ".pi", "cx-helpers", "runs"))).toEqual([card!.run]);
+  expect(card).toMatchObject({ face: 0, name: "AGAIN-TASK: the US store", state: "done" });
   expect(readFileSync(join(box.home, "tenant", card!.files![0]!), "utf8")).toContain("UK-DONE");
 }, 180_000);
 
@@ -124,9 +124,9 @@ it("says the helper waits for cx's answer while it asks cx, and at work again on
       if (last.startsWith("[bash]")) return { role: "helper", answer: { parts: [{ text: "ASKED-RESULT" }] } };
       return { role: "helper", answer: { parts: [{ functionCall: { name: "contact_supervisor", args: { reason: "need_decision", message: "Compare prices with shipping, or without?" } } }] } };
     }
-    const asked = /Helper run (\S+) \(helper\) asks you/.exec(last);
+    const asked = /(\S+) asks you/.exec(last);
     // cx takes a moment to answer, so the card is read while the helper waits.
-    if (asked !== null) return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_message", args: { run: asked[1], message: "WITH-SHIPPING" } } }], holdMs: 2_500 } };
+    if (asked !== null) return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_message", args: { agent: asked[1], message: "WITH-SHIPPING" } } }], holdMs: 2_500 } };
     if (last.includes("ended:")) return { role: "parent", answer: { parts: [{ text: "PARENT-RELAY" }] } };
     if (last.startsWith("[helper_")) return { role: "parent", answer: { parts: [{ text: "PARENT-HANDED" }] } };
     return { role: "parent", answer: { parts: [call({ task: "ASKING-TASK: compare rivals" })] } };

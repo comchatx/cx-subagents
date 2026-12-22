@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, carry, helperDir, make, pieces, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
+import { alive, bootId, carry, helperDir, items, make, pieces, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
 import { takeIn020 } from "../extensions/from-020.mjs";
-import { message, pause, start, stop, type Asked } from "../extensions/helper-ops.js";
+import { message, openAsk, pause, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 
 // The runner on a real pi: the pinned one, or the `cli.js` that `CX_TEST_PI` names.
@@ -214,6 +214,39 @@ it("stays while a command of its own runs, reads new work at once, and hears the
   expect(result()).toBe("Started it.\n\nB-RESULT\n\nThe command made it.");
 }, 90_000);
 
+it("keeps every piece that waited behind a tool as its helper was paused, and sends each once", async () => {
+  const bodies = await model((_all, _last, n) => (n === 1 ? bash("", "sleep 30") : say(`ANSWER-${n}`)));
+  begin("PIECE-A");
+  await until(() => events().includes("tool_execution_start"));
+  for (const one of ["PIECE-B", "PIECE-C", "PIECE-D"]) { start(asked(one)); await new Promise((done) => setTimeout(done, 150)); }
+  await until(() => status()["pieces"] === 4);
+  pause(cwd, run);
+  await ended();
+  expect(status()["state"]).toBe("paused");
+  message(cwd, run, "CONTINUE");
+  await until(() => status()["state"] === "done");
+  await ended();
+  expect(["PIECE-A", "PIECE-B", "PIECE-C", "PIECE-D", "CONTINUE"].map((one) => count(bodies.at(-1)!, one))).toEqual([1, 1, 1, 1, 1]);
+}, 90_000);
+
+it("gives cx's words to the question that is open, not to one a pause withdrew", async () => {
+  const ask = (message: string): Answer => ({ parts: [{ functionCall: { name: "contact_supervisor", args: { reason: "need_decision", message } } }] });
+  const bodies = await model((_all, last, n) => (n === 1 ? ask("QUESTION-1?") : last.includes("GO-ON") ? bash("", "sleep 1") : last.startsWith("[bash]") ? ask("QUESTION-2?") : say("DONE")));
+  const dir = (): string => runDir(root(), run);
+  begin("PIECE-A");
+  await until(() => openAsk(dir())?.message === "QUESTION-1?");
+  pause(cwd, run);
+  await ended();
+  message(cwd, run, "GO-ON");
+  await until(() => status()["state"] === "working");
+  expect(openAsk(dir())).toBeUndefined();
+  await until(() => openAsk(dir())?.message === "QUESTION-2?");
+  expect(message(cwd, run, "ANSWER-TO-2")).toMatchObject({ ok: true, words: "Your answer reached helper, which goes on." });
+  await until(() => status()["state"] === "done");
+  await ended();
+  expect(count(bodies.at(-1)!, "ANSWER-TO-2")).toBe(1);
+}, 90_000);
+
 it("tells a helper that goes on that its pause ended the command it had running", async () => {
   const bodies = await model((_all, _last, n) => (n === 1 ? bg("sleep 30") : say("Said.")));
   begin("PIECE-A");
@@ -254,10 +287,11 @@ it("takes up what 0.20.x left: a job in its helper's line goes into the conversa
     writeStatus(dir, { run: name, agent: "helper", owner: "acct_1", askedAt: 1, ...state });
     return dir;
   };
-  begin("WAS-DONE");
+  const name = begin("OLD-PAUSED");
   await ended();
   // Its session made its own, as 0.20 kept it.
-  const paused = old("20261101-080000-pausd0", { state: "paused", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-PAUSED");
+  rmSync(runDir(root(), name), { recursive: true });
+  const paused = old(name, { state: "paused", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-PAUSED");
   renameSync(join(helperDir(root(), "helper@acct_1"), "session"), join(paused, "session"));
   old("20261101-090000-queue0", { state: "queued", key: "task-1" }, "OLD-QUEUED");
   const done = old("20261101-070000-done00", { state: "done", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-DONE");
@@ -274,12 +308,42 @@ it("takes up what 0.20.x left: a job in its helper's line goes into the conversa
   expect(status()).toMatchObject({ state: "done" });
   expect(pieces(runDir(root(), run)).map((one) => one.key)).toEqual(["task-1"]);
   expect(bodies[1]).toContain("OLD-QUEUED");
-  expect(bodies[1]).not.toContain("WAS-DONE");
+  expect(bodies[1]).not.toContain("OLD-PAUSED");
   // The paused one did not hold its helper from work, and goes on where it was.
-  expect(message(cwd, "20261101-080000-pausd0", "GO-ON")).toMatchObject({ ok: true, run: "20261101-080000-pausd0" });
-  run = "20261101-080000-pausd0";
+  expect(message(cwd, name, "GO-ON")).toMatchObject({ ok: true, run: name });
+  run = name;
   await until(() => status()["state"] === "done");
   await ended();
   expect(bodies[2]).toContain("GO-ON");
+  expect(count(bodies[2]!, "OLD-PAUSED")).toBe(1);
   expect(bodies[2]).not.toContain("OLD-QUEUED");
+}, 90_000);
+
+it("leaves a 0.20 job at work to its runner over an update: words reach it, nothing starts beside it, and it goes on once it has ended", async () => {
+  const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
+  run = "20261101-100000-live00";
+  const dir = runDir(root(), run);
+  // Its runner, which reads `inbox/` itself and lets go of its helper by the helper's name alone.
+  const runner = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "agent.md"), "Do the task.\n");
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run, agent: "helper", cwd, node: process.execPath, cli: CLI, args: ["--append-system-prompt", join(dir, "agent.md")], prompt: "OLD-LIVE", task: "OLD-LIVE" }));
+  writeStatus(dir, { run, agent: "helper", owner: "acct_1", askedAt: 1, state: "working", key: "task-1", pid: runner.pid, boot: bootId(), startedAt: 2, firstAt: 2 });
+  takeIn020(root());
+  settle(root());
+  expect(message(cwd, run, "MID-UPDATE")).toMatchObject({ ok: true, run });
+  expect(items(join(dir, "inbox")).map((one) => [one.kind, one.text])).toEqual([["message", "MID-UPDATE"]]);
+  expect(status()).toMatchObject({ state: "working", pid: runner.pid });
+  expect(runs(root())).toEqual([run]);
+  // Its task is still on its way, so the next due time starts nothing.
+  expect(pieces(dir).map((one) => one.key)).toEqual(["task-1"]);
+  // It ends, having read the words, and goes on as any other run.
+  process.kill(runner.pid!, "SIGKILL");
+  rmSync(join(dir, "inbox", items(join(dir, "inbox"))[0]!.name));
+  writeStatus(dir, { state: "done", endedAt: 3, pid: null });
+  expect(message(cwd, run, "AFTER-IT")).toMatchObject({ ok: true, run });
+  await until(() => status()["state"] === "done" && status()["endedAt"] !== 3);
+  await ended();
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toContain("AFTER-IT");
 }, 90_000);

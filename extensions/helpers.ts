@@ -34,7 +34,6 @@ export const START_GUIDE = [
   "A helper is a pi session of its own beside yours, with a name, a face, a folder and one conversation it keeps. It works in the background with the skills and plugins the seller installed. The end of its work wakes you; waiting on it in the same turn holds the seller's chat until it ends.",
   "`helper_start` hands a helper a piece of work. With the name of a helper that is here, the work goes into that helper's conversation: an idle one starts on it, and one at work reads it after its current step and settles itself what comes first; the end of that stretch brings what it said of all of it. With a name no helper has, it makes a new helper of that name, which starts knowing only the task.",
   "The first line of `task` names the work on the helper's card on the 帮手 tab of the seller's 看板 and in the chat; the work itself follows on the next lines. `title` is a new helper's name as the seller reads it.",
-  "A run's id is for your tools. The seller knows a helper by the name on its card, and a piece of work by its first line.",
   "`helper_status` lists the helpers here, each with what it is doing and what it did last.",
   "A command a helper runs in the background keeps it at work until the command ends.",
   "`fork: true` makes a new helper that starts with your conversation and is told no folder of its own.",
@@ -55,28 +54,32 @@ const once = (file: string): boolean => { try { closeSync(openSync(file, "wx"));
 /** The scheduled tasks a run holds, each with when it came due. */
 const keysOf = (dir: string): ReadonlyMap<string, number> => new Map(pieces(dir).flatMap((one) => (typeof one.key === "string" ? [[one.key, one.at] as const] : [])));
 
+/** One helper's runs, the latest last: it is the one cx means by the helper's name. */
+const runsOf = (root: string, name: string, owner: string) => runs(root).flatMap((run) => {
+  const dir = runDir(root, run), status = readStatus(dir);
+  return status?.agent === name && (status.owner ?? "") === owner ? [{ run, dir, status }] : [];
+}).sort((a, b) => (a.status.startedAt ?? Infinity) - (b.status.startedAt ?? Infinity));
+const latest = (cwd: string, name: string): string => runsOf(rootOf(cwd), name.trim(), ownerOf(cwd)).at(-1)?.run ?? name.trim();
+
 /** One helper as cx reads it: its latest run and how that stands, and how many pieces of work it has done. */
 function helperLine(root: string, name: string, owner: string): string {
-  const own = runs(root).flatMap((run) => {
-    const dir = runDir(root, run), status = readStatus(dir);
-    return status?.agent === name && (status.owner ?? "") === owner ? [{ run, dir, status }] : [];
-  }).sort((a, b) => (a.status.startedAt ?? Infinity) - (b.status.startedAt ?? Infinity));
+  const own = runsOf(root, name, owner);
   const last = own.at(-1);
   if (last === undefined) return `- ${name}: no work yet`;
   const given = pieces(last.dir).map((one: { title?: unknown; text?: unknown }) => firstLine(String(one.title ?? one.text)));
   const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + pieces(one.dir).length, 0);
   const when = last.status.endedAt === undefined ? "" : `, ${new Date(last.status.endedAt).toISOString().slice(0, 16)}Z`;
-  return `- ${name}: ${standing(last.dir)} · ${(given.length > 0 ? given : [firstLine(String(readJob(last.dir)?.title ?? readJob(last.dir)?.task ?? ""))]).map((one: string) => `“${one}”`).join(", ")} (run ${last.run}${when}); ${done} done`;
+  return `- ${name}: ${standing(last.dir)} · ${(given.length > 0 ? given : [firstLine(String(readJob(last.dir)?.title ?? readJob(last.dir)?.task ?? ""))]).map((one: string) => `“${one}”`).join(", ")}${when}; ${done} done`;
 }
 
 /** How a run's end reads to cx: its state as the page says it, and what it returned or why it ended. */
-export function endWords(run: string, status: Status, dir: string): string {
+export function endWords(status: Status, dir: string): string {
   const state = standing(dir) ?? String(status.state);
   let result = "";
   if (status.result !== undefined) { try { result = readFileSync(join(dir, status.result), "utf8").trim(); } catch { /* none */ } }
   if (result.length > RESULT_MAX) result = `${result.slice(0, RESULT_MAX)}…\n(The whole is in ${join(dir, status.result ?? "")}.)`;
   const why = status.state === "failed" && status.error !== undefined ? `\n${status.error}` : "";
-  return `Helper run ${run} (${status.agent ?? GENERAL}) ended: ${state}.${why}${result === "" ? "" : `\nWhat it returned:\n${result}`}`;
+  return `${status.agent ?? GENERAL} ended: ${state}.${why}${result === "" ? "" : `\nWhat it returned:\n${result}`}`;
 }
 
 /**
@@ -118,7 +121,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       const shape = ask["reason"] === "interview_request"
         ? `\nIt asks for a structured answer: reply with JSON, optionally in a \`\`\`json fence, matching this interview.${ask["interview"] === undefined ? "" : `\n${JSON.stringify(ask["interview"], null, 2)}`}`
         : "";
-      tell(QUESTION, `Helper run ${run} (${agent}) ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message, run ${run}.` : ""}`, { run, reason: ask["reason"] });
+      tell(QUESTION, `${agent} ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message.` : ""}`, { run, reason: ask["reason"] });
     }
   };
 
@@ -139,9 +142,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
     const quiet = now.silent === true && items(join(dir, "pieces")).every((one: { key?: unknown }) => typeof one.key === "string");
-    if (told !== undefined && once(join(dir, told)) && !quiet) tell(END, endWords(run, now, dir), { run, state });
+    if (told !== undefined && once(join(dir, told)) && !quiet) tell(END, endWords(now, dir), { run, state });
     if (now.open?.since !== undefined && once(join(dir, `open-${now.open.since}`))) {
-      tell(OPEN, `Helper run ${run} (${now.agent ?? GENERAL}) has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
+      tell(OPEN, `${now.agent ?? GENERAL} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }
   });
   // Questions are files beside the status, which a question does not change: they are read at the same pace.
@@ -169,7 +172,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const startTool = (here: readonly string[]): void => pi.registerTool({
     name: "helper_start",
     label: "Start a helper",
-    description: "Hands a piece of work to a helper, which does it in the background on its card on the 帮手 tab of the seller's 看板; a name no helper has makes a new helper. Answers the run's id.",
+    description: "Hands a piece of work to a helper, which does it in the background on its card on the 帮手 tab of the seller's 看板; a name no helper has makes a new helper.",
     promptSnippet: "Hand a piece of work to a helper in the background",
     promptGuidelines: [...START_GUIDE, ...here],
     parameters: Type.Object({
@@ -197,12 +200,12 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   pi.registerTool({
     name: "helper_message",
     label: "Message a helper",
-    description: "Words to a helper's run: your answer to its question, words it reads after its current step while it works, or the run going on with them once it has paused or ended.",
+    description: "Words to a helper: your answer to its question, words it reads after its current step while it works, or its work going on with them once it has paused or ended.",
     promptGuidelines: MESSAGE_GUIDE,
-    parameters: Type.Object({ run: Type.String(), message: Type.String() }),
+    parameters: Type.Object({ agent: Type.String(), message: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
       seen(ctx);
-      const done = message(ctx.cwd, params.run.trim(), params.message);
+      const done = message(ctx.cwd, latest(ctx.cwd, params.agent), params.message);
       watcher.look();
       return reply(done.words, done.ok ? { run: done.run } : { refused: true });
     },
@@ -210,37 +213,37 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   pi.registerTool({
     name: "helper_pause",
     label: "Pause a helper",
-    description: "Pauses a helper's run at its next step; it keeps what it did and goes on with helper_message.",
-    parameters: Type.Object({ run: Type.String() }),
+    description: "Pauses a helper at its next step; it keeps what it did and goes on with helper_message.",
+    parameters: Type.Object({ agent: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
-      const run = params.run.trim();
-      return reply(pause(ctx.cwd, run) ? `Helper run ${run} pauses at its next step (已暂停).` : `Helper run ${run} is ${standing(runDir(rootOf(ctx.cwd), run)) ?? "not known"}, so nothing was paused.`);
+      const run = latest(ctx.cwd, params.agent);
+      return reply(pause(ctx.cwd, run) ? `${params.agent} pauses at its next step (已暂停).` : `${params.agent} is ${standing(runDir(rootOf(ctx.cwd), run)) ?? "not known"}, so nothing was paused.`);
     },
   });
   pi.registerTool({
     name: "helper_stop",
     label: "Stop a helper",
-    description: "Stops a helper's run for good (已停止), with every piece of work in it; the helper stays and takes new work.",
-    parameters: Type.Object({ run: Type.String() }),
+    description: "Stops what a helper is on for good (已停止), with every piece of work in it; the helper stays and takes new work.",
+    parameters: Type.Object({ agent: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
-      const run = params.run.trim();
-      return reply(stop(ctx.cwd, run) ? `Helper run ${run} stops at its next step (已停止).` : `Helper run ${run} is ${standing(runDir(rootOf(ctx.cwd), run)) ?? "not known"}, so nothing was stopped.`);
+      const run = latest(ctx.cwd, params.agent);
+      return reply(stop(ctx.cwd, run) ? `${params.agent} stops at its next step (已停止).` : `${params.agent} is ${standing(runDir(rootOf(ctx.cwd), run)) ?? "not known"}, so nothing was stopped.`);
     },
   });
   pi.registerTool({
     name: "helper_status",
     label: "Helpers' status",
-    description: "Every helper here, with what it is doing and what it did last, or where one helper run stands, in the words of the 帮手 tab.",
-    parameters: Type.Object({ run: Type.Optional(Type.String()) }),
+    description: "Every helper here, with what it is doing and what it did last, or where one stands, in the words of the 帮手 tab.",
+    parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
     async execute(_id, params, _signal, _update, ctx) {
       const root = rootOf(ctx.cwd);
-      const one = params.run?.trim();
+      const one = params.agent?.trim();
       if (one !== undefined && one !== "") {
-        const dir = runDir(root, one);
+        const dir = runDir(root, latest(ctx.cwd, one));
         const said = standing(dir);
         if (said === undefined) return reply(unknownRun(one));
         const ask = openAsk(dir);
-        return reply(`Helper run ${one} (${String(readJob(dir)?.agent ?? GENERAL)}): ${said}.${ask === undefined ? "" : `\nIts question: ${ask.message}`}`);
+        return reply(`${one}: ${said}.${ask === undefined ? "" : `\nIts question: ${ask.message}`}`);
       }
       const names = helperNames(ctx.cwd, ownerOf(ctx.cwd));
       const lines = names.map((name) => helperLine(root, name, ownerOf(ctx.cwd)));
