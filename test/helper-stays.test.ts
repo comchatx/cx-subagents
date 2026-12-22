@@ -115,7 +115,7 @@ it.each([
 ] as const)("says whether a stretch had nothing to say: %s", async (_what, answers, second, silent) => {
   const bodies = await model((_all, _last, n) => answers[n - 1] as Answer);
   begin("PIECE-A");
-  await until(() => bodies.length === 1);
+  await until(() => bodies.length >= 1);
   if (second) start(asked("PIECE-B"));
   await ended();
   expect(status()["state"]).toBe("done");
@@ -277,7 +277,7 @@ it("tells a helper that goes on that its pause ended the command it had running"
   message(cwd, run, "Go on.");
   await until(() => status()["state"] === "done");
   await ended();
-  expect(bodies.at(-1)).toContain("Go on.\\n\\n(Your pause ended the command you had running in the background, unfinished.)");
+  expect(bodies.at(-1)).toMatch(/Go on\.[\s\S]*\\n\\n\(Your pause ended the command you had running in the background, unfinished\.\)/);
 }, 90_000);
 
 it("kills the command a helper waits on when the helper is stopped", async () => {
@@ -315,4 +315,66 @@ it("leaves a 0.20 job at work to its runner over an update: words reach it, noth
   writeStatus(dir, { state: "done", endedAt: 3, pid: null });
   expect(message(cwd, run, "AFTER-IT")).toMatchObject({ ok: false });
   expect(bodies).toHaveLength(0);
+}, 90_000);
+
+it("tells a helper that has worked before, with each piece and message, that a file it read may have changed, and a new one not", async () => {
+  const told = (all: string): number => count(all, "may have been changed since");
+  const answers = [say("ONE"), bash("", "sleep 2"), say("TWO"), say("THREE")];
+  const bodies = await model((_all, _last, n) => answers[n - 1] ?? say("MORE"));
+  begin("PIECE-A");
+  await ended();
+  expect(told(bodies[0]!)).toBe(0);
+  const due = start(asked("PIECE-B", { key: "task-1" }));
+  if (!due.ok) throw new Error(due.words);
+  run = due.run;
+  await until(() => bodies.length === 2);
+  expect(told(bodies[1]!)).toBe(1);
+  message(cwd, run, "A-WORD");
+  await ended();
+  expect(told(bodies[2]!)).toBe(2);
+}, 90_000);
+
+/** Two long pieces, the second's answer past the length a conversation is kept under, so pi asks for a summary, which `summary` answers. */
+async function longOne(summary: Answer): Promise<string[]> {
+  let work = 0;
+  const bodies = await model((all) => (/context checkpoint summary/.test(all) ? summary : { ...say(`ANSWER-${work += 1}`), tokens: work === 2 ? 120_000 : 20 }));
+  begin(`PIECE-A ${"a ".repeat(45_000)}`);
+  await ended();
+  begin(`PIECE-B ${"b ".repeat(45_000)}`);
+  await until(() => bodies.length === 3);
+  return bodies;
+}
+
+it("makes a long conversation short when a stretch has ended, and works on words that came meanwhile, once", async () => {
+  const bodies = await longOne({ ...say("THE-SUMMARY"), holdMs: 2_000 });
+  expect(status()["state"]).toBe("working");
+  expect(start(asked("PIECE-C"))).toMatchObject({ ok: true, run });
+  await ended();
+  expect(result()).toBe("ANSWER-2\n\nANSWER-3");
+  expect(bodies).toHaveLength(4);
+  expect(bodies[3]).toMatch(/THE-SUMMARY[\s\S]*PIECE-B[\s\S]*ANSWER-2[\s\S]*PIECE-C/);
+  expect(bodies[3]).not.toContain("PIECE-A");
+}, 90_000);
+
+it("goes on with its whole conversation where it could not be made short", async () => {
+  const bodies = await longOne({ parts: [], status: 400 });
+  await ended();
+  expect(status()).toMatchObject({ state: "done" });
+  expect(result()).toBe("ANSWER-2");
+  begin("PIECE-C");
+  await ended();
+  expect(bodies).toHaveLength(4);
+  expect(bodies[3]).toMatch(/PIECE-A[\s\S]*PIECE-B[\s\S]*PIECE-C/);
+}, 90_000);
+
+it("stops at once while its conversation is being made short, and keeps it whole", async () => {
+  const bodies = await longOne({ ...say("THE-SUMMARY"), holdMs: 20_000 });
+  const from = Date.now();
+  stop(cwd, run);
+  await ended();
+  expect(Date.now() - from).toBeLessThan(10_000);
+  expect(status()).toMatchObject({ state: "stopped" });
+  begin("PIECE-C");
+  await ended();
+  expect(bodies.at(-1)).toMatch(/PIECE-A[\s\S]*PIECE-C/);
 }, 90_000);

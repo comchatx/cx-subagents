@@ -48,6 +48,8 @@ let said = [];
 let saidBefore = said;
 /** What goes with a piece that came due by itself, and with no other: a turn wants an end, so the model has a word for none. */
 const DUE = "If this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
+/** What goes with every piece and message to a helper that has worked before: it cannot see that a file it read has changed since. */
+const NOW = "Any file you read earlier in this conversation may have been changed since, the seller's Instructions and every other file that holds their words among them: what holds is what the file says now, so read it again before you go by it.";
 /** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
 let lastWords = false;
 let lastStop;
@@ -105,7 +107,7 @@ const drain = () => {
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
-    say(one.key === undefined ? one.text : `${one.text}\n\n${DUE}`);
+    say([one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE])].join("\n\n"));
   }
 };
 const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };

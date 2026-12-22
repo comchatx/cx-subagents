@@ -5,6 +5,8 @@
 - A helper is one lasting conversation for the person whose cx made it. New work goes into it, at once where the helper is at work, and pi hands it over after the step it is in; nothing waits in a line. A scheduled task that comes due goes in the same way.
 - cx makes a helper by handing work to a name no helper has. There is no general helper on a new computer; one that is there stays as any other helper.
 - A helper stays at work while a command it started in the background runs, and the command's end goes into its conversation.
+- With each new piece of work, a helper is told that files it read before may have changed, so what the seller changes in their Instructions holds from then on.
+- A helper's conversation is made short by pi's own compaction when a stretch of work has ended and it is longer than 100,000 tokens.
 - cx names a helper, not a run: its tools take the helper's name, and what it reads bears no run's id. `helper_status` lists every helper, and cx is told the names at each session's start.
 - A pause keeps every piece of work that waited, and cx's words after it go to the question that is open.
 - Due scheduled work that ends with nothing to say gives cx no turn.
