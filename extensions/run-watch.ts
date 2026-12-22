@@ -7,7 +7,6 @@ export type Status = {
   readonly run?: string;
   readonly agent?: string;
   readonly owner?: string;
-  readonly key?: string;
   readonly state?: string;
   readonly askedAt?: number;
   readonly firstAt?: number;

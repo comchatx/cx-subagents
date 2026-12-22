@@ -762,15 +762,15 @@
       none: (one) => document.getElementById(`helper-${one.runner}`)?.querySelector("[data-act]") ?? null });
     /** A helper's 「定时任务」: the tasks whose `runner` is this helper, as the 后台任务 page lists them, under the card's own heading. */
     const tasksOf = (agent) => [...tkTasks.values()].filter((one) => one.runner === agent && !tkGone.has(one.file));
-    function tkBlock(helper, busy) {
-      const shown = tasksOf(helper.agent).map((one) => rows.shown(one, busy));
+    function tkBlock(helper) {
+      const shown = tasksOf(helper.agent).map((one) => rows.shown(one));
       if (shown.length === 0) return null;
       const id = `tasks-${helper.agent}`;
       return h("section", { class: "hc-tasks", "aria-labelledby": id },
         h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, rows.words().schedule)),
         // On another package's page the card says when its tasks run, in the words signed for it; the 帮手 page does not.
         tab !== undefined && h("p", { class: "hc-note" }, w().tasksLine),
-        h("ul", { class: "bp-rows" }, rows.sorted(shown).map((one) => rows.row(one, busy))));
+        h("ul", { class: "bp-rows" }, rows.sorted(shown).map((one) => rows.row(one))));
     }
 
 
@@ -786,7 +786,7 @@
       return h("li", {}, h("article", { class: "entry hc-helper", id, "data-agent": helper.agent, "data-state": jobs.some((one) => one.state === "working") ? "working" : going.length > 0 ? "going" : "rest", "aria-labelledby": `${id}-name` },
         h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" }, h("div", { class: "hc-top" }, h("h3", { class: "hc-name", id: `${id}-name`, dir: "auto" }, nameOf_(helper))))),
         rulesPart(helper),
-        tkBlock(helper, going.length > 0),
+        tkBlock(helper),
         going.length > 0 && h("div", { class: "hc-going" }, going.map((one) => job(one, "open"))),
         past.length + later > 0 && h("div", { class: "hc-ended" }, h("button", { type: "button", class: "hc-quiet", "data-act": "jobs", onclick: () => openList(helper.agent) }, h("span", {}, w().ended(done, past.length + later - done)), turn()))));
     }

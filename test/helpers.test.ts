@@ -8,6 +8,7 @@ import { alive, pieces, readStatus, rootOf, runDir, writeStatus } from "../exten
 import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
 import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
 import { start } from "../extensions/helper-ops.js";
+import { removeHelper } from "../extensions/remove-helper.js";
 import { DUE, DUE_STATE, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
@@ -51,10 +52,12 @@ function cx() {
   const sent: Sent[] = [];
   const widget: (string[] | undefined)[] = [];
   const bus = new EventEmitter();
+  const commands: string[] = [];
   const pi = {
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     sendMessage: (message: Omit<Sent, "as">, how?: { deliverAs?: string }) => sent.push({ ...message, as: how?.deliverAs }),
+    sendUserMessage: (words: string, how?: { expandPromptTemplates?: boolean }) => { if (how?.expandPromptTemplates === true) commands.push(words); },
     getThinkingLevel: () => "low",
     events: { on: (channel: string, handler: (data: unknown) => void) => { bus.on(channel, handler); return () => bus.off(channel, handler); }, emit: (channel: string, data: unknown) => bus.emit(channel, data) },
   } as unknown as ExtensionAPI;
@@ -64,7 +67,7 @@ function cx() {
   fire("session_start");
   ends.push(() => fire("session_shutdown"));
   const call = async (name: string, params: Record<string, unknown>) => (await tools.get(name)!.execute("c1", params, undefined, undefined, ctx));
-  return { tools, sent, widget, bus, call, ctx };
+  return { pi, commands, tools, sent, widget, bus, call, ctx };
 }
 
 async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15_000): Promise<T> {
@@ -240,3 +243,33 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   expect(answer.content[0]!.text).toMatch(/reads your words there after its current step|goes on with your words/);
   expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
+
+it("removes a helper: its work stopped, its scheduled tasks, cards, records and conversation gone, its files and every other helper kept", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "LONG", tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }, { say: "done" }]);
+  const one = cx();
+  const tab = join(cwd, "board", "acct_1", "helpers");
+  const run = String((await one.call("helper_start", { agent: "de-ads", task: "LONG work." })).details["run"]);
+  const other = String((await one.call("helper_start", { agent: "uk-ads", task: "Other." })).details["run"]);
+  await until(() => status(run)["state"], (state) => state === "working");
+  await ended(other);
+  const card = (name: string, agent: string): void => writeFileSync(join(tab, name), `---\nkind: "helper"\nagent: "${agent}"\ntitle: "x"\nface: 0\nstate: "done"\nat: "2026-12-01T00:00:00.000Z"\nrun: "${name}"\n---\n\nx\n`);
+  card("20261201-000000-de-ads-subagent-a.md", "de-ads");
+  card("20261201-000000-uk-ads-subagent-b.md", "uk-ads");
+  // As cx-schedule keeps its cards, read by its own reader.
+  const tasks = join(cwd, "board", "acct_1", "background-tasks");
+  mkdirSync(tasks, { recursive: true });
+  const task = (id: string, runner: string): void => writeFileSync(join(tasks, `schedule-${id}.md`), `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "x"\nrunner: "${runner}"\n---\n`);
+  task("t-de", "de-ads");
+  task("t-uk", "uk-ads");
+  mkdirSync(join(cwd, "helpers", "acct_1", "work"), { recursive: true });
+  writeFileSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"), "a");
+  expect(await removeHelper(one.pi, cwd, "de-ads")).toBeUndefined();
+  expect(one.commands).toEqual(["/cron delete t-de"]);
+  expect(readdirSync(tab).filter((name) => name.includes("de-ads"))).toEqual([]);
+  expect(readdirSync(tab).filter((name) => name.includes("uk-ads")).sort()).toEqual(["20261201-000000-uk-ads-subagent-b.md", "agent-uk-ads.md"]);
+  expect(readdirSync(join(rootOf(cwd), "runs"))).toEqual([other]);
+  expect(readdirSync(join(rootOf(cwd), "helpers"))).toEqual(["uk-ads@acct_1"]);
+  expect(existsSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"))).toBe(true);
+  expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
+  expect(await removeHelper(one.pi, cwd, "lister")).toContain("goes with it");
+}, 30_000);

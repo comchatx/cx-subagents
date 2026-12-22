@@ -15,8 +15,6 @@ const claimDir = (root, agent) => join(root, "at-work", agent);
 /** A helper's name in its folder and its claim: the helper of one person, whose pi opened it. */
 export const helperKey = (agent, owner) => (owner === "" ? agent : `${agent}@${owner}`);
 export const helperDir = (root, key) => join(root, "helpers", key);
-/** What a run claims and whose conversation it goes on: its helper's; its own alone where it was made before 0.22.0. */
-const keyOf = (run, job) => job?.helper ?? run;
 /** The runner each run is, a detached process of its own. */
 export const RUNNER = fileURLToPath(new URL("./helper-runner.mjs", import.meta.url));
 
@@ -96,7 +94,6 @@ const hand = (from, to) => { for (const one of words(from)) move(join(from, "inb
 
 /** The folder of the conversation a run goes on, and its session's id: written once, so a helper made again under a removed one's name has a new one. */
 export function conversation(dir, job) {
-  if (job.helper === undefined) return { folder: join(dir, "session"), id: job.run };
   const own = helperDir(join(dir, "..", ".."), job.helper);
   mkdirSync(own, { recursive: true });
   try { writeFileSync(join(own, "id"), job.run, { flag: "wx" }); } catch { /* it has one */ }
@@ -161,7 +158,7 @@ export function clearStale(root, key, boot = bootId()) {
 /** Starts a run whose helper is free; one whose helper is at work goes into the stretch there. Answers the run its work is in. */
 export function place(root, run) {
   const dir = runDir(root, run);
-  const key = keyOf(run, readJob(dir));
+  const key = readJob(dir).helper;
   for (;;) {
     clearStale(root, key);
     if (claim(root, key, run)) {
@@ -181,7 +178,7 @@ export function place(root, run) {
 export function carry(root, run) {
   const dir = runDir(root, run);
   const job = readJob(dir), status = readStatus(dir), first = words(dir)[0];
-  if (job?.helper === undefined || first === undefined || status === undefined || AT_WORK.has(status.state) || status.state === "paused") return undefined;
+  if (job === undefined || first === undefined || status === undefined || AT_WORK.has(status.state) || status.state === "paused") return undefined;
   return place(root, make(root, { ...job, fork: undefined, task: first.text, title: first.title }, status.owner, (next) => hand(dir, next)));
 }
 
@@ -195,16 +192,6 @@ export function make(root, job, owner, fill) {
   return run;
 }
 
-/** The prompt a job made before 0.22.0 holds, put into its inbox as its piece. */
-export function adopt(dir, helper) {
-  const { prompt, ...job } = readJob(dir);
-  if (prompt === undefined) return;
-  mkdirSync(join(dir, "inbox"), { recursive: true });
-  const status = readStatus(dir);
-  writeWhole(join(dir, "inbox", "0.json"), JSON.stringify({ kind: "piece", at: status?.askedAt ?? 0, text: prompt, title: job.title, key: status?.key }));
-  writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, helper }));
-}
-
 /** At a session's start: helpers whose run was cut let go, and each run not started and all words left in an ended one sent on their way. */
 export function settle(root, boot = bootId()) {
   let keys = [];
@@ -213,11 +200,8 @@ export function settle(root, boot = bootId()) {
   const held = new Set(keys.map((key) => holder(root, key)));
   for (const run of runs(root)) {
     const dir = runDir(root, run);
-    const status = readStatus(dir), job = readJob(dir);
-    if (status?.state !== "queued") { carry(root, run); continue; }
-    if (held.has(run) || job === undefined) continue;
-    // One that waited in a helper's line before 0.22.0 goes into its helper's conversation; one that had begun goes on in its own.
-    adopt(dir, status.firstAt === undefined ? helperKey(job.agent, status.owner ?? "") : undefined);
-    if (words(dir).length > 0) place(root, run);
+    const status = readStatus(dir);
+    if (status?.state !== "queued") carry(root, run);
+    else if (!held.has(run) && words(dir).length > 0) place(root, run);
   }
 }

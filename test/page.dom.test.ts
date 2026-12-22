@@ -218,13 +218,13 @@ it("draws a helper's scheduled tasks on its card as the 后台任务 page draws 
     .toEqual(["定时任务", [["card", "每天守护 Buy Box"], ["card", "周报"]]]);
   // A copy is no job and no helper: the folded line counts the one finished job, the list holds it alone, and the task with no helper stands no card up.
   expect(helperCards(p.document)).toEqual([["Buy Box 帮手", [["守护 B0A", "working", "正在处理"]], "已完成 1 项"]]);
-  // Its keys are the card's own, under the card's prefix; a run pressed while the helper works is said queued.
+  // Its keys are the card's own, under the card's prefix; a run pressed while the helper works is said running, as it goes in at once.
   const run = block()!.querySelector('[data-act="tk-run"]') as unknown as Press;
   run.click();
   await settle();
   expect(p.called).toEqual(["cron run t1"]);
   await new Promise((done) => setTimeout(done, 80));
-  expect(p.document.getElementById("said")?.textContent).toBe("排队中");
+  expect(p.document.getElementById("said")?.textContent).toBe("正在运行");
   (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
   await settle();
   expect([...p.document.querySelectorAll(".hc-all .hc-run")].map((one) => one.id)).toEqual(["b-subagent-2.md"]);

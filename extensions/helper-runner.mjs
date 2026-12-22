@@ -5,7 +5,8 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { adopt, bootId, carry, conversation, items, move, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
+import { takeIn020 } from "./from-020.mjs";
+import { bootId, carry, conversation, items, move, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
 const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;
@@ -15,9 +16,10 @@ const COMMANDS = "cx-helpers.commands";
 const KEPT = new Set(["tool_execution_start", "tool_execution_end", "agent_start", "agent_end"]);
 
 const dir = process.argv[2];
-if (readJob(dir) === undefined) process.exit(1);
-adopt(dir);
+// A 0.20 runner that outlived the update starts the next in its line with this file.
+takeIn020(dirname(dirname(dir)));
 const job = readJob(dir);
+if (job === undefined) process.exit(1);
 const root = dirname(dirname(dir));
 const before = readStatus(dir) ?? {};
 const startedAt = Date.now();
@@ -61,13 +63,14 @@ const finish = (failure) => {
   writeStatus(dir, {
     state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null, open: null,
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
+    // A pause ends the helper's pi and its commands with it: the helper is told when it goes on.
+    commandsCut: state === "paused" && commands > 0 ? commands : null,
     result: said.length > 0 ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
   const kill = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } }, 3_000);
   kill.unref();
-  // A run started before 0.22.0 was claimed by its helper's name alone.
-  for (const key of [job.helper ?? job.run, job.agent]) release(root, key, job.run);
+  release(root, job.helper, job.run);
   carry(root, job.run);
   setTimeout(() => process.exit(0), 3_500).unref();
 };
@@ -76,6 +79,7 @@ const inbox = join(dir, "inbox");
 mkdirSync(inbox, { recursive: true });
 /** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
 const say = (text) => {
+  if (!began && before.commandsCut > 0) text += `\n\n(Your pause ended ${before.commandsCut === 1 ? "the command you had" : `the ${before.commandsCut} commands you had`} running in the background, unfinished.)`;
   began = true;
   if (!streaming) awaiting = true;
   send({ type: streaming ? "steer" : "prompt", message: text });

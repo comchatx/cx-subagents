@@ -2,6 +2,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { takeIn020 } from "./from-020.mjs";
 import { firstLine, newHelper, personDir, TAB } from "./board-cards.js";
 import { helpersIn } from "./helper-files.js";
 import { AT_WORK, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
@@ -50,8 +51,8 @@ const reply = (words: string, details: Record<string, unknown> = {}) => ({ conte
 /** A marker made once: of two who make it, one does. Only the one that made it tells cx. */
 const once = (file: string): boolean => { try { closeSync(openSync(file, "wx")); return true; } catch { return false; } };
 
-/** The scheduled tasks a run holds, each with when it came due: its pieces' own, and one of a run made before 0.22.0. */
-const keysOf = (dir: string, status: Status): ReadonlyMap<string, number> => new Map([...(status.key === undefined ? [] : [{ key: status.key, at: status.askedAt ?? 0 }]), ...pieces(dir)].flatMap((one) => (typeof one.key === "string" ? [[one.key, one.at] as const] : [])));
+/** The scheduled tasks a run holds, each with when it came due. */
+const keysOf = (dir: string): ReadonlyMap<string, number> => new Map(pieces(dir).flatMap((one) => (typeof one.key === "string" ? [[one.key, one.at] as const] : [])));
 
 /** One helper as cx reads it: its latest run and how that stands, and how many pieces of work it has done. */
 function helperLine(root: string, name: string, owner: string): string {
@@ -62,7 +63,7 @@ function helperLine(root: string, name: string, owner: string): string {
   const last = own.at(-1);
   if (last === undefined) return `- ${name}: no work yet`;
   const given = pieces(last.dir).map((one: { title?: unknown; text?: unknown }) => firstLine(String(one.title ?? one.text)));
-  const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + Math.max(1, pieces(one.dir).length), 0);
+  const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + pieces(one.dir).length, 0);
   const when = last.status.endedAt === undefined ? "" : `, ${new Date(last.status.endedAt).toISOString().slice(0, 16)}Z`;
   return `- ${name}: ${standing(last.dir)} · ${(given.length > 0 ? given : [firstLine(String(readJob(last.dir)?.title ?? readJob(last.dir)?.task ?? ""))]).map((one: string) => `“${one}”`).join(", ")} (run ${last.run}${when}); ${done} done`;
 }
@@ -125,7 +126,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     const state = now.state === "queued" ? "working" : String(now.state);
     if (state === "working") atWork.add(run); else atWork.delete(run);
     count();
-    for (const [key, at] of keysOf(dir, now)) {
+    for (const [key, at] of keysOf(dir)) {
       const said = `${state} ${now.startedAt ?? ""} ${now.endedAt ?? ""}`;
       if (now.agent === undefined || now.startedAt === undefined || keyed.get(`${run} ${key}`) === said) continue;
       keyed.set(`${run} ${key}`, said);
@@ -152,7 +153,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   questions.unref();
 
   // A run a stop of the computer cut is marked off before anything reads it, so every reader takes it as ended.
-  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd)); watcher.look(); });
+  pi.on("session_start", (_event, ctx) => { seen(ctx); takeIn020(rootOf(ctx.cwd)); settle(rootOf(ctx.cwd)); watcher.look(); });
   pi.on("model_select", (_event, ctx) => { seen(ctx); });
   pi.on("session_shutdown", () => { watcher.stop(); clearInterval(questions); });
 
@@ -248,7 +249,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const take = (agent: string, task: string, key: string, name: string | undefined): void => {
     if (cwd === undefined) return;
     const root = rootOf(cwd);
-    const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && AT_WORK.has(status.state) && keysOf(runDir(root, run), status).has(key); });
+    const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && AT_WORK.has(status.state) && keysOf(runDir(root, run)).has(key); });
     if (onItsWay) return;
     const done = start({ cwd, agent, task, key, owner: owner(), cli: options.cli, model, thinking: pi.getThinkingLevel(), ...(name === undefined ? {} : { title: name }) });
     if (done.ok) { watcher.look(); return; }

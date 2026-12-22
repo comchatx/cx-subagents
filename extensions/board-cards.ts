@@ -197,7 +197,7 @@ export function personDir(cwd: string, facts: string | undefined = process.env[P
 const tabDir = (person: string): string => join(person, TAB);
 
 /** The package's cards in the tab, each read; a file that is not one of its cards is left out. */
-function cardsIn(person: string): ReadCard[] {
+export function cardsIn(person: string): ReadCard[] {
   let names: string[];
   try { names = readdirSync(tabDir(person)); } catch { return []; }
   return names.filter((name) => OURS.test(name) && !name.startsWith(".")).sort().flatMap((name) => {
@@ -265,7 +265,7 @@ export const newHelper = (person: string, agent: string, title: string | undefin
 
 /** Where cx-schedule keeps its reader of its task cards; loaded where 定时任务 is installed beside this package. */
 const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
-async function scheduleReader(): Promise<TaskReader | undefined> {
+export async function scheduleReader(): Promise<TaskReader | undefined> {
   try {
     const module = (await import(SCHEDULE_READER)) as { readCard?: unknown };
     return typeof module.readCard === "function" ? (module.readCard as TaskReader) : undefined;

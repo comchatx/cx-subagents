@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, helperDir, make, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
-import { message, start, stop, type Asked } from "../extensions/helper-ops.js";
+import { alive, helperDir, make, pieces, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
+import { takeIn020 } from "../extensions/from-020.mjs";
+import { message, pause, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 
 // The runner on a real pi: the pinned one, or the `cli.js` that `CX_TEST_PI` names.
@@ -191,6 +192,20 @@ it("stays while a command of its own runs, reads new work at once, and hears the
   expect(result()).toBe("Started it.\n\nB-RESULT\n\nThe command made it.");
 }, 90_000);
 
+it("tells a helper that goes on that its pause ended the command it had running", async () => {
+  const bodies = await model((_all, _last, n) => (n === 1 ? bg("sleep 30") : say("Said.")));
+  begin("PIECE-A");
+  await until(() => bodies.length === 2);
+  await new Promise((done) => setTimeout(done, 700));
+  pause(cwd, run);
+  await ended();
+  expect(status()).toMatchObject({ state: "paused" });
+  message(cwd, run, "Go on.");
+  await until(() => status()["state"] === "done");
+  await ended();
+  expect(bodies.at(-1)).toContain("Go on.\\n\\n(Your pause ended the command you had running in the background, unfinished.)");
+}, 90_000);
+
 it("kills the command a helper waits on when the helper is stopped", async () => {
   const flag = join(cwd, "made");
   const bodies = await model((_all, _last, n) => (n === 1 ? bg(`sleep 4; echo x > ${flag}`) : say("Started it.")));
@@ -221,10 +236,19 @@ it("takes up what 0.20.x left: a job in its helper's line goes into the conversa
   const paused = old("20261101-080000-pausd0", { state: "paused", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-PAUSED");
   renameSync(join(helperDir(root(), "helper@acct_1"), "session"), join(paused, "session"));
   old("20261101-090000-queue0", { state: "queued", key: "task-1" }, "OLD-QUEUED");
+  const done = old("20261101-070000-done00", { state: "done", firstAt: 1, startedAt: 1, endedAt: 2 }, "OLD-DONE");
+  takeIn020(root());
+  // Each is there after it, and a second time finds nothing to do.
+  const taken = readFileSync(join(done, "job.json"), "utf8");
+  takeIn020(root());
+  expect(readFileSync(join(done, "job.json"), "utf8")).toBe(taken);
+  expect(readStatus(done)).toMatchObject({ state: "done", endedAt: 2 });
+  expect(pieces(done).map((one) => one.text)).toEqual(["OLD-DONE"]);
   settle(root());
   run = "20261101-090000-queue0";
   await ended();
-  expect(status()).toMatchObject({ state: "done", key: "task-1" });
+  expect(status()).toMatchObject({ state: "done" });
+  expect(pieces(runDir(root(), run)).map((one) => one.key)).toEqual(["task-1"]);
   expect(bodies[1]).toContain("OLD-QUEUED");
   expect(bodies[1]).not.toContain("WAS-DONE");
   // The paused one did not hold its helper from work, and goes on where it was.

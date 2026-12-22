@@ -50,16 +50,13 @@ export type Asked = {
   readonly cli?: string | undefined;
 };
 
-/**
- * The helpers here, by name: those the plugins bring, and those of the person's own, each by the file it has on their board or, where
- * there is no board, by its conversation.
- */
+/** The helpers here, by name: those the plugins bring, and the person's own, by the file each has on their board and by its conversation. */
 export function helperNames(cwd: string, owner: string, brought: Iterable<string> = discover(cwd).agents.keys()): string[] {
   const person = personDir(cwd);
-  const end = helperKey("", owner);
-  let own: string[] = [];
-  try { own = person !== undefined ? [...helpersIn(join(person, TAB), "").keys()] : readdirSync(helperDir(rootOf(cwd), "")).flatMap((key) => (key.endsWith(end) ? [key.slice(0, key.length - end.length)] : [])); } catch { /* none yet */ }
-  return [...new Set([...brought, ...own])].sort();
+  let kept: string[];
+  try { kept = readdirSync(helperDir(rootOf(cwd), "")); } catch { kept = []; }
+  const own = kept.flatMap((key) => { const name = owner === "" ? key : key.slice(0, -owner.length - 1); return !name.includes("@") && helperKey(name, owner) === key ? [name] : []; });
+  return [...new Set([...brought, ...own, ...(person === undefined ? [] : helpersIn(join(person, TAB), "").keys())])].sort();
 }
 /** The run a pause holds a helper in: the helper is one conversation, so new work would wake what was paused. */
 export const pausedRun = (root: string, key: string): string | undefined => runs(root).find((run) => readJob(runDir(root, run))?.helper === key && readStatus(runDir(root, run))?.state === "paused");
@@ -137,7 +134,7 @@ export function message(cwd: string, run: string, text: string): Done {
   }
   if (status.state === "stopped") return { ok: false, words: stoppedRun(run) };
   const agent = String(status.agent);
-  const key = job.helper ?? run;
+  const key = job.helper;
   clearStale(root, key);
   const at = holder(root, key);
   if (at !== undefined) {
@@ -149,10 +146,10 @@ export function message(cwd: string, run: string, text: string): Done {
   const gone = found.gone(agent);
   if (gone !== undefined) return { ok: false, words: goneHelper(agent, gone), gone };
   const names = helperNames(cwd, String(status.owner ?? ""), found.agents.keys());
-  if (job.helper !== undefined && !names.includes(agent)) return { ok: false, words: unknownHelper(agent, names) };
-  const held = job.helper === undefined ? undefined : pausedRun(root, key);
+  if (!names.includes(agent)) return { ok: false, words: unknownHelper(agent, names) };
+  const held = pausedRun(root, key);
   if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent, held), paused: true };
-  writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, prompt: undefined, fork: undefined }));
+  writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, fork: undefined }));
   put(dir, { kind: "message", text });
   writeStatus(dir, { state: "queued", askedAt: Date.now(), endedAt: null, error: null });
   const now = place(root, run);
