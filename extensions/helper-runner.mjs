@@ -29,6 +29,7 @@ let stderr = "";
 child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
 const send = (command) => { try { child.stdin.write(`${JSON.stringify(command)}\n`); } catch { /* the child is gone; its exit ends the run */ } };
 
+/** pi at work, from its `agent_start` to its `agent_settled`: between two attempts and while it compacts it still takes a steer. */
 let streaming = false;
 /** A prompt sent while the helper was idle, not yet begun. */
 let awaiting = true;
@@ -118,7 +119,8 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     lastStop = event.message.stopReason;
     lastError = typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;
   }
-  if (event.type === "agent_end") {
+  // An `agent_end` is not the end: pi may try a failed answer again, compact, or go on with queued words before it settles.
+  if (event.type === "agent_settled") {
     streaming = false;
     // Words that came as the helper ended go on as its next prompt; with none, the run ends.
     setImmediate(() => {

@@ -29,8 +29,9 @@ async function play(message) {
   }
   const stopReason = aborted ? "aborted" : step.error !== undefined ? "error" : "stop";
   out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: aborted ? "" : step.say ?? "" }], stopReason, ...(step.error === undefined ? {} : { errorMessage: step.error }) } });
-  streaming = false;
   out({ type: "agent_end", messages: [] });
+  streaming = false;
+  out({ type: "agent_settled", aborted });
 }
 
 createInterface({ input: process.stdin }).on("line", (line) => {

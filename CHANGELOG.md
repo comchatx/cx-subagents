@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.4
+
+- A helper no longer shows 失败 / Failed because the model's service was busy for a moment. A job ends when pi has settled, so pi's own next attempt decides it; before, the first failed answer ended the job. A compaction pi makes to go on with a job no longer ends it either.
+
 ## 0.20.3
 
 - When cx's pi next starts after a stop of the computer cut a run, cx is told, once, as it is told a run's end: 「Helper run … ended: cx 的电脑关机，已中断.」, the words `helper_status` gives. Before, nothing told cx, and it could say the run was still at work.
