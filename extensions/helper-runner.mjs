@@ -29,11 +29,14 @@ let stderr = "";
 child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
 const send = (command) => { try { child.stdin.write(`${JSON.stringify(command)}\n`); } catch { /* the child is gone; its exit ends the run */ } };
 
+/** pi at work, from its `agent_start` to its `agent_settled`: between two attempts and while it compacts it still takes a steer. */
 let streaming = false;
 /** A prompt sent while the helper was idle, not yet begun. */
 let awaiting = true;
 let asked;
 let lastText = "";
+/** What `lastText` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
+let textBefore = "";
 let lastStop;
 let lastError;
 let finished = false;
@@ -49,7 +52,7 @@ const finish = (failure) => {
   writeStatus(dir, {
     state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null, open: null,
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
-    ...(lastText !== "" ? { result: "result.md" } : {}),
+    result: lastText !== "" ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
   const kill = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } }, 3_000);
@@ -114,11 +117,14 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   }
   if (event.type === "message_end" && event.message?.role === "assistant") {
     const words = (Array.isArray(event.message.content) ? event.message.content : []).filter((part) => part?.type === "text").map((part) => part.text).join("").trim();
+    if (lastStop === "error") lastText = textBefore;
+    textBefore = lastText;
     if (words !== "") lastText = words;
     lastStop = event.message.stopReason;
     lastError = typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;
   }
-  if (event.type === "agent_end") {
+  // An `agent_end` is not the end: pi may try a failed answer again, compact, or go on with queued words before it settles.
+  if (event.type === "agent_settled") {
     streaming = false;
     // Words that came as the helper ended go on as its next prompt; with none, the run ends.
     setImmediate(() => {

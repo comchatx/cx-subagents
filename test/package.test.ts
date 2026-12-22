@@ -40,8 +40,8 @@ it("ships its extensions with the runner, its one helper, its page and the card 
   // A plugin's helpers are listed under the key they had, so no plugin changes.
   expect(manifest["pi-subagents"]).toEqual({ agents: ["./agents"] });
   expect(manifest.comchatx["builds"]).toEqual([
-    // The board is optional: without it a helper works and its files are written the same, and no tab draws them.
-    { on: "@comchatx/cx-board", need: "optional", why: { en: "Puts helpers' cards on the board.", zh: "用于在看板上放帮手的卡片。" } },
+    // The board comes with it: the helpers' cards are drawn there.
+    { on: "@comchatx/cx-board", need: "required", why: { en: "Puts helpers' cards on the board.", zh: "用于在看板上放帮手的卡片。" } },
     // 定时任务 is optional: with it, a helper's card draws the tasks it runs; without it, there are none to draw.
     { on: "@comchatx/cx-schedule", need: "optional" },
   ]);

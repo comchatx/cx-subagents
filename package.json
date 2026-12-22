@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-subagents",
-  "version": "0.20.3",
+  "version": "0.21.0",
   "description": "Lets cx hand off long jobs; follow them on the board.",
   "license": "MIT",
   "author": "ComChatX",
@@ -86,7 +86,7 @@
     "builds": [
       {
         "on": "@comchatx/cx-board",
-        "need": "optional",
+        "need": "required",
         "why": {
           "en": "Puts helpers' cards on the board.",
           "zh": "用于在看板上放帮手的卡片。"

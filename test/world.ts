@@ -14,8 +14,8 @@ export const SELLER_PLUGIN = join(ROOT, "test", "fixtures", "seller-plugin");
 type Part = { readonly text?: string; readonly functionCall?: { readonly name: string; readonly args: Record<string, unknown> } };
 type Request = { readonly contents?: readonly { readonly role: string; readonly parts?: readonly Record<string, unknown>[] }[]; readonly tools?: readonly { readonly functionDeclarations?: readonly { readonly name: string }[] }[]; readonly systemInstruction?: unknown };
 export type Asked = { readonly at: number; readonly role: string; readonly tools: readonly string[]; readonly system: string; readonly last: string };
-/** A scripted answer: its parts, sent after `holdMs`; with `status`, that HTTP error in their place. */
-export type Answer = { readonly parts: readonly Part[]; readonly holdMs?: number; readonly status?: number };
+/** A scripted answer: its parts, sent after `holdMs`; with `status`, that HTTP error in their place, `error` its message; `broken`, the stream ending before its stop. */
+export type Answer = { readonly parts: readonly Part[]; readonly holdMs?: number; readonly status?: number; readonly error?: string; readonly broken?: boolean };
 
 /** What the request's first user message says, which tells a helper's conversation from the parent's. */
 export const firstUser = (body: Request): string => ((body.contents ?? []).find((one) => one.role === "user")?.parts ?? []).map((part) => String(part["text"] ?? "")).join("");
@@ -39,9 +39,10 @@ export async function scriptedModel(script: (body: Request, last: string) => { r
       asked.push({ at: Date.now() - started, role, last, system: JSON.stringify(body.systemInstruction ?? ""), tools: (body.tools ?? []).flatMap((one) => (one.functionDeclarations ?? []).map((declared) => declared.name)) });
       const event = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
       const send = (): void => {
-        if (answer.status !== undefined) { response.writeHead(answer.status, { "content-type": "application/json" }); response.end(JSON.stringify({ error: { code: answer.status, message: "scripted failure" } })); return; }
+        if (answer.status !== undefined) { response.writeHead(answer.status, { "content-type": "application/json" }); response.end(JSON.stringify({ error: { code: answer.status, message: answer.error ?? "scripted failure" } })); return; }
         response.writeHead(200, { "content-type": "text/event-stream" });
         for (const part of answer.parts) response.write(event({ candidates: [{ content: { role: "model", parts: [part] } }] }));
+        if (answer.broken === true) { response.end(); return; }
         response.end(event({ candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 10, totalTokenCount: 30 } }));
       };
       const held = setTimeout(send, answer.holdMs ?? 0);
