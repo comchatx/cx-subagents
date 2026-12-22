@@ -11,7 +11,7 @@ import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
 import { standing, start } from "../extensions/helper-ops.js";
 import { SCHEDULE_READER } from "../extensions/board-cards.js";
 import { removeHelper } from "../extensions/remove-helper.js";
-import { DUE, DUE_STATE, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+import { DUE, DUE_STATE, notStarted, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR", "CX_PERSON_FACTS", "PI_SUBAGENT_CHILD"] as const;
@@ -318,3 +318,10 @@ it("removes a helper: its work stopped, its scheduled tasks, cards, records and 
   expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
   expect(await removeHelper(one.pi, ctx, "lister")).toContain("goes with it");
 }, 30_000);
+
+it("tells cx what is so of a task whose helper's plugin was removed, naming no way out; one unknown or switched off reads as before", () => {
+  const job = { key: "t1", agent: "buy-box", name: "Guard" }, name = "@comchatx/cx-featured-offer";
+  expect(notStarted(job, "Any reason.", { name, off: false })).toBe("The scheduled task “Guard” (id t1) did not run: the plugin that brought its helper buy-box, @comchatx/cx-featured-offer, is not installed any more. Whether it comes back is the seller's to say; until then the task only wakes you for nothing.");
+  expect(notStarted(job, "Any reason.", { name, off: true })).toBe("The scheduled task “Guard” (id t1) named the helper buy-box, which was not started: Any reason. The task waits, meeting the same refusal at each due time, until it is paused or changed or the seller switches @comchatx/cx-featured-offer back on.");
+  expect(notStarted(job, "No helper is named buy-box")).toBe("The scheduled task “Guard” (id t1) named the helper buy-box, which was not started: No helper is named buy-box. The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings buy-box is installed or switched back on.");
+});

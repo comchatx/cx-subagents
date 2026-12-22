@@ -261,7 +261,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (done.paused === true) { report(key, agent, "paused", Date.now()); return; }
     const job = { key, agent, ...(name === undefined ? {} : { name }) };
     report(key, agent, "not-started", Date.now());
-    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, done.words, done.gone?.off === true ? done.gone.name : undefined), display: false }, { triggerTurn: true, deliverAs: "followUp" });
+    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, done.words, done.gone), display: false }, { triggerTurn: true, deliverAs: "followUp" });
   };
   pi.events.on(RUN, (data) => {
     const request = data as RunRequest;
