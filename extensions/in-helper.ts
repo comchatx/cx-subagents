@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { writeWhole } from "./helper-line.mjs";
+import { NOW, writeWhole } from "./helper-line.mjs";
 
 /** The run's folder, which the runner hands the helper's pi. */
 export const RUN_ENV = "CX_HELPER_RUN";
@@ -95,7 +95,7 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
       if (params.reason === "progress_update") return { content: [{ type: "text", text: "cx was told." }], details: { asked: n, reason: params.reason } };
       const answer = await answered(join(asks, `${n}.answer.json`), signal);
       if (answer === undefined) throw new Error("The question was withdrawn before cx answered.");
-      return { content: [{ type: "text", text: `**cx's answer:**\n${answer}` }], details: { asked: n, reason: params.reason, ...(params.reason === "interview_request" ? structured(answer) : {}) } };
+      return { content: [{ type: "text", text: `**cx's answer:**\n${answer}\n\n${NOW}` }], details: { asked: n, reason: params.reason, ...(params.reason === "interview_request" ? structured(answer) : {}) } };
     },
   });
 }

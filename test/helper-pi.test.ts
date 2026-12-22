@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { NOW } from "../extensions/helper-line.mjs";
 import { Box, firstUser, said, scriptedModel, SELLER_PLUGIN, type Answer } from "./world.js";
 
 const TASK = "HELPER-TASK-4d2";
@@ -75,7 +76,7 @@ it("tells cx a helper's question, and hands the helper cx's answer as its tool's
   });
   box.prompt("Compare our rivals.");
   await box.until(said("PARENT-RELAY"), 120_000);
-  expect(model.asked.find((one) => one.role === "helper-after")!.last).toContain("**cx's answer:**\\nWITH-SHIPPING");
+  expect(model.asked.find((one) => one.role === "helper-after")!.last).toContain(`**cx's answer:**\\nWITH-SHIPPING\\n\\n${NOW}`);
   expect(model.asked.filter((one) => one.role === "parent").map((one) => one.last).find((one) => one.includes("asks you"))).toContain("Compare with shipping?");
 }, 180_000);
 
@@ -258,9 +259,10 @@ it("tells cx a helper's structured interview with no words of its own, its quest
   expect(question).toContain("Compare with shipping?");
   expect(question).toContain('"id": "ship"');
   // The helper had cx's answer as its tool's result, and the answer read as JSON beside it.
-  expect(model.asked.find((one) => one.role === "helper-after")!.last).toContain('{\\"ship\\": \\"yes\\"}');
+  expect(model.asked.find((one) => one.role === "helper-after")!.last).toMatch(/\{\\"ship\\": \\"yes\\"\}[\s\S]*may have been changed since/);
   const [run] = statuses(box);
   const events = readFileSync(join(runsOf(box), run!.run, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
   const answered = events.find((one) => one["type"] === "tool_execution_end" && one["toolName"] === "contact_supervisor")!;
   expect((answered["result"] as { details?: unknown }).details).toMatchObject({ reason: "interview_request", structuredReply: { ship: "yes" } });
+  expect((answered["result"] as { details: object }).details).not.toHaveProperty("structuredReplyParseError");
 }, 180_000);

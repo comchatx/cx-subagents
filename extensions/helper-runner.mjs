@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, carry, conversation, items, move, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
+import { bootId, carry, conversation, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
 const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;
@@ -48,8 +48,6 @@ let said = [];
 let saidBefore = said;
 /** What goes with a piece that came due by itself, and with no other: a turn wants an end, so the model has a word for none. */
 const DUE = "If this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
-/** What goes with every piece and message to a helper that has worked before: it cannot see that a file it read has changed since. */
-const NOW = "Any file you read earlier in this conversation may have been changed since, the seller's Instructions and every other file that holds their words among them: what holds is what the file says now, so read it again before you go by it.";
 /** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
 let lastWords = false;
 let lastStop;

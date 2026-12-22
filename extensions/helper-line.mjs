@@ -15,6 +15,8 @@ const claimDir = (root, agent) => join(root, "at-work", agent);
 /** A helper's name in its folder and its claim: the helper of one person, whose pi opened it. */
 export const helperKey = (agent, owner) => `${agent}@${owner}`;
 export const helperDir = (root, key) => join(root, "helpers", key);
+/** What goes with every piece, message and answer to a helper that has worked before: it cannot see that a file it read has changed since. */
+export const NOW = "Any file you read earlier in this conversation may have been changed since, the seller's Instructions and every other file that holds their words among them: what holds is what the file says now, so read it again before you go by it.";
 /** The runner each run is, a detached process of its own. */
 export const RUNNER = fileURLToPath(new URL("./helper-runner.mjs", import.meta.url));
 
