@@ -18,6 +18,7 @@ export type Status = {
   readonly pid?: number;
   readonly boot?: string;
   readonly error?: string;
+  readonly silent?: boolean;
   readonly result?: string;
   readonly open?: { readonly tool?: string; readonly since?: number };
 };

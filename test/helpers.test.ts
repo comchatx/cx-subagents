@@ -244,6 +244,27 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
 
+it("gives cx no turn for due scheduled work that ended with nothing to say, and one for news, a failure, and work of cx's own", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "QUIET", say: "" }, { on: "NEWS", say: "Price lost." }, { on: "BREAKS", error: "No answer." }]);
+  const one = cx();
+  const states: string[] = [];
+  one.bus.on(DUE_STATE, (said: { state: string }) => { states.push(said.state); });
+  const due = (key: string, task: string): void => { one.bus.emit(DUE, { version: 1, key, prompt: `helper: helper\n${task}` }); };
+  const told = (): string[] => one.sent.filter((sent) => sent.customType === END).map((sent) => String(sent.details?.["state"]));
+  const ends = async (n: number): Promise<void> => { await until(() => states.filter((state) => state !== "running").length, (count) => count === n); };
+  due("k1", "QUIET check.");
+  await ends(1);
+  expect([states.at(-1), told()]).toEqual(["done", []]);
+  due("k1", "NEWS check.");
+  await ends(2);
+  expect(told()).toEqual(["done"]);
+  due("k1", "BREAKS check.");
+  await ends(3);
+  expect(told()).toEqual(["done", "failed"]);
+  await one.call("helper_start", { agent: "helper", task: "QUIET work of cx's." });
+  await until(told, (list) => list.length === 3);
+}, 60_000);
+
 it("removes a helper: its work stopped, its scheduled tasks, cards, records and conversation gone, its files and every other helper kept", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "LONG", tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }, { say: "done" }]);
   const one = cx();

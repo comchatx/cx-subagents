@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { takeIn020 } from "./from-020.mjs";
 import { firstLine, newHelper, personDir, TAB } from "./board-cards.js";
 import { helpersIn } from "./helper-files.js";
-import { AT_WORK, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
+import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
 import { helperNames, message, openAsk, pause, standing, start, stop, unknownRun, type Asked } from "./helper-ops.js";
 import { ownerOf, QUESTION } from "./helper-runs.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
@@ -34,6 +34,7 @@ export const START_GUIDE = [
   "A helper is a pi session of its own beside yours, with a name, a face, a folder and one conversation it keeps. It works in the background with the skills and plugins the seller installed. The end of its work wakes you; waiting on it in the same turn holds the seller's chat until it ends.",
   "`helper_start` hands a helper a piece of work. With the name of a helper that is here, the work goes into that helper's conversation: an idle one starts on it, and one at work reads it after its current step and settles itself what comes first; the end of that stretch brings what it said of all of it. With a name no helper has, it makes a new helper of that name, which starts knowing only the task.",
   "The first line of `task` names the work on the helper's card on the 帮手 tab of the seller's 看板 and in the chat; the work itself follows on the next lines. `title` is a new helper's name as the seller reads it.",
+  "A run's id is for your tools. The seller knows a helper by the name on its card, and a piece of work by its first line.",
   "`helper_status` lists the helpers here, each with what it is doing and what it did last.",
   "A command a helper runs in the background keeps it at work until the command ends.",
   "`fork: true` makes a new helper that starts with your conversation and is told no folder of its own.",
@@ -136,7 +137,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     }
     // A run a stop of the computer cut is told as an end too, once a cut: its leg's start names it, a cut run having no end time.
     const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
-    if (told !== undefined && once(join(dir, told))) tell(END, endWords(run, now, dir), { run, state });
+    // Due scheduled work alone that ended with nothing to say gives cx no turn.
+    const quiet = now.silent === true && items(join(dir, "pieces")).every((one: { key?: unknown }) => typeof one.key === "string");
+    if (told !== undefined && once(join(dir, told)) && !quiet) tell(END, endWords(run, now, dir), { run, state });
     if (now.open?.since !== undefined && once(join(dir, `open-${now.open.since}`))) {
       tell(OPEN, `Helper run ${run} (${now.agent ?? GENERAL}) has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }

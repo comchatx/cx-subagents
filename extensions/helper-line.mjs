@@ -179,7 +179,11 @@ export function carry(root, run) {
   const dir = runDir(root, run);
   const job = readJob(dir), status = readStatus(dir), first = words(dir)[0];
   if (job === undefined || first === undefined || status === undefined || AT_WORK.has(status.state) || status.state === "paused") return undefined;
-  return place(root, make(root, { ...job, fork: undefined, task: first.text, title: first.title }, status.owner, (next) => hand(dir, next)));
+  const next = make(root, { ...job, fork: undefined, task: first.text, title: first.title }, status.owner, (own) => hand(dir, own));
+  if (words(runDir(root, next)).length > 0) return place(root, next);
+  // Another who looked at the same moment took them.
+  rmSync(runDir(root, next), { recursive: true, force: true });
+  return undefined;
 }
 
 /** A run's folder made, `fill` putting its first piece in: until then it is empty, and nobody starts it. */

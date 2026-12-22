@@ -48,6 +48,8 @@ let asked;
 let said = [];
 /** What `said` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
 let saidBefore = said;
+/** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
+let lastWords = false;
 let lastStop;
 let lastError;
 let finished = false;
@@ -65,6 +67,7 @@ const finish = (failure) => {
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
     // A pause ends the helper's pi and its commands with it: the helper is told when it goes on.
     commandsCut: state === "paused" && commands > 0 ? commands : null,
+    silent: state === "done" && !lastWords && !(more && said.length > 0) ? true : null,
     result: said.length > 0 ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
@@ -148,6 +151,7 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     if (lastStop === "error") said = saidBefore;
     saidBefore = said;
     if (words !== "") said = more ? [...said, words] : [words];
+    lastWords = words !== "";
     lastStop = event.message.stopReason;
     lastError = typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;
   }

@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, helperDir, make, pieces, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
+import { alive, carry, helperDir, make, pieces, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
 import { takeIn020 } from "../extensions/from-020.mjs";
 import { message, pause, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
@@ -109,6 +109,19 @@ it("keeps a stretch of one piece to the helper's last words", async () => {
   expect(result()).toBe("The answer.");
 }, 90_000);
 
+it.each([
+  ["one piece that ends with no words, whatever it said on its way", [bash("Looking first.", "true"), say("")], false, true],
+  ["two pieces, the first with news and the second with none", [bash("", "sleep 2"), bash("A-RESULT", "true"), say("")], true, undefined],
+] as const)("says whether a stretch had nothing to say: %s", async (_what, answers, second, silent) => {
+  const bodies = await model((_all, _last, n) => answers[n - 1] as Answer);
+  begin("PIECE-A");
+  await until(() => bodies.length === 1);
+  if (second) start(asked("PIECE-B"));
+  await ended();
+  expect(status()["state"]).toBe("done");
+  expect(status()["silent"]).toBe(silent);
+}, 90_000);
+
 it("sends a piece the power cut before pi read it once more, and one pi had read not again", async () => {
   let cut = false;
   const bodies = await model((_all, _last, n) => (cut ? say("AFTER-CUT") : n === 1 ? bash("", "sleep 30") : say("no")));
@@ -153,10 +166,19 @@ it("goes on at once with work that reached a stretch as it ended", async () => {
   await ended();
   // As a start does that saw the helper at work a moment before it ended.
   put(runDir(root(), first), { kind: "piece", text: "LATE-WORK" });
+  // Of two that send it on, one gets it: the other, whose move does not go through, starts no run with nothing in it.
+  chmodSync(join(runDir(root(), first), "inbox"), 0o500);
+  expect(carry(root(), first)).toBeUndefined();
+  expect(runs(root())).toEqual([first]);
+  chmodSync(join(runDir(root(), first), "inbox"), 0o700);
   settle(root());
-  run = runs(root()).find((one) => one !== first)!;
+  await until(() => runs(root()).every((one) => one === first || readStatus(runDir(root(), one))?.endedAt != null));
+  const next = runs(root()).filter((one) => one !== first);
+  expect(next.map((one) => readStatus(runDir(root(), one))?.state)).toEqual(["done"]);
+  run = next[0]!;
   await ended();
   expect(bodies[1]).toMatch(/FIRST-WORK[\s\S]*LATE-WORK/);
+  expect(bodies).toHaveLength(2);
 }, 90_000);
 
 it("stops every piece of a stretch, one pi has not read among them, and takes new work in the same conversation", async () => {
