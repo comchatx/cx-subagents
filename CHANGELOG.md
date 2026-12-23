@@ -3,6 +3,7 @@
 ## 0.22.0
 
 - A helper is one lasting conversation for the person whose cx made it. New work goes into it, at once where the helper is at work, and pi hands it over after the step it is in; nothing waits in a line. A scheduled task that comes due goes in the same way.
+- A helper given more work while it works shows each piece's name on its card, in its list and in the piece's own view.
 - cx makes a helper by handing work to a name no helper has. There is no general helper on a new computer; one that is there stays as any other helper.
 - A helper stays at work while a command it started in the background runs, and the command's end goes into its conversation.
 - With each new piece of work, a helper is told that files it read before may have changed, so what the seller changes in their Instructions holds from then on.

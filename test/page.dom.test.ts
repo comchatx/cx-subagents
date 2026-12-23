@@ -902,3 +902,20 @@ it("a read begun before a task row's press was refused leaves the line under it,
   await p.hear("files");
   expect(bad(row())).toBeNull();
 });
+
+it("names each piece of work a helper was given in one stretch: at work, in its list, and in the piece's own view", async () => {
+  const words = ["看一遍价格", "把托盘调价", "看库存"];
+  const both = { agent: "pricing", name: words[0]!, pieces: words, task: words.join("\n\n") };
+  const p = page([card("a-subagent-1.md", both), card("b-subagent-2.md", { agent: "pricing", name: "一件", state: "done", at: T0 - 9, ended: T0, took: 9 })]);
+  await settle();
+  const names = (file: string) => [...p.document.getElementById(file)!.querySelectorAll(".hc-name, .hc-run-name")].map((one) => one.textContent);
+  expect(names("a-subagent-1.md")).toEqual(words);
+  await p.change(card("a-subagent-1.md", { ...both, state: "done", ended: T0 + 60_000, took: 60 }));
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  expect(names("a-subagent-1.md")).toEqual(words);
+  expect(names("b-subagent-2.md")).toEqual(["一件"]);
+  const row = p.document.getElementById("a-subagent-1.md")!.querySelector('[data-act="open"]')!;
+  expect(row.getAttribute("aria-labelledby")!.split(" ").map((id) => p.document.getElementById(id)?.textContent).join("")).toBe(words.join(""));
+  (row as unknown as Press).click();
+  expect(names("a-subagent-1.md")).toEqual(words);
+});
