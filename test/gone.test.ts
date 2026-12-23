@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
-import { alive, claim, clearStale, holder, make, put, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
+import { alive, claim, clearStale, holder, make, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.js";
 import { Box, firstUser, ROOT, scriptedModel } from "./world.js";
 
 const undo: (() => void | Promise<void>)[] = [];
@@ -12,10 +12,10 @@ afterEach(async () => { for (const one of undo.splice(0).reverse()) await one();
 const GUARD = "---\nname: guard\ndescription: Checks the store.\n---\nCheck what you are asked.\n";
 const DUE = `export default (pi) => { pi.registerCommand("due", { description: "", handler: async (args) => { pi.events.emit("cx-schedule:due:v1", { version: 1, key: "k", prompt: "helper: guard\\nDUE-" + args, name: "Check" }); } }); }`;
 
-/** A computer whose helper answers at once, but its first question only after a minute. */
-async function world() {
+/** A computer whose helper answers its first question after `holdMs`, and the others at once. */
+async function world(holdMs = 60_000) {
   let asks = 0;
-  const model = await scriptedModel((body) => { const helper = firstUser(body).includes("DUE-"); return { role: helper ? "helper" : "parent", answer: { parts: [{ text: "Checked." }], ...(helper && ++asks === 1 ? { holdMs: 60_000 } : {}) } }; });
+  const model = await scriptedModel((body) => { const helper = firstUser(body).includes("DUE-"); return { role: helper ? "helper" : "parent", answer: { parts: [{ text: "Checked." }], ...(helper && ++asks === 1 ? { holdMs } : {}) } }; });
   undo.push(model.close);
   const box = new Box(model.url, { extension: DUE, agents: { guard: GUARD } });
   undo.push(() => box.stop());
@@ -46,6 +46,43 @@ it("passes a due task over while the run before it is at work", async () => {
   await box.until((frame) => frame["id"] === "second", 10_000);
   await new Promise((done) => setTimeout(done, 1_500));
   expect(states()).toEqual(["working"]);
+}, 60_000);
+
+it("leaves another person's work alone at pi's start and at a due time, and theirs goes on as theirs", async () => {
+  const { box, root } = await world(0);
+  await box.kill();
+  const tenant = join(box.home, "tenant"), log = join(box.home, "log"), cli = join(box.home, "pi.mjs");
+  mkdirSync(join(tenant, "board", "p1"), { recursive: true });
+  writeFileSync(log, "");
+  // A pi that says whose it is and what it is handed, and ends.
+  writeFileSync(cli, `import { appendFileSync } from "node:fs"; process.stdin.once("data", (said) => { appendFileSync(${JSON.stringify(log)}, process.env.CX_PERSON + " " + String(said).match(/THEIR-\\d/)[0] + "\\n"); process.exit(0); });`);
+  const theirs = (agent: string, status: Record<string, unknown>, ...pieces: string[]): string => {
+    const run = make(root, { agent, helper: `${agent}@p2`, cwd: tenant, node: process.execPath, cli, args: [] }, "p2", (dir: string) => { pieces.forEach((text, at) => { put(dir, { kind: "piece", text, key: "k" }, at + 1); }); });
+    writeStatus(runDir(root, run), status);
+    return run;
+  };
+  const cutRun = theirs("guard", { state: "working", startedAt: 1, pid: 999_999 }, "THEIR-1", "THEIR-2"), waits = theirs("buyer", {}, "THEIR-3");
+  claim(root, "guard@p2", cutRun);
+  // At work, on a task whose key both have.
+  const live = theirs("clerk", { state: "working", startedAt: 1, pid: process.pid }, "THEIR-4");
+  claim(root, "clerk@p2", live);
+  const all = (): unknown => runs(root).filter((run) => readStatus(runDir(root, run))?.owner === "p2").map((run) => [run, readStatus(runDir(root, run)), readdirSync(join(runDir(root, run), "inbox"))]);
+  const before = all();
+  box.start();
+  box.prompt("/due 1");
+  await expect.poll(() => runs(root).filter((run) => readStatus(runDir(root, run))?.owner === "p1").map((run) => readStatus(runDir(root, run))?.state), { timeout: 30_000 }).toEqual(["done"]);
+  expect(all()).toEqual(before);
+  expect([holder(root, "guard@p2"), holder(root, "clerk@p2"), readFileSync(log, "utf8")]).toEqual([cutRun, live, ""]);
+  expect(JSON.stringify(box.frames)).not.toContain("THEIR-");
+
+  const person = process.env["CX_PERSON"];
+  process.env["CX_PERSON"] = "p2";
+  undo.push(() => { if (person === undefined) delete process.env["CX_PERSON"]; else process.env["CX_PERSON"] = person; });
+  settle(root, "p2");
+  await expect.poll(() => readFileSync(log, "utf8").trim().split("\n").sort(), { timeout: 10_000 }).toEqual(["p2 THEIR-1", "p2 THEIR-3"]);
+  expect(readStatus(runDir(root, cutRun))?.state).toBe("off");
+  expect(readStatus(runDir(root, waits))?.startedAt).toBeDefined();
+  expect(readStatus(runDir(root, live))?.state).toBe("working");
 }, 60_000);
 
 it("lets the helper go before it writes a run's end", async () => {

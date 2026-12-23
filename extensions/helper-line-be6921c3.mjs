@@ -204,16 +204,17 @@ export function make(root, job, owner, fill) {
   return run;
 }
 
-/** At a session's start: helpers whose run was cut let go, and each run not started and all words left in an ended one sent on their way. A run of no `helper`, as an older version left, is nobody's to start. */
-export function settle(root, boot = bootId()) {
+/** At a session's start and before a due task, of one person's runs alone, as what starts one hands it that person's own environment: helpers whose run was cut let go, and each run not started and all words left in an ended one sent on their way. A run of no `helper`, as an older version left, is nobody's to start. */
+export function settle(root, owner, boot = bootId()) {
   let keys = [];
-  try { keys = readdirSync(join(root, "at-work")).filter((key) => !key.startsWith(".") && key.includes("@")); } catch { /* none at work */ }
+  try { keys = readdirSync(join(root, "at-work")).filter((key) => !key.startsWith(".") && key.includes("@") && key.slice(key.indexOf("@") + 1) === owner); } catch { /* none at work */ }
   for (const key of keys) clearStale(root, key, boot);
   const held = new Set(keys.map((key) => holder(root, key)));
   for (const run of runs(root)) {
     const dir = runDir(root, run);
     if (readJob(dir)?.helper === undefined) continue;
     const status = readStatus(dir);
+    if ((status?.owner ?? "") !== owner) continue;
     if (status?.state !== "queued") carry(root, run);
     else if (!held.has(run) && words(dir).length > 0) place(root, run);
   }

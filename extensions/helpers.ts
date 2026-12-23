@@ -160,7 +160,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   questions.unref();
 
   // A run a stop of the computer cut is marked off before anything reads it, so every reader takes it as ended.
-  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd)); watcher.look(); });
+  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd), ownerOf(ctx.cwd)); watcher.look(); });
   pi.on("model_select", (_event, ctx) => { seen(ctx); });
   pi.on("session_shutdown", () => { watcher.stop(); clearInterval(questions); });
 
@@ -266,8 +266,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (cwd === undefined) return;
     const root = rootOf(cwd);
     // A run whose runner was killed says it is at work still.
-    settle(root);
-    const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && AT_WORK.has(status.state) && keysOf(runDir(root, run)).has(key); });
+    settle(root, owner());
+    const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && (status.owner ?? "") === owner() && AT_WORK.has(status.state) && keysOf(runDir(root, run)).has(key); });
     if (onItsWay) return;
     const done = start({ cwd, agent, task, key, owner: owner(), cli: options.cli, model, thinking: pi.getThinkingLevel(), ...(name === undefined ? {} : { title: name }) });
     if (done.ok) { watcher.look(); return; }

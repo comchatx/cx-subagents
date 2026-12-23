@@ -151,7 +151,7 @@ it("sends a piece the power cut before pi read it once more, and one pi had read
   powerCut(piOf());
   await until(() => !alive(status()["pid"]));
   cut = true;
-  settle(root());
+  settle(root(), "acct_1");
   expect(status()).toMatchObject({ state: "off" });
   const next = runs(root()).filter((one) => one !== first);
   expect(next).toHaveLength(1);
@@ -159,7 +159,7 @@ it("sends a piece the power cut before pi read it once more, and one pi had read
   await ended();
   expect(bodies).toHaveLength(2);
   expect([count(bodies[1]!, "PIECE-READ"), count(bodies[1]!, "PIECE-UNREAD")]).toEqual([1, 1]);
-  settle(root());
+  settle(root(), "acct_1");
   expect(runs(root())).toHaveLength(2);
 }, 90_000);
 
@@ -170,8 +170,8 @@ it("starts at the next session work whose record was made as the power went, and
   const job = JSON.parse(readFileSync(join(runDir(root(), run), "job.json"), "utf8")) as Record<string, unknown>;
   run = make(root(), { ...job, task: "RECORDED" }, "acct_1", (dir: string) => put(dir, { kind: "piece", text: "RECORDED" }));
   make(root(), { ...job, task: "HALF" }, "acct_1", () => undefined);
-  settle(root());
-  settle(root());
+  settle(root(), "acct_1");
+  settle(root(), "acct_1");
   await ended();
   expect(bodies).toHaveLength(2);
   expect(count(bodies[1]!, "RECORDED")).toBe(1);
@@ -188,7 +188,7 @@ it("goes on at once with work that reached a stretch as it ended", async () => {
   expect(carry(root(), first)).toBeUndefined();
   expect(runs(root())).toEqual([first]);
   chmodSync(join(runDir(root(), first), "inbox"), 0o700);
-  settle(root());
+  settle(root(), "acct_1");
   await until(() => runs(root()).every((one) => one === first || readStatus(runDir(root(), one))?.endedAt != null));
   const next = runs(root()).filter((one) => one !== first);
   expect(next.map((one) => readStatus(runDir(root(), one))?.state)).toEqual(["done"]);
@@ -304,7 +304,7 @@ it("leaves a 0.20 job at work to its runner over an update: words reach it, noth
   writeFileSync(join(dir, "job.json"), JSON.stringify({ run, agent: "helper", cwd, node: process.execPath, cli: CLI, args: ["--append-system-prompt", join(dir, "agent.md")], prompt: "OLD-LIVE", task: "OLD-LIVE" }));
   writeStatus(dir, { run, agent: "helper", owner: "acct_1", askedAt: 1, state: "working", key: "task-1", pid: runner.pid, boot: bootId(), startedAt: 2, firstAt: 2 });
   endOld(root());
-  settle(root());
+  settle(root(), "acct_1");
   expect(message(cwd, run, "MID-UPDATE")).toMatchObject({ ok: true, run });
   expect(items(join(dir, "inbox")).map((one) => [one.kind, one.text])).toEqual([["message", "MID-UPDATE"]]);
   expect(status()).toMatchObject({ state: "working", pid: runner.pid });

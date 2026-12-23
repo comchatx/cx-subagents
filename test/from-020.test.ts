@@ -29,7 +29,7 @@ async function until(what: string, test: () => boolean): Promise<void> {
 }
 const ended = (run: string, state = "done"): Promise<void> => until(`${run} ${state}`, () => status(run)["state"] === state && !alive(status(run)["pid"]));
 /** The update: a session of this version starts. */
-const update = async (): Promise<void> => { endOld(root()); settle(root()); await new Promise((done) => setTimeout(done, 1_500)); };
+const update = async (): Promise<void> => { endOld(root()); settle(root(), "acct_1"); await new Promise((done) => setTimeout(done, 1_500)); };
 
 beforeEach(async () => {
   cwd = realpathSync(mkdtempSync(join(tmpdir(), "cx-helper-020-")));
@@ -113,7 +113,7 @@ it("starts a session over a run of no helper's, whatever it holds", () => {
     if (state !== undefined) writeStatus(dir, { run, agent: "helper", owner: "acct_1", state });
     writeFileSync(join(dir, "inbox", "1.json"), JSON.stringify({ kind: "message", text: "LEFT", at: 1 }));
   }
-  settle(root());
+  settle(root(), "acct_1");
   expect(runs(root())).toEqual(["a", "b", "c", "d"]);
   expect(runs(root()).map((run) => items(join(runDir(root(), run), "inbox")).length)).toEqual([1, 1, 1, 1]);
 });
