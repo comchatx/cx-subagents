@@ -130,7 +130,8 @@ it("goes on on a finished helper's card when cx sends it more words, and tells c
   box.prompt("Compare rivals.");
   const [first] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 90_000);
   await box.until(said("PARENT-ALL-DONE"), 60_000);
-  const [last, ...more] = cards(tab);
+  // The card follows the run by its own watch, up to a second after cx is told.
+  const [last, ...more] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 10_000);
   expect(more).toEqual([]);
   expect(last).toMatchObject({ file: first!.file, run: first!.run, name: first!.name, face: 0, state: "done" });
   expect(model.asked.some((one) => one.role === "helper-more")).toBe(true);
