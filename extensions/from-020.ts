@@ -5,9 +5,9 @@
 // under `.pi/cx-helpers/runs/`, a `job.json` with a `prompt` whose `status.json` says `queued`, `paused` or `working`.
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { bootId, cut, readJob, readStatus, runDir, runs, writeStatus } from "./helper-line.mjs";
+import { bootId, cut, readJob, readStatus, runDir, runs, writeStatus } from "./helper-line.js";
 
-export function endOld(root) {
+export function endOld(root: string): void {
   for (const run of runs(root)) {
     const dir = runDir(root, run), status = readStatus(dir);
     if (readJob(dir)?.prompt === undefined || (status?.state === "working" && !cut(status, bootId()))) continue;

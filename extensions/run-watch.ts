@@ -1,6 +1,6 @@
 import { mkdirSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
-import { readStatus, runDir, runs } from "./helper-line.mjs";
+import { readStatus, runDir, runs } from "./helper-line.js";
 
 /** A run's `status.json` as the runner and this package write it. */
 export type Status = {

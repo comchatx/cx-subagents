@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line.mjs";
+import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line-56ae5b24.mjs";
 
 /** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
 const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;

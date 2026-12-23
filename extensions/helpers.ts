@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { firstLine, newHelper, personDir, TAB } from "./board-cards.js";
 import { helpersIn } from "./helper-files.js";
-import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
+import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
 import { helperNames, message, openAsk, pause, standing, start, stop, unknownRun, type Asked } from "./helper-ops.js";
 import { ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper } from "./remove-helper.js";

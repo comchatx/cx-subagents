@@ -61,7 +61,7 @@ type Frame = Record<string, unknown>;
 
 /**
  * The pinned pi in RPC mode, as a box's steward starts it (`src/sandbox/steward/spawn.ts`): its own agent directory as `HOME` and
- * `PI_CODING_AGENT_DIR`, offline, the tenant root its cwd; this package listed, then the seller's others. A helper's runner is a
+ * `PI_CODING_AGENT_DIR`, offline, the tenant root its cwd; this package listed (or the folder `own` in its place), then the seller's others. A helper's runner is a
  * process group of its own, so the whole tree is stopped.
  */
 export class Box {
@@ -74,7 +74,7 @@ export class Box {
   stderr = "";
   #next = 0;
 
-  constructor(modelUrl: string, options: { readonly packages?: readonly string[]; readonly extension?: string; readonly agents?: Readonly<Record<string, string>> } = {}) {
+  constructor(modelUrl: string, options: { readonly packages?: readonly string[]; readonly extension?: string; readonly agents?: Readonly<Record<string, string>>; readonly own?: string } = {}) {
     this.home = realpathSync(mkdtempSync(join(tmpdir(), "cx-subagents-")));
     const agent = join(this.home, "agent");
     const tenant = join(this.home, "tenant");
@@ -83,7 +83,7 @@ export class Box {
     for (const directory of [agent, tenant, join(this.home, "tmp"), sessions]) mkdirSync(directory, { recursive: true });
     writeFileSync(join(agent, "settings.json"), JSON.stringify({
       defaultProvider: "google", defaultModel: "gemini-3.6-flash", defaultThinkingLevel: "low", transport: "sse", quietStartup: true, defaultProjectTrust: "always",
-      cacheWarming: "off", steeringMode: "all", retry: { enabled: false }, extensions: ["-builtin:llama.cpp"], packages: [ROOT, ...(options.packages ?? [])],
+      cacheWarming: "off", steeringMode: "all", retry: { enabled: false }, extensions: ["-builtin:llama.cpp"], packages: [options.own ?? ROOT, ...(options.packages ?? [])],
     }));
     writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { google: { baseUrl: modelUrl, apiKey: "cmx-placeholder-key" } } }));
     // A seller's own helpers, in the agent directory's `agents/`.

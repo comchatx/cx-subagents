@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, bootId, carry, helperDir, items, make, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.mjs";
-import { endOld } from "../extensions/from-020.mjs";
+import { alive, bootId, carry, helperDir, items, make, put, readStatus, rootOf, runDir, runs, settle, writeStatus } from "../extensions/helper-line.js";
+import { endOld } from "../extensions/from-020.js";
 import { message, openAsk, pause, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 

@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { CX, discover, notHelper } from "./agents.js";
 import { cardsIn, personDir, SCHEDULE_READER, TAB } from "./board-cards.js";
 import { helperFile, SCHEDULE_TAB } from "./helper-files.js";
-import { alive, helperDir, helperKey, holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.mjs";
+import { alive, helperDir, helperKey, holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.js";
 import { stop } from "./helper-ops.js";
 import { ownerOf } from "./helper-runs.js";
 import { GENERAL, namedHelper } from "./one-job.js";
