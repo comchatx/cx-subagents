@@ -265,6 +265,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const take = (agent: string, task: string, key: string, name: string | undefined): void => {
     if (cwd === undefined) return;
     const root = rootOf(cwd);
+    // A run whose runner was killed says it is at work still.
+    settle(root);
     const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && AT_WORK.has(status.state) && keysOf(runDir(root, run)).has(key); });
     if (onItsWay) return;
     const done = start({ cwd, agent, task, key, owner: owner(), cli: options.cli, model, thinking: pi.getThinkingLevel(), ...(name === undefined ? {} : { title: name }) });

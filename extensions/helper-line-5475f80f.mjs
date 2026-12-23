@@ -66,9 +66,12 @@ export function claim(root, key, run) {
   writeFileSync(join(temp, "run"), run);
   try { renameSync(temp, claimDir(root, key)); return true; } catch { rmSync(temp, { recursive: true, force: true }); return false; }
 }
-/** Lets the helper go, where this run holds it. */
+/** Lets the helper go, where this run holds it, by one rename: whoever looks finds the claim whole or none. */
 export function release(root, agent, run) {
-  if (holder(root, agent) === run || (existsSync(claimDir(root, agent)) && holder(root, agent) === undefined)) rmSync(claimDir(root, agent), { recursive: true, force: true });
+  if (holder(root, agent) !== run && !(existsSync(claimDir(root, agent)) && holder(root, agent) === undefined)) return;
+  const gone = join(root, "at-work", `.gone.${run}.${process.pid}`);
+  try { renameSync(claimDir(root, agent), gone); } catch { return; }
+  rmSync(gone, { recursive: true, force: true });
 }
 
 /** Every run's folder name, oldest first. */

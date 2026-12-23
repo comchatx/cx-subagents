@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.3
+
+- A scheduled task goes on at its next time after its helper's program was killed at work, and cx is told that the work was cut. Until now every time was passed over until the computer or pi started again, and nothing said so.
+- A helper given work at the moment its last work ends keeps its hold: before, very rarely, a further piece could start a second run beside the first.
+- A scheduled task that asks for an answer every time gets one every time. A check that finds nothing new still ends in silence.
+
 ## 0.22.2
 
 - A helper is told that the seller reads its answer too and knows a file by its title, with the path given once for cx, and that what it wants to know of the seller reaches them through cx.

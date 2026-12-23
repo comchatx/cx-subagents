@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line-56ae5b24.mjs";
+import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line-5475f80f.mjs";
 
 /** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
 const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;
@@ -47,7 +47,7 @@ let said = [];
 /** What `said` was before the helper's last message: a failed attempt's words go when the next attempt has spoken. */
 let saidBefore = said;
 /** What goes with a piece that came due by itself, and with no other: a turn wants an end, so the model has a word for none. */
-const DUE = "If this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
+const DUE = "If the work asks for an answer every time, give it. Otherwise, if this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
 /** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
 let lastWords = false;
 let lastStop;
@@ -62,6 +62,8 @@ const finish = (failure) => {
   const now = Date.now();
   const state = asked === "pause" ? "paused" : asked === "stop" ? "stopped" : failure !== undefined || lastStop === "error" ? "failed" : "done";
   if (said.length > 0) writeWhole(join(dir, "result.md"), `${said.join("\n\n")}\n`);
+  // Let go before its end is written: a run that ended may be cleared by whoever gives the next work, and two would remove one claim.
+  release(root, job.helper, job.run);
   writeStatus(dir, {
     state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null, open: null,
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
@@ -73,7 +75,6 @@ const finish = (failure) => {
   try { child.stdin.end(); } catch { /* gone */ }
   const kill = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* gone */ } }, 3_000);
   kill.unref();
-  release(root, job.helper, job.run);
   carry(root, job.run);
   setTimeout(() => process.exit(0), 3_500).unref();
 };
