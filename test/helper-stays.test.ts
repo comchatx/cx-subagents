@@ -334,6 +334,24 @@ it("tells a helper that has worked before, with each piece and message, that a f
   expect(told(bodies[2]!)).toBe(2);
 }, 90_000);
 
+it("opens each piece, a due task and a message alike, with the time it was given, in UTC to the minute", async () => {
+  const answers = [say("ONE"), bash("", "sleep 2"), say("TWO"), say("THREE")];
+  const bodies = await model((_all, _last, n) => answers[n - 1] ?? say("MORE"));
+  const minute = (at: number): string => new Date(at).toISOString().slice(0, 16).replace("T", " ");
+  const from = Date.now();
+  begin("PIECE-A");
+  await ended();
+  const due = start(asked("PIECE-B", { key: "task-1" }));
+  if (!due.ok) throw new Error(due.words);
+  run = due.run;
+  await until(() => bodies.length === 2);
+  message(cwd, run, "A-WORD");
+  await ended();
+  const given = [...bodies[2]!.matchAll(/"Given to you at (\d{4}-\d\d-\d\d \d\d:\d\d) UTC\.\\n\\n(PIECE-A|PIECE-B|A-WORD)/g)];
+  expect(given.map((one) => one[2])).toEqual(["PIECE-A", "PIECE-B", "A-WORD"]);
+  for (const one of given) expect(one[1]! >= minute(from) && one[1]! <= minute(Date.now())).toBe(true);
+}, 90_000);
+
 /** Two long pieces, the second's answer past the length a conversation is kept under, so pi asks for a summary, which `summary` answers. */
 async function longOne(summary: Answer): Promise<string[]> {
   let work = 0;
