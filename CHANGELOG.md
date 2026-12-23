@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.4
+
+- What a helper returned or asked while cx was at work reaches cx also when the seller presses Stop, takes back a waiting message or switches the computer off meanwhile. Until now it was lost, and a helper that had asked went on waiting for an answer to a question cx never read. After a Stop cx stays at rest and reads it with the seller's next message. A question nobody had answered when the computer went off comes with the word that the work was cut, as one that no longer waits.
+
 ## 0.22.3
 
 - A scheduled task goes on at its next time after its helper's program was killed at work, and cx is told that the work was cut. Until now every time was passed over until the computer or pi started again, and nothing said so.

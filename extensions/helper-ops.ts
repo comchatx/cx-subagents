@@ -76,8 +76,8 @@ export function openAsk(dir: string): { readonly n: number; readonly message: st
   for (const n of names.flatMap((name) => /^(\d+)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b)) {
     if (existsSync(join(dir, "asks", `${n}.answer.json`))) continue;
     try {
-      const ask = JSON.parse(readFileSync(join(dir, "asks", `${n}.json`), "utf8")) as { reason?: unknown; message?: unknown; at?: number };
-      if (ask.reason !== "progress_update" && (ask.at ?? 0) >= (readStatus(dir)?.startedAt ?? 0)) return { n, message: String(ask.message ?? "") };
+      const ask = JSON.parse(readFileSync(join(dir, "asks", `${n}.json`), "utf8")) as { reason?: unknown; message?: unknown; interview?: unknown; at?: number };
+      if (ask.reason !== "progress_update" && (ask.at ?? 0) >= (readStatus(dir)?.startedAt ?? 0)) return { n, message: String(ask.message || JSON.stringify(ask.interview) || "") };
     } catch { /* half written: read at the next look */ }
   }
   return undefined;

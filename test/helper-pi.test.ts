@@ -269,3 +269,45 @@ it("tells cx a helper's structured interview with no words of its own, its quest
   expect((answered["result"] as { details?: unknown }).details).toMatchObject({ reason: "interview_request", structuredReply: { ship: "yes" } });
   expect((answered["result"] as { details: object }).details).not.toHaveProperty("structuredReplyParseError");
 }, 180_000);
+
+/** cx hands a piece of work out, then runs a long command of its own, behind which what the helper says waits in pi's line. */
+for (const [kind, words, helper, file] of [
+  ["end", "HELPER-RESULT-77", text("HELPER-RESULT-77"), "result.md"],
+  ["question", "HELPER-ASKS-88", tool("contact_supervisor", { reason: "need_decision", message: "HELPER-ASKS-88: with shipping?" }), "asks/1.json"],
+] as const) for (const how of ["a Stop", "a restart of cx's pi", "a switch-off"] as const) {
+  it(`has a helper's ${kind} that waits behind cx's work in the conversation once after ${how}`, async () => {
+    const { model, box } = await boxWith((body, last) => {
+      if (firstUser(body).includes(TASK)) return { role: "helper", answer: helper };
+      if (last.startsWith("[helper_start]")) return { role: "parent", answer: tool("bash", { command: "sleep 30" }) };
+      if (last.includes("Hand it out")) return { role: "parent", answer: tool("helper_start", { agent: "helper", task: `Titles\n${TASK}` }) };
+      return { role: "parent", answer: text(userTexts(body).includes("What next?") ? "PARENT-NEXT" : "PARENT-READ") };
+    });
+    const held = (): number => box.frames.filter(({ frame }) => said(words)(frame) && (frame["message"] as { role?: string }).role === "custom").length;
+    const asked = (): number => model.asked.filter((one) => one.role === "parent").length;
+    box.prompt("Hand it out.");
+    await poll(() => statuses(box).find((one) => existsSync(join(runsOf(box), one.run, file))), 60_000);
+    // cx's pi reads the runs' folders each second.
+    await new Promise((done) => setTimeout(done, 2_500));
+    expect(held()).toBe(0);
+    if (how === "a Stop") {
+      box.send({ type: "clear_queue" });
+      box.send({ type: "abort" });
+      await box.until((frame) => frame["type"] === "agent_settled", 10_000);
+      const before = asked();
+      await new Promise((done) => setTimeout(done, 3_000));
+      expect([held(), asked()]).toEqual([0, before]);
+    } else {
+      await (how === "a switch-off" ? box.cut() : box.kill());
+      box.start();
+      await box.until(said("PARENT-READ"), 30_000);
+      // Nobody listens for the answer any more: the question comes in the one message that says the work was cut.
+      if (how === "a switch-off" && kind === "question") {
+        expect(ends(box)).toHaveLength(1);
+        for (const part of ["ended: cx 的电脑关机，已中断.", "It no longer waits for an answer:\\nHELPER-ASKS-88: with shipping?"]) expect(ends(box)[0]).toContain(part);
+      }
+    }
+    box.prompt("What next?");
+    await box.until(said("PARENT-NEXT"), 30_000);
+    expect(held()).toBe(1);
+  }, 120_000);
+}
