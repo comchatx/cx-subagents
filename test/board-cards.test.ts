@@ -7,7 +7,7 @@ import { afterEach, expect, it, onTestFinished } from "vitest";
 import { DUE, DUE_STATE, RUN, RUN_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
-import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.mjs";
+import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
 import { helperNames, start } from "../extensions/helper-ops.js";
 import { helperRuns, QUESTION } from "../extensions/helper-runs.js";
 import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";

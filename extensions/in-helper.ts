@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { givenAt, NOW, writeWhole } from "./helper-line.mjs";
+import { givenAt, NOW, writeWhole } from "./helper-line.js";
 
 /** The run's folder, which the runner hands the helper's pi. */
 export const RUN_ENV = "CX_HELPER_RUN";

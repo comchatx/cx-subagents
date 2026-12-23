@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, watch, type FSWatcher } from 
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { personDir } from "./board-cards.js";
-import { cut, pieces, readJob, readStatus, rootOf } from "./helper-line.mjs";
+import { cut, pieces, readJob, readStatus, rootOf } from "./helper-line.js";
 import { message, pause, stop } from "./helper-ops.js";
 import type { EndState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";

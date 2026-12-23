@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.1
+
+- A helper starts after an update while the computer stays on. After the update to 0.22.0, none did until the computer was restarted, and a scheduled task that came due was written down as done.
+
 ## 0.22.0
 
 - A helper is one lasting conversation for the person whose cx made it. New work goes into it, at once where the helper is at work, and pi hands it over after the step it is in; nothing waits in a line. A scheduled task that comes due goes in the same way.

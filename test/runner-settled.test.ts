@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, readStatus, rootOf, runDir } from "../extensions/helper-line.mjs";
+import { alive, readStatus, rootOf, runDir } from "../extensions/helper-line.js";
 import { message, pause, start, stop } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 

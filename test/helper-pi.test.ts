@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { NOW } from "../extensions/helper-line.mjs";
+import { NOW } from "../extensions/helper-line.js";
 import { Box, firstUser, said, scriptedModel, SELLER_PLUGIN, type Answer } from "./world.js";
 
 const TASK = "HELPER-TASK-4d2";

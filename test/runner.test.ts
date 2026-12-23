@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
+import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
 import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { watchRuns } from "../extensions/run-watch.js";
 

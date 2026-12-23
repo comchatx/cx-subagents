@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { base, CX, discover, notHelper, type Agent, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
 import { helperFile, helpersIn, pluginOf } from "./helper-files.js";
-import { bootId, carry, clearStale, cut, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
+import { bootId, carry, clearStale, cut, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.js";
 
 /** The extension a helper's own pi loads beside the seller's, for its question to cx. */
 const IN_HELPER = fileURLToPath(new URL("./in-helper.ts", import.meta.url));
