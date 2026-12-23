@@ -37,6 +37,8 @@ it("runs its own code after an update while pi goes on: a task that comes due st
   box.prompt("/due 1");
   await expect.poll(() => done().length, { timeout: 40_000 }).toBe(1);
 
+  // cx answers the first helper's end, and pi reads no plugin again while it does.
+  await box.until((frame) => frame["type"] === "agent_settled", 20_000);
   install(ROOT);
   box.send({ type: "prompt", message: "/again", id: "again" });
   await box.until((frame) => frame["id"] === "again", 20_000);
