@@ -94,7 +94,6 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
         continues: (now.firstAt ?? now.startedAt) < now.startedAt || before !== undefined ? run : undefined,
       };
       for (const listener of started) listener(one);
-      if (!quick) return;
     }
     if ((now.pieces ?? 0) > 1 && now.pieces !== before?.pieces) for (const listener of given) listener(run, pieces(dir).map((one: { title?: unknown; text?: unknown }) => ({ name: String(one.title ?? one.text), text: String(one.text) })));
     // An end seen as it comes: one that came while no session looked is the session start's (`folder`). The computer's stop under a run

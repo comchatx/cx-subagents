@@ -750,3 +750,22 @@ it("puts no card on the board for a job that waited and was ended before it star
   s.look();
   expect(s.files()).toEqual([]);
 });
+
+it.each([["new", undefined], ["gone on", 1]])("names both pieces where the board first sees the helper at work with two, a run %s", (_what, earlier) => {
+  const s = session();
+  s.start();
+  const dir = folderOf(s.root, "run-2");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "run-2", agent: "helper", task: "First" }));
+  if (earlier === undefined) writeStatus(dir, { run: "run-2", agent: "helper", owner: basename(s.person), state: "queued", askedAt: T0 });
+  else { writeStatus(dir, { run: "run-2", agent: "helper", owner: basename(s.person), state: "working", startedAt: T0, firstAt: T0, pieces: 1 }); s.look(); writeStatus(dir, { state: "paused", endedAt: T0 + 50 }); }
+  s.look();
+  put(dir, { kind: "piece", text: "First" }, 1);
+  put(dir, { kind: "piece", text: "Second" }, 2);
+  writeStatus(dir, { state: "working", startedAt: T0 + 100, firstAt: T0, pieces: 2 });
+  s.look();
+  const working = s.card(s.files()[0]!)?.pieces;
+  writeStatus(dir, { state: "done", endedAt: T0 + 900 });
+  s.look();
+  expect([working, s.card(s.files()[0]!)?.pieces, s.card(s.files()[0]!)?.state]).toEqual([["First", "Second"], ["First", "Second"], "done"]);
+});

@@ -615,7 +615,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   runs.onPieces?.((run, given) => {
     const person = personDir(cwd);
     const card = person === undefined ? undefined : found(person, run);
-    // The first lines of the last twenty: a card's head stays within what the board reads.
+    // The first lines of the last twenty: a card's head stays within what the board reads. Past twenty the page leaves the second one's name out.
     if (card !== undefined) write(person!, { ...whole(card), pieces: given.slice(-20).map((one) => firstLine(one.name).slice(0, 80)), task: given.map((one) => one.text).join("\n\n") });
   });
 
