@@ -8,6 +8,7 @@ import { DUE, DUE_STATE, RUN, RUN_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
 import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.mjs";
+import { helperNames, start } from "../extensions/helper-ops.js";
 import { helperRuns, QUESTION } from "../extensions/helper-runs.js";
 import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";
 
@@ -590,6 +591,25 @@ it("marks a helper's file with the plugin that brings it as work of its starts, 
   s.start();
   s.run("run-3", { agent: "guard" });
   expect(pluginOf(s.tab, "guard")).toBe("cx-guard");
+});
+
+it("starts no work of a helper named by a plugin that was removed before its first work, its files still there or gone, and lists it no more", () => {
+  const s = session(), agent = mkdtempSync(join(tmpdir(), "cx-agent-")), kept = process.env["PI_CODING_AGENT_DIR"];
+  onTestFinished(() => { if (kept === undefined) delete process.env["PI_CODING_AGENT_DIR"]; else process.env["PI_CODING_AGENT_DIR"] = kept; rmSync(agent, { recursive: true, force: true }); });
+  process.env["PI_CODING_AGENT_DIR"] = agent;
+  const cwd = join(s.root, "..", ".."), pkg = join(cwd, ".pi", "npm", "node_modules", "cx-guard"), settings = join(cwd, ".pi", "settings.json");
+  mkdirSync(join(pkg, "agents"), { recursive: true });
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "cx-guard", "pi-subagents": { agents: ["./agents"] } }));
+  writeFileSync(join(pkg, "agents", "guard.md"), "---\nname: guard\ndescription: Guards\n---\nGuard.\n");
+  writeFileSync(settings, JSON.stringify({ packages: ["npm:cx-guard"] }));
+  s.bus.emit(HELPER_NAME, { agent: "guard", title: { zh: "守护", en: "Guard" } });
+  s.start();
+  expect(helperNames(cwd, "acct_1")).toContain("guard");
+  writeFileSync(settings, JSON.stringify({ packages: [] }));
+  const refused = () => { expect(start({ cwd, agent: "guard", task: "Check.", key: "t1", owner: "acct_1" })).toMatchObject({ ok: false }); expect(helperNames(cwd, "acct_1")).not.toContain("guard"); };
+  refused();
+  rmSync(pkg, { recursive: true });
+  refused();
 });
 
 it("lists a stretch's pieces by their own titles where they have one, and keeps their words whole", async () => {

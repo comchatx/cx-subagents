@@ -494,7 +494,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
    * at each session start, whichever of the two packages' starts came first.
    */
   const names = new Map<string, HelperTitle>();
-  const nameHelper = (person: string, agent: string, title: HelperTitle): void => { ensureHelper(tabDir(person), agent, () => nextFace(person), now(), title); };
+  const nameHelper = (person: string, agent: string, title: HelperTitle): void => { ensureHelper(tabDir(person), agent, () => nextFace(person), now(), title, discover(cwd).agents.get(agent)?.plugin); };
   pi.events.on(HELPER_NAME, (data) => {
     const event = record(data), title = record(event["title"]);
     const agent = text(event["agent"]), zh = text(title["zh"]), en = text(title["en"]);
