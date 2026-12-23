@@ -1,5 +1,5 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { firstLine, newHelper, personDir, TAB } from "./board-cards.js";
@@ -85,7 +85,7 @@ export function endWords(status: Status, dir: string): string {
 
 /**
  * cx's side of the helpers: the five tools; each run's end, each question a run asks and each tool open long, told to cx once, at the next
- * session where none was open, by a marker made in the run's folder before it is told; the steward's count of helpers at work; and the jobs
+ * session where none was open, by a marker made in the run's folder once cx's conversation holds it; the steward's count of helpers at work; and the jobs
  * another package asks for on the bus. Nothing of it runs inside a helper.
  */
 export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {}): void {
@@ -99,9 +99,22 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const atWork = new Set<string>();
   const keyed = new Map<string, string>();
 
-  const tell = (customType: string, content: string, details: Record<string, unknown>): void => {
-    pi.sendMessage({ customType, content, display: customType === END, details }, { triggerTurn: true, deliverAs: "steer" });
+  /** What pi was handed and the conversation does not hold yet, by its marker's path or, with no run of its own, a word; `again`, handed over twice. */
+  const handed = new Map<string, { readonly send: (deliverAs: "steer" | "followUp" | "nextTurn") => void; again: boolean }>();
+  const tell = (mark: string, customType: string, content: string, details: Record<string, unknown>, deliverAs: "steer" | "followUp" = "steer"): void => {
+    if (handed.has(mark) || existsSync(mark)) return;
+    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: true, deliverAs: how }); };
+    handed.set(mark, { send, again: false });
+    send(deliverAs);
   };
+  pi.on("message_end", (event) => {
+    const mark = record(record(event.message)["details"])["mark"];
+    if (typeof mark === "string" && handed.delete(mark) && isAbsolute(mark)) once(mark);
+  });
+  // A Stop and a message taken back empty pi's line, these with it, and name none. After a Stop cx stays at rest: they wait for the seller's next message.
+  pi.on("agent_settled", ({ aborted }) => {
+    for (const one of handed.values()) if (!one.again) { one.again = true; one.send(aborted ? "nextTurn" : "steer"); }
+  });
   const report = (key: string, agent: string, state: RunState["state"], at: number, started?: number): void => {
     const said = { version: 1, key, agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState;
     pi.events.emit(RUN_STATE, said);
@@ -116,13 +129,14 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     for (const name of names.sort()) {
       let ask: Record<string, unknown>;
       try { ask = record(JSON.parse(readFileSync(join(dir, "asks", name), "utf8"))); } catch { continue; }
-      if (!once(join(dir, "asks", name.replace(/\.json$/, ".told")))) continue;
+      const mark = join(dir, "asks", name.replace(/\.json$/, ".told"));
+      if (existsSync(mark)) continue;
       const waits = ask["reason"] !== "progress_update";
       // An interview asks for an answer in a shape: cx is shown the shape, and answers in JSON.
       const shape = ask["reason"] === "interview_request"
         ? `\nIt asks for a structured answer: reply with JSON, optionally in a \`\`\`json fence, matching this interview.${ask["interview"] === undefined ? "" : `\n${JSON.stringify(ask["interview"], null, 2)}`}`
         : "";
-      tell(QUESTION, `${agent} ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message.` : ""}`, { run, reason: ask["reason"] });
+      tell(mark, QUESTION, `${agent} ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message.` : ""}`, { run, reason: ask["reason"] });
     }
   };
 
@@ -143,9 +157,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
     const quiet = now.silent === true && items(join(dir, "pieces")).every((one: { key?: unknown }) => typeof one.key === "string");
-    if (told !== undefined && once(join(dir, told)) && !quiet) tell(END, endWords(now, dir), { run, state });
-    if (now.open?.since !== undefined && once(join(dir, `open-${now.open.since}`))) {
-      tell(OPEN, `${now.agent ?? GENERAL} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
+    if (told !== undefined && !quiet) tell(join(dir, told), END, endWords(now, dir), { run, state });
+    if (now.open?.since !== undefined) {
+      tell(join(dir, `open-${now.open.since}`), OPEN, `${now.agent ?? GENERAL} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }
   });
   // Questions are files beside the status, which a question does not change: they are read at the same pace.
@@ -274,7 +288,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (done.paused === true) return;
     const job = { key, agent, ...(name === undefined ? {} : { name }) };
     report(key, agent, "not-started", Date.now());
-    pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, done.words, done.gone), display: false }, { triggerTurn: true, deliverAs: "followUp" });
+    tell(`job ${key}`, "cx-subagents-job", notStarted(job, done.words, done.gone), {}, "followUp");
   };
   pi.events.on(RUN, (data) => {
     const request = data as RunRequest;

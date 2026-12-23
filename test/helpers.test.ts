@@ -55,22 +55,27 @@ function cx() {
   const widget: (string[] | undefined)[] = [];
   const bus = new EventEmitter();
   const commands: string[] = [];
+  /** `reading`: the conversation holds each message as it is sent; else it waits in pi's line. */
+  const line = { reading: true };
   const pi = {
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerCommand: () => undefined,
     on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
-    sendMessage: (message: Omit<Sent, "as">, how?: { deliverAs?: string }) => sent.push({ ...message, as: how?.deliverAs }),
+    sendMessage: (message: Omit<Sent, "as">, how?: { deliverAs?: string }) => {
+      sent.push({ ...message, as: how?.deliverAs });
+      if (line.reading) fire("message_end", { message: { role: "custom", ...message } });
+    },
     sendUserMessage: (words: string, how?: { expandPromptTemplates?: boolean }) => { if (how?.expandPromptTemplates === true) commands.push(words); },
     getThinkingLevel: () => "low",
     events: { on: (channel: string, handler: (data: unknown) => void) => { bus.on(channel, handler); return () => bus.off(channel, handler); }, emit: (channel: string, data: unknown) => bus.emit(channel, data) },
   } as unknown as ExtensionAPI;
   const ctx = { cwd, ui: { setWidget: (key: string, lines: string[] | undefined) => { if (key === WIDGET) widget.push(lines); } }, model: { provider: "google", id: "gemini-3.6-flash" }, sessionManager: { getSessionFile: () => join(cwd, "cx.jsonl") } };
   helpers(pi, { cli: FAKE });
-  const fire = (name: string) => { for (const handler of handlers.get(name) ?? []) handler({ type: name }, ctx); };
+  const fire = (name: string, event: Record<string, unknown> = {}) => { for (const handler of handlers.get(name) ?? []) handler({ type: name, ...event }, ctx); };
   fire("session_start");
   ends.push(() => fire("session_shutdown"));
   const call = async (name: string, params: Record<string, unknown>) => (await tools.get(name)!.execute("c1", params, undefined, undefined, ctx));
-  return { pi, commands, tools, sent, widget, bus, call, ctx };
+  return { pi, commands, tools, sent, widget, bus, call, ctx, line, fire };
 }
 
 async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15_000): Promise<T> {
@@ -321,6 +326,25 @@ it("removes a helper: its work stopped, its scheduled tasks, cards, records and 
   expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
   expect(await removeHelper(one.pi, ctx, "lister")).toContain("goes with it");
 }, 30_000);
+
+it("hands over once more what cx had not read as it came to rest: for the seller's next message after a Stop, at once otherwise, and never again once read", () => {
+  const one = cx();
+  one.line.reading = false;
+  const due = (key: string) => one.bus.emit(DUE, { version: 1, key, name: "Guard", prompt: "helper: nobody\nCheck." });
+  const how = () => one.sent.splice(0).map((sent) => sent.as);
+  due("t1");
+  expect(how()).toEqual(["followUp"]);
+  one.fire("agent_settled", { aborted: true });
+  expect(how()).toEqual(["nextTurn"]);
+  one.fire("agent_settled", { aborted: false });
+  expect(how()).toEqual([]);
+  due("t2");
+  one.line.reading = true;
+  one.fire("agent_settled", { aborted: false });
+  expect(how()).toEqual(["followUp", "steer"]);
+  one.fire("agent_settled", { aborted: false });
+  expect(how()).toEqual([]);
+});
 
 it("starts no helper of a removed plugin's, by the mark in its own file once the plugin's files are gone, and lists it no more", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ say: "checked" }]);
