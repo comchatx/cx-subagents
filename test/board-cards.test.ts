@@ -737,3 +737,16 @@ it("puts a job that started and ended between two looks on a card named by its t
   expect(more).toEqual([]);
   expect(s.card(file!)).toMatchObject({ run: "run-q", name: "Quick look at the US titles", state: "done" });
 });
+
+it("puts no card on the board for a job that waited and was ended before it started", () => {
+  const s = session();
+  s.start();
+  const dir = folderOf(s.root, "run-w");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "run-w", agent: "pricing", prompt: "Waits behind another" }));
+  writeStatus(dir, { run: "run-w", agent: "pricing", owner: basename(s.person), state: "queued", askedAt: T0 });
+  s.look();
+  writeStatus(dir, { state: "stopped", byUpdate: true, endedAt: T0 + 900 });
+  s.look();
+  expect(s.files()).toEqual([]);
+});

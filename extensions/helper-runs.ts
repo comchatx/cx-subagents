@@ -98,16 +98,16 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
     }
     if ((now.pieces ?? 0) > 1 && now.pieces !== before?.pieces) for (const listener of given) listener(run, pieces(dir).map((one: { title?: unknown; text?: unknown }) => ({ name: String(one.title ?? one.text), text: String(one.text) })));
     // An end seen as it comes: one that came while no session looked is the session start's (`folder`). The computer's stop under a run
-    // is marked `off` with no time of its own.
+    // is marked `off` with no time of its own. A run that never started has no card to end.
     const off = now.state === "off" && before?.state !== "off";
-    if (before === undefined || !(off || (ENDS.has(String(now.state)) && now.endedAt !== undefined && (now.endedAt !== before.endedAt || now.state !== before.state)))) return;
+    if (before === undefined || now.startedAt === undefined || !(off || (ENDS.has(String(now.state)) && now.endedAt !== undefined && (now.endedAt !== before.endedAt || now.state !== before.state)))) return;
     const at = now.endedAt ?? Date.now();
     followers.get(run)?.read();
     followers.get(run)?.stop();
     followers.delete(run);
     const end: RunEnded = {
       run, state: now.state as EndState | "off", agent: now.agent, at, dir,
-      span: now.startedAt === undefined ? undefined : at - now.startedAt,
+      span: at - now.startedAt,
       reports: now.state === "done" && now.result !== undefined ? [join(dir, now.result)] : [],
     };
     for (const listener of ended) listener(end);
