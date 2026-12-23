@@ -175,14 +175,14 @@ it("opens a helper's finished jobs as a list, newest first, each opening its job
   const p = page([
     card("a-subagent-1.md", { name: "A", state: "done", at: T0 + 3, ended: T0 + 60_000, took: 60 }),
     card("b-subagent-2.md", { name: "B", state: "failed", at: T0 + 2, ended: T0 + 120_000 }),
-    card("c-subagent-3.md", { name: "C", state: "stopped", at: T0 + 1, ended: T0 + 180_000, byUpdate: true }),
+    card("c-subagent-3.md", { name: "C", state: "stopped", at: T0 + 1, ended: T0 + 180_000 }),
   ], "zh");
   await settle();
   (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
   await settle();
   const listed = () => [...p.document.querySelectorAll(".hc-all .hc-run")].map((one) => [one.id, one.querySelector(".hc-line")?.textContent]);
   expect([p.document.querySelector(".hc-all h3")?.textContent, listed()]).toEqual(["已完成 1 项，未完成 2 项",
-    [["a-subagent-1.md", `${time(T0 + 60_000)} 完成，用时 1 分钟`], ["b-subagent-2.md", `${time(T0 + 120_000)} 失败`], ["c-subagent-3.md", `${time(T0 + 180_000)} 已停止 · 更新时停下的，要做的话再说一遍。`]]]);
+    [["a-subagent-1.md", `${time(T0 + 60_000)} 完成，用时 1 分钟`], ["b-subagent-2.md", `${time(T0 + 120_000)} 失败`], ["c-subagent-3.md", `${time(T0 + 180_000)} 已停止`]]]);
   expect((p.document.activeElement as unknown as { id: string }).id).toBe("whole-name");
   (p.document.querySelector('#b-subagent-2\\.md [data-act="open"]') as unknown as Press).click();
   await settle();

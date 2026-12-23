@@ -17,6 +17,11 @@ export function faceOf(raw: string): number | undefined {
   return face === undefined ? undefined : Number(face);
 }
 
+/** The plugin that brought a helper, by the mark in its file's head: what is left to tell it once the plugin's own files are gone. */
+export function pluginOf(tab: string, agent: string): string | undefined {
+  try { return /^plugin: "(.+)"$/m.exec(readFileSync(join(tab, `agent-${agent}.md`), "utf8").split(/^---\r?$/m)[1] ?? "")?.[1]; } catch { return undefined; }
+}
+
 /**
  * A package that brings a helper names it on pi's bus, in its own `session_start`: `{ agent, title: { zh, en } }`, the agent by its
  * file's `name`.
@@ -73,9 +78,9 @@ const writeWhole = (dir: string, file: string, body: string): void => {
 /**
  * The helper's face, from its file. Where no file stands, one is written with `face` and the name its package gave it (`title`), else
  * the bare name, and that is its face. A file that stands keeps all it holds, but for a title this package wrote, the bare name, which
- * takes the name its package gave; its 指令 and any other name are the seller's. Where it gives no face that reads, the job takes `face` alone.
+ * takes the name its package gave, and for the plugin that brings it (`plugin`); its 指令 and any other name are the seller's. Where it gives no face that reads, the job takes `face` alone.
  */
-export function ensureHelper(tab: string, agent: string, face: () => number, now: number, title?: HelperTitle | string): number | undefined {
+export function ensureHelper(tab: string, agent: string, face: () => number, now: number, title?: HelperTitle | string, plugin?: string): number | undefined {
   const file = helperFile(agent);
   if (file === undefined) return undefined;
   let raw: string | undefined;
@@ -83,13 +88,16 @@ export function ensureHelper(tab: string, agent: string, face: () => number, now
   if (raw !== undefined) {
     // The bare name is a JSON string of the agent, whose name holds no character a pattern reads otherwise (`helperFile`).
     const bare = new RegExp(`^title: "${agent}"\r?$`, "m");
-    if (title !== undefined && bare.test(/^---\r?\n[\s\S]*?\r?\n---/.exec(raw)?.[0] ?? "")) writeWhole(tab, file, raw.replace(bare, `title: ${JSON.stringify(title)}`));
+    let next = title !== undefined && bare.test(/^---\r?\n[\s\S]*?\r?\n---/.exec(raw)?.[0] ?? "") ? raw.replace(bare, `title: ${JSON.stringify(title)}`) : raw;
+    const mark = pluginOf(tab, agent);
+    if (plugin !== undefined && mark !== plugin) next = mark === undefined ? next.replace(/^agent: .*$/m, (line) => `${line}\nplugin: "${plugin}"`) : next.replace(`plugin: "${mark}"`, `plugin: "${plugin}"`);
+    if (next !== raw) writeWhole(tab, file, next);
     return faceOf(raw) ?? face();
   }
   const given = face();
   mkdirSync(tab, { recursive: true });
   try {
-    writeFileSync(join(tab, file), `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(title ?? agent)}\nface: ${given}\nsince: ${JSON.stringify(new Date(now).toISOString())}\n---\n`, { flag: "wx" });
+    writeFileSync(join(tab, file), `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\n${plugin === undefined ? "" : `plugin: "${plugin}"\n`}title: ${JSON.stringify(title ?? agent)}\nface: ${given}\nsince: ${JSON.stringify(new Date(now).toISOString())}\n---\n`, { flag: "wx" });
   } catch { /* written meanwhile: that one stands */ }
   return given;
 }

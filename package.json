@@ -75,7 +75,9 @@
         "en": "Helpers"
       },
       "commands": [
-        "cron"
+        "cron",
+        "cx-background",
+        "cx-subagents"
       ]
     },
     "builds": [

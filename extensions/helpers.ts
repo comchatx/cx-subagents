@@ -7,6 +7,7 @@ import { helpersIn } from "./helper-files.js";
 import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.mjs";
 import { helperNames, message, openAsk, pause, standing, start, stop, unknownRun, type Asked } from "./helper-ops.js";
 import { ownerOf, QUESTION } from "./helper-runs.js";
+import { removeHelper } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";
 
@@ -34,6 +35,7 @@ export const START_GUIDE = [
   "`helper_start` hands a helper a piece of work. With the name of a helper that is here, the work goes into that helper's conversation: an idle one starts on it, and one at work reads it after its current step and settles itself what comes first; the end of that stretch brings what it said of all of it. With a name no helper has, it makes a new helper of that name, which starts knowing only the task.",
   "The first line of `task` names the work on the helper's card on the 帮手 tab of the seller's 看板 and in the chat; the work itself follows on the next lines. `title` is a new helper's name as the seller reads it.",
   "`helper_status` lists the helpers here, each with what it is doing and what it did last.",
+  "A helper that is to go on working has Instructions (指令) in a file of its own: the cx-subagents skill says what you write there.",
   "A command a helper runs in the background keeps it at work until the command ends.",
   "`fork: true` makes a new helper that starts with your conversation and is told no folder of its own.",
 ];
@@ -250,6 +252,15 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     },
   });
 
+  pi.registerCommand("cx-subagents", {
+    description: "Remove a helper, with its scheduled tasks and its cards: remove <name>",
+    handler: async (args, ctx) => {
+      const name = /^remove ([A-Za-z0-9._-]+)$/.exec(args.trim())?.[1];
+      const why = name === undefined ? "Usage: /cx-subagents remove <name>" : await removeHelper(pi, ctx, name);
+      if (why !== undefined) ctx.ui.notify(why, "error");
+    },
+  });
+
   /** A job another package asks for, unless that task's earlier occurrence is still on its way. A helper that is paused stays so: the task's next time runs it. */
   const take = (agent: string, task: string, key: string, name: string | undefined): void => {
     if (cwd === undefined) return;
@@ -258,7 +269,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (onItsWay) return;
     const done = start({ cwd, agent, task, key, owner: owner(), cli: options.cli, model, thinking: pi.getThinkingLevel(), ...(name === undefined ? {} : { title: name }) });
     if (done.ok) { watcher.look(); return; }
-    if (done.paused === true) { report(key, agent, "paused", Date.now()); return; }
+    if (done.paused === true) return;
     const job = { key, agent, ...(name === undefined ? {} : { name }) };
     report(key, agent, "not-started", Date.now());
     pi.sendMessage({ customType: "cx-subagents-job", content: notStarted(job, done.words, done.gone), display: false }, { triggerTurn: true, deliverAs: "followUp" });

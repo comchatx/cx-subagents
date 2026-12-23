@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { base, CX, discover, notHelper, type Gone } from "./agents.js";
+import { base, CX, discover, notHelper, type Agent, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
-import { helperFile, helpersIn } from "./helper-files.js";
+import { helperFile, helpersIn, pluginOf } from "./helper-files.js";
 import { bootId, carry, clearStale, cut, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.mjs";
 
 /** The extension a helper's own pi loads beside the seller's, for its question to cx. */
@@ -51,13 +51,20 @@ export type Asked = {
   readonly cli?: string | undefined;
 };
 
-/** The helpers here, by name: those the plugins bring, and the person's own, by the file each has on their board and by its conversation. */
+/** The plugin that brings a helper and is not on: by its files or, once they are gone too, by the mark in the helper's own file. */
+const goneOf = (cwd: string, found: { readonly agents: ReadonlyMap<string, Agent>; readonly gone: (name: string) => Gone | undefined }, name: string): Gone | undefined => {
+  const mark = found.agents.has(name) ? undefined : pluginOf(join(personDir(cwd) ?? "", TAB), name);
+  return found.gone(name) ?? (mark === undefined ? undefined : { name: mark, off: false });
+};
+
+/** The helpers here, by name: those the plugins bring, and the person's own, by the file each has on their board and by its conversation. One whose plugin is not on is not here. */
 export function helperNames(cwd: string, owner: string, brought: Iterable<string> = discover(cwd).agents.keys()): string[] {
   const person = personDir(cwd);
   let kept: string[];
   try { kept = readdirSync(helperDir(rootOf(cwd), "")); } catch { kept = []; }
   const own = kept.flatMap((key) => { const name = key.slice(0, -owner.length - 1); return !name.includes("@") && helperKey(name, owner) === key ? [name] : []; });
-  return [...new Set([...brought, ...own, ...(person === undefined ? [] : helpersIn(join(person, TAB), "").keys())])].sort();
+  const on = new Set(brought), tab = join(person ?? "", TAB);
+  return [...new Set([...on, ...[...own, ...helpersIn(tab, "").keys()].filter((name) => on.has(name) || pluginOf(tab, name) === undefined)])].sort();
 }
 /** The run a pause holds a helper in: the helper is one conversation, so new work would wake what was paused. */
 export const pausedRun = (root: string, key: string): string | undefined => runs(root).find((run) => readJob(runDir(root, run))?.helper === key && readStatus(runDir(root, run))?.state === "paused");
@@ -90,7 +97,7 @@ export function standing(dir: string): string | undefined {
 export function start(asked: Asked): Done {
   if (asked.agent === CX) return { ok: false, words: notHelper };
   const found = discover(asked.cwd);
-  const gone = found.gone(asked.agent);
+  const gone = goneOf(asked.cwd, found, asked.agent);
   if (gone !== undefined) return { ok: false, words: goneHelper(asked.agent, gone), gone };
   const names = helperNames(asked.cwd, asked.owner, found.agents.keys());
   const made = !names.includes(asked.agent);
@@ -146,7 +153,7 @@ export function message(cwd: string, run: string, text: string): Done {
     return { ok: true, run: now, words: readsIt(agent) };
   }
   const found = discover(cwd);
-  const gone = found.gone(agent);
+  const gone = goneOf(cwd, found, agent);
   if (gone !== undefined) return { ok: false, words: goneHelper(agent, gone), gone };
   const names = helperNames(cwd, String(status.owner ?? ""), found.agents.keys());
   if (!names.includes(agent)) return { ok: false, words: unknownHelper(agent, names) };

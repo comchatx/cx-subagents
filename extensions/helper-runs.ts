@@ -72,14 +72,14 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
   if (state === undefined) return { cut: true, workflow: false };
   if (state === "off") return { cut: true, workflow: false };
   if (state === "working") return { cut: cut(status, boot), workflow: false };
-  return { cut: false, workflow: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt, byUpdate: status?.byUpdate } } : {}) };
+  return { cut: false, workflow: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt } } : {}) };
 }
 
 /** This package's own runs, as the card sees them. */
 export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void } {
   const started: ((run: RunStarted) => void)[] = [];
   const ended: ((run: RunEnded) => void)[] = [];
-  const given: ((run: string, pieces: readonly string[]) => void)[] = [];
+  const given: Parameters<NonNullable<Runs["onPieces"]>>[0][] = [];
   const followers = new Map<string, Follower>();
   let cwd: string | undefined;
 
@@ -96,7 +96,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
       for (const listener of started) listener(one);
       if (!quick) return;
     }
-    if ((now.pieces ?? 0) > 1 && now.pieces !== before?.pieces) for (const listener of given) listener(run, pieces(dir).map((one: { text?: unknown }) => String(one.text)));
+    if ((now.pieces ?? 0) > 1 && now.pieces !== before?.pieces) for (const listener of given) listener(run, pieces(dir).map((one: { title?: unknown; text?: unknown }) => ({ name: String(one.title ?? one.text), text: String(one.text) })));
     // An end seen as it comes: one that came while no session looked is the session start's (`folder`). The computer's stop under a run
     // is marked `off` with no time of its own.
     const off = now.state === "off" && before?.state !== "off";

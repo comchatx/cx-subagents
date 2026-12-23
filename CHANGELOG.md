@@ -10,7 +10,12 @@
 - cx names a helper, not a run: its tools take the helper's name, and what it reads bears no run's id. `helper_status` lists every helper, and cx is told the names at each session's start.
 - A pause keeps every piece of work that waited, and cx's words after it go to the question that is open.
 - Due scheduled work that ends with nothing to say gives cx no turn.
-- A job an earlier version left waiting or paused is stopped by the update, and its card says so; ask again for what you still want. Finished jobs stay, and scheduled tasks go on at their next time.
+- What you write in a helper's Instructions reaches every helper, not the Buy Box one alone. For a helper that is to go on working, cx writes there what you asked for and the limits you set.
+- When a plugin is gone, its helper takes no more scheduled work, and cx no longer lists it.
+- A task that comes due while its helper is paused leaves nothing on its row.
+- A message you send from a helper's card tells cx which helper it is. A scheduled task's piece of work is listed by the task's own name.
+- A helper can be removed by a command, `/cx-subagents remove <name>`, with its scheduled tasks and cards.
+- A job an earlier version left waiting or paused is stopped by the update, and cx tells you once; ask again for what you still want. Finished jobs stay, and scheduled tasks go on at their next time.
 - The skill's description is in English throughout, so the Plugins page draws it.
 
 ## 0.21.0

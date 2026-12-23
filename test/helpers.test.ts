@@ -57,6 +57,7 @@ function cx() {
   const commands: string[] = [];
   const pi = {
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
+    registerCommand: () => undefined,
     on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     sendMessage: (message: Omit<Sent, "as">, how?: { deliverAs?: string }) => sent.push({ ...message, as: how?.deliverAs }),
     sendUserMessage: (words: string, how?: { expandPromptTemplates?: boolean }) => { if (how?.expandPromptTemplates === true) commands.push(words); },
@@ -160,6 +161,8 @@ it("lists the helpers, each with what it is doing and what it did last, makes on
   expect(made.content[0]!.text).toMatch(/^de-ads has started, 正在处理\. It is a new helper\./);
   expect(readFileSync(join(cwd, "board", "acct_1", "helpers", "agent-de-ads.md"), "utf8")).toMatch(/title: "德国站广告"\nface: 0\n/);
   await ended(String(made.details["run"]));
+  // Told where the seller's Instructions for it are, by its own name.
+  expect(readFileSync(join(helperDir(rootOf(cwd), helperKey("de-ads", "acct_1")), "agent.md"), "utf8")).toContain("under the head of `helpers/agent-de-ads.md` on their board: go by them in every piece of work");
   // Known from then on, to a session that starts later too, beside the helpers a plugin or the seller brings.
   expect(cx().tools.get("helper_start")!.promptGuidelines.at(-1)).toBe("The helpers here as this session started: de-ads (德国站广告), helper, lister.");
   expect((await one.call("helper_start", { agent: "de ads", task: "x" })).details).toEqual({ refused: true });
@@ -183,7 +186,7 @@ it("runs a job another package asks for on the bus, says its states under its ke
   const runs = readdirSync(join(rootOf(cwd), "runs"));
   expect(runs).toHaveLength(1);
   expect(JSON.parse(readFileSync(join(runDir(rootOf(cwd), runs[0]!), "job.json"), "utf8"))).toMatchObject({ title: "Buy Box guard" });
-  // A due task goes into the stretch of a helper at work at once, and is said to run; one whose helper is paused is not started, and says so.
+  // A due task goes into the stretch of a helper at work at once, and is said to run; one whose helper is paused is not started, and nothing is said of it.
   one.bus.emit(RUN, { ...request, key: "t4", task: "Long." });
   one.bus.emit(RUN, { ...request, key: "t5", task: "Beside it." });
   await until(() => states.filter((each) => each.key === "t5").map((each) => each.state), (list) => list.length === 1);
@@ -192,7 +195,7 @@ it("runs a job another package asks for on the bus, says its states under its ke
   await one.call("helper_pause", { agent: "lister" });
   await until(() => states.filter((each) => each.state === "paused").map((each) => each.key).sort(), (list) => list.length === 2);
   one.bus.emit(RUN, { ...request, key: "t6" });
-  expect(states.at(-1)).toMatchObject({ key: "t6", agent: "lister", state: "paused" });
+  expect(states.filter((each) => each.key === "t6")).toEqual([]);
   expect(readdirSync(join(rootOf(cwd), "runs"))).toHaveLength(2);
   // cx-schedule's due time, for a helper its first line names; one no plugin brings is not started, and cx is told.
   const dueRequest = { version: 1, key: "t2", prompt: "helper: nobody\nCheck." } as Record<string, unknown>;
@@ -317,6 +320,25 @@ it("removes a helper: its work stopped, its scheduled tasks, cards, records and 
   expect(existsSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"))).toBe(true);
   expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
   expect(await removeHelper(one.pi, ctx, "lister")).toContain("goes with it");
+}, 30_000);
+
+it("starts no helper of a removed plugin's, by the mark in its own file once the plugin's files are gone, and lists it no more", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ say: "checked" }]);
+  const tab = join(cwd, "board", "acct_1", "helpers");
+  mkdirSync(tab, { recursive: true });
+  const file = (name: string, head = "") => writeFileSync(join(tab, `agent-${name}.md`), `---\nkind: "agent"\nagent: "${name}"\n${head}title: "${name}"\nface: 0\n---\n`);
+  file("buy-box", 'plugin: "@comchatx/cx-featured-offer"\n');
+  file("de-ads");
+  const one = cx();
+  const states: RunState[] = [];
+  one.bus.on(RUN_STATE, (data: RunState) => states.push(data));
+  one.bus.emit(DUE, { version: 1, key: "t1", name: "Guard", prompt: "helper: buy-box\nCheck." });
+  expect(states.at(-1)).toMatchObject({ key: "t1", state: "not-started" });
+  expect(one.sent.at(-1)!.content).toBe(notStarted({ key: "t1", agent: "buy-box", name: "Guard" }, "", { name: "@comchatx/cx-featured-offer", off: false }));
+  expect(existsSync(join(rootOf(cwd), "helpers", "buy-box@acct_1"))).toBe(false);
+  expect((await one.call("helper_start", { agent: "buy-box", task: "x" })).content[0]!.text).toContain("no longer installed");
+  expect((await one.call("helper_status", {})).content[0]!.text).toBe("- de-ads: no work yet\n- helper: no work yet\n- lister: no work yet");
+  expect(one.tools.get("helper_start")!.promptGuidelines.at(-1)).not.toContain("buy-box");
 }, 30_000);
 
 it("tells cx what is so of a task whose helper's plugin was removed, naming no way out; one unknown or switched off reads as before", () => {

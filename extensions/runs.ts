@@ -46,7 +46,7 @@ export type RunEnded = {
 /** What a run's folder says when a session starts. */
 export type Folder = {
   /** The run ended while no session heard it: how, and when where the folder says. */
-  readonly ended?: { readonly state: EndState; readonly at?: number | undefined; readonly byUpdate?: boolean | undefined } | undefined;
+  readonly ended?: { readonly state: EndState; readonly at?: number | undefined } | undefined;
   /** The run was at work under a boot of the computer that is not this one. */
   readonly cut: boolean;
   readonly workflow: boolean;
@@ -59,8 +59,8 @@ export type Folder = {
 export interface Runs {
   onStarted(listener: (run: RunStarted) => void): void;
   onEnded(listener: (run: RunEnded) => void): void;
-  /** A second piece of work, or a later one, put into a run: the words of every piece in it, first first. */
-  onPieces?(listener: (run: string, pieces: readonly string[]) => void): void;
+  /** A second piece of work, or a later one, put into a run: every piece in it, first first, by its title where it has one, and its words. */
+  onPieces?(listener: (run: string, pieces: readonly { readonly name: string; readonly text: string }[]) => void): void;
   /** Hands on each tool call the run makes from now; a run followed already is left as it is. */
   follow(run: string, dir: string, heard: (event: ToolEvent) => void): void;
   folder(dir: string, boot: string | undefined): Folder;

@@ -1,7 +1,8 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { copyTasks, ensureHelper, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
+import { discover } from "./agents.js";
+import { copyTasks, ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
 import { DUE, DUE_STATE, GENERAL, RUN, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.mjs";
 import { rootOf } from "./helper-line.mjs";
@@ -82,9 +83,8 @@ export type Card = {
   readonly steps?: readonly Step[];
   /** Whose pi started it: the id of the person whose board holds the card, the last part of its directory. */
   readonly startedBy?: string;
-  /** The first lines of the pieces of work put into it, the last twenty, where there are two or more; `task` holds them whole. And whether an update stopped it. */
+  /** The first lines of the pieces of work put into it, the last twenty, where there are two or more; `task` holds them whole. */
   readonly pieces?: readonly string[];
-  readonly byUpdate?: boolean;
   readonly task: string;
 };
 /** A card as read back: one of the package's earlier versions (`kind: finding`) has no state and no face. */
@@ -133,7 +133,6 @@ export function cardText(card: Card): string {
   if (card.steps !== undefined && card.steps.length > 0) facts.push(["steps", card.steps]);
   if (card.startedBy !== undefined) facts.push(["startedBy", card.startedBy]);
   if (card.pieces !== undefined) facts.push(["pieces", card.pieces]);
-  if (card.byUpdate === true) facts.push(["byUpdate", true]);
   const head = `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n`;
   const room = CARD_MAX_BYTES - Buffer.byteLength(head) - 1;
   const body = Buffer.byteLength(card.task) <= room ? card.task : `${Buffer.from(card.task).subarray(0, room - 3).toString().replace(/�+$/, "")}…`;
@@ -177,7 +176,7 @@ export function readCard(file: string, raw: string): ReadCard | undefined {
     ...(ended === undefined ? {} : { ended }), ...(typeof took === "number" ? { took } : {}), ...(dir === undefined ? {} : { dir }),
     ...(typeof ran === "number" ? { ran } : {}), ...(since === undefined ? {} : { since }),
     ...(files === undefined ? {} : { files }), ...(reads === undefined ? {} : { reads }), ...(steps === undefined ? {} : { steps }),
-    ...(press !== undefined && PRESSES.has(press) ? { press: press as Press } : {}), ...(startedBy === undefined ? {} : { startedBy }), ...(pieces === undefined ? {} : { pieces }), ...(facts.get("byUpdate") === true ? { byUpdate: true } : {}),
+    ...(press !== undefined && PRESSES.has(press) ? { press: press as Press } : {}), ...(startedBy === undefined ? {} : { startedBy }), ...(pieces === undefined ? {} : { pieces }),
   };
 }
 
@@ -522,7 +521,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       if (ended === undefined) { follow(person, card.run, card.dir); continue; }
       const at = ended.at ?? now();
       const took = (card.ran ?? 0) + Math.max(0, Math.round((at - (card.since ?? at)) / 1000));
-      write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took, ...(ended.byUpdate === true ? { byUpdate: true } : {}) });
+      write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took });
     }
     mkdirSync(tabDir(person), { recursive: true });
     for (const [agent, title] of names) nameHelper(person, agent, title);
@@ -567,7 +566,9 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       const key = `${String(one["timestamp"])}:${run === undefined ? `card ${file}` : `run ${run}`}`;
       let line = added.get(key);
       if (line === undefined) {
-        const card = run !== undefined ? found(person, run) : cardsIn(person).find((each) => each.file === file);
+        const helper = HELPER_FILE.exec(file ?? "")?.[1];
+        const card = run !== undefined ? found(person, run) : helper !== undefined ? { name: helpersIn(tabDir(person), GENERAL).get(helper)?.title.zh ?? helper, agent: helper }
+          : cardsIn(person).find((each) => each.file === file);
         if (card === undefined || oneLine(card.name) === "") return message;
         line = run !== undefined ? `(On the seller's board this helper is the card “${oneLine(card.name)}”.)` : `(The card “${oneLine(card.name)}” on the seller's board is the helper ${card.agent ?? GENERAL}.)`;
         added.set(key, line);
@@ -602,7 +603,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const before = found(person, run);
     // The job's helper: the run's agent; a workflow's own run, which names none, is its general helper's. Its face is its helper's.
     const agent = before?.agent ?? (started.workflow ? undefined : started.agent) ?? GENERAL;
-    const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent)) ?? nextFace(person);
+    const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent), discover(cwd).agents.get(agent)?.plugin) ?? nextFace(person);
     write(person, {
       file: before?.file ?? runFile(at, agent, run), agent,
       name: before?.name || firstLine(started.title ?? "") || firstLine(task) || agent,
@@ -611,11 +612,11 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     if (dir !== undefined) follow(person, run, dir);
   });
 
-  runs.onPieces?.((run, words) => {
+  runs.onPieces?.((run, given) => {
     const person = personDir(cwd);
     const card = person === undefined ? undefined : found(person, run);
     // The first lines of the last twenty: a card's head stays within what the board reads.
-    if (card !== undefined) write(person!, { ...whole(card), pieces: words.slice(-20).map((one) => firstLine(one).slice(0, 80)), task: words.join("\n\n") });
+    if (card !== undefined) write(person!, { ...whole(card), pieces: given.slice(-20).map((one) => firstLine(one.name).slice(0, 80)), task: given.map((one) => one.text).join("\n\n") });
   });
 
   runs.onEnded((end) => {

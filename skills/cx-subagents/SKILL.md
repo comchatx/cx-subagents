@@ -12,7 +12,7 @@ description: "How cx Helpers runs helpers: the five helper tools, the one conver
 - `helper_pause` pauses a helper, which keeps what it did and what waits for it, and takes no new work until it goes on or is stopped. `helper_stop` stops what it is on for good, with every piece of work in it, and the helper takes new work. A command a helper runs in the background keeps it at work until the command ends; a pause or a stop ends the command, unfinished.
 - `helper_status` lists the helpers here, each with what it is doing and what it did last, in the 帮手 tab's own words.
 - A scheduled task whose first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-`, goes to that helper at each due time and is not a turn of cx's. The rest of the task's words are the work. A due time that finds the task's last run still open, or its helper paused, starts nothing; the next one does.
-- A helper whose plugin is removed or switched off takes no work, and cx is told which plugin and why.
+- A helper whose plugin is removed or switched off takes no work and is not listed, and cx is told which plugin and why.
 
 ## Where a run stands
 
@@ -31,9 +31,9 @@ The 帮手 tab says it in these words, and so does `helper_status`:
 ## A helper's own file
 
 - Each helper has one file on the 帮手 tab, `agent-<name>.md`, `<name>` being the helper's name.
-- This package writes its head: `kind: "agent"`, `agent`, `title` (the name the card shows, in one or both languages), `face` and `since`.
-- Under the head are the seller's 指令 for the helper, one rule a line. cx may write them there.
-- Nothing passes the 指令 to a run: a run gets the task it is given.
+- This package writes its head: `kind: "agent"`, `agent`, `title` (the name the card shows, in one or both languages), `face`, `since`, and `plugin` where a plugin brought the helper.
+- Under the head are the seller's 指令 for the helper, one rule a line. The helper goes by them in every piece of work, and reads them again each time.
+- For a helper that is to go on working, cx writes there, once `helper_start` has made it, what the seller asked for, the result they want and the limits they set, in the seller's own words. The first task says them too, as the helper starts on it at once. They hold no leave the seller did not give, and no steps. A helper made for a job done once needs none.
 
 ## A run's card
 

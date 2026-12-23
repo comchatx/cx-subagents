@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, getAgentDir, parseFrontmatter, SettingsManager } from "@earendil-works/pi-coding-agent";
 
@@ -21,10 +21,15 @@ export type Agent = {
   readonly inheritSkills: boolean;
   /** Extensions loaded in this helper alone, by absolute path. */
   readonly only: readonly string[];
+  /** The package that brings it, by its npm name; none for the seller's own agent file. */
+  readonly plugin?: string;
 };
 
 /** The package's own definition, `agents/helper.md`: what a helper cx makes is, whatever its name. It is no helper itself. */
-export const base = (name: string): Agent => ({ ...agentsIn(fileURLToPath(new URL("../agents", import.meta.url)))[0]!, name });
+export const base = (name: string): Agent => {
+  const agent = agentsIn(fileURLToPath(new URL("../agents", import.meta.url)))[0]!;
+  return { ...agent, name, body: agent.body.replace("<name>", name) };
+};
 
 /** A helper's plugin that is not on: its npm name, and whether the list still names it switched off rather than removed. */
 export type Gone = { readonly name: string; readonly off: boolean };
@@ -92,9 +97,8 @@ export function discover(cwd: string, agentDir: string = getAgentDir()): { reado
   }
   const agents = new Map<string, Agent>();
   const on = listed.filter((one) => one.on);
-  for (const folder of [...on.flatMap((one) => foldersOf(one.dir)), join(agentDir, "agents"), join(cwd, ".pi", "agents")]) {
-    for (const agent of agentsIn(folder)) agents.set(agent.name, agent);
-  }
+  for (const one of on) for (const agent of foldersOf(one.dir).flatMap(agentsIn)) agents.set(agent.name, { ...agent, plugin: one.name ?? basename(one.dir) });
+  for (const agent of [join(agentDir, "agents"), join(cwd, ".pi", "agents")].flatMap(agentsIn)) agents.set(agent.name, agent);
   const gone = (name: string): Gone | undefined => {
     if (agents.has(name)) return undefined;
     const brings = (dir: string): boolean => foldersOf(dir).some((folder) => agentsIn(folder).some((agent) => agent.name === name));
