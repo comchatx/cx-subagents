@@ -64,6 +64,11 @@ it("loads rpiv-todo's `todo` tool and the helper's folder in a helper alone: its
   expect(extensions.extensions.filter((one) => one.handlers.has("input"))).toEqual([]);
 });
 
+it("a helper is told who reads its answer and by which road its question reaches the seller, as facts and with no word on when to ask", () => {
+  const helper = readFileSync(join(ROOT, "agents", "helper.md"), "utf8");
+  expect(helper).toContain("\n\nThe seller reads what you return too, and knows a file by its title, not its path. Its path, given once, is for cx, which opens it. What you want to know of the seller reaches them through cx.\n\n");
+});
+
 it("the comchatx field carries no description, which the Plugins page never draws: the card's Chinese line is about", () => {
   const field = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { comchatx: Record<string, unknown> }).comchatx;
   expect(field["description"]).toBeUndefined();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.2
+
+- A helper is told that the seller reads its answer too and knows a file by its title, with the path given once for cx, and that what it wants to know of the seller reaches them through cx.
+
 ## 0.22.1
 
 - A helper starts after an update while the computer stays on. After the update to 0.22.0, none did until the computer was restarted, and a scheduled task that came due was written down as done.
