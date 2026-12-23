@@ -33,7 +33,7 @@ The 帮手 tab says it in these words, and so does `helper_status`:
 - Each helper has one file on the 帮手 tab, `agent-<name>.md`, `<name>` being the helper's name.
 - This package writes its head: `kind: "agent"`, `agent`, `title` (the name the card shows, in one or both languages), `face`, `since`, and `plugin` where a plugin brought the helper.
 - Under the head are the seller's 指令 for the helper, one rule a line. The helper goes by them in every piece of work, and reads them again each time.
-- For a helper that is to go on working, cx writes there, once `helper_start` has made it, what the seller asked for, the result they want and the limits they set, in the seller's own words. The first task says them too, as the helper starts on it at once. They hold no leave the seller did not give, and no steps. A helper made for a job done once needs none.
+- For a helper that is to go on working, cx writes there, once `helper_start` has made it, what the seller asked for, the result they want and the limits they set, in the seller's own words. The first task says them too, as the helper starts on it at once. They hold no leave and no condition the seller did not give, and no steps. A helper made for a job done once needs none.
 
 ## A run's card
 

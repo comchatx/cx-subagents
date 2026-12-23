@@ -152,8 +152,10 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     saidBefore = said;
     if (words !== "") said = more ? [...said, words] : [words];
     lastWords = words !== "";
-    lastStop = event.message.stopReason;
-    lastError = typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;
+    // An answer the model's most output cut off ended nothing: it counts as one that failed.
+    const ranOut = event.message.stopReason === "length";
+    lastStop = ranOut ? "error" : event.message.stopReason;
+    lastError = ranOut ? "The helper's last answer ran out before it was finished: its work is not done, and any words here are unfinished or from before it." : typeof event.message.errorMessage === "string" ? event.message.errorMessage : undefined;
   }
   // An `agent_end` is not the end: pi may try a failed answer again, compact, or go on with queued words before it settles.
   if (event.type === "agent_settled") {

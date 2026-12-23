@@ -34,7 +34,7 @@ async function play(message) {
     out({ type: "tool_execution_end", toolCallId: tool.id, toolName: tool.name, result: tool.result ?? {}, isError: tool.isError === true });
   }
   for (const one of steers.splice(0)) keep(one);
-  const stopReason = aborted ? "aborted" : step.error !== undefined ? "error" : "stop";
+  const stopReason = aborted ? "aborted" : step.error !== undefined ? "error" : step.ranOut === true ? "length" : "stop";
   out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: aborted ? "" : step.say ?? "" }], stopReason, ...(step.error === undefined ? {} : { errorMessage: step.error }) } });
   out({ type: "agent_end", messages: [] });
   streaming = false;

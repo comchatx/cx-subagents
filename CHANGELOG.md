@@ -12,6 +12,7 @@
 - Due scheduled work that ends with nothing to say gives cx no turn.
 - What you write in a helper's Instructions reaches every helper, not the Buy Box one alone. For a helper that is to go on working, cx writes there what you asked for and the limits you set.
 - When a plugin is gone, its helper takes no more scheduled work, and cx no longer lists it.
+- A helper whose answer ran out before it was finished is said to have failed, no longer to be done.
 - A task that comes due while its helper is paused leaves nothing on its row.
 - A message you send from a helper's card tells cx which helper it is. A scheduled task's piece of work is listed by the task's own name.
 - A helper can be removed by a command, `/cx-subagents remove <name>`, with its scheduled tasks and cards.

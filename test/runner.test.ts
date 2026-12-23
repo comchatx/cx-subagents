@@ -141,6 +141,9 @@ it("ends a run failed, with pi's own last line, where the helper's pi ends or it
   delete process.env["FAKE_PI_EXIT"];
   script([{ error: "429 quota" }]);
   expect(await ended(started(start(asked())))).toMatchObject({ state: "failed", error: "429 quota" });
+  // An answer cut off at the model's most output is no end of the work, and is said as such.
+  script([{ ranOut: true }]);
+  expect(await ended(started(start(asked())))).toMatchObject({ state: "failed", error: expect.stringContaining("ran out") });
 }, 30_000);
 
 it("says once of a tool that stays open past its bound, and clears it when the tool ends", async () => {
