@@ -1,14 +1,17 @@
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
+import { alive, helperDir, helperKey, pieces, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.mjs";
 import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
 import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
-import { start } from "../extensions/helper-ops.js";
-import { DUE, DUE_STATE, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+import { standing, start } from "../extensions/helper-ops.js";
+import { SCHEDULE_READER } from "../extensions/board-cards.js";
+import { removeHelper } from "../extensions/remove-helper.js";
+import { DUE, DUE_STATE, notStarted, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR", "CX_PERSON_FACTS", "PI_SUBAGENT_CHILD"] as const;
@@ -41,7 +44,7 @@ afterEach(async () => {
   rmSync(cwd, { recursive: true, force: true });
 });
 
-type Tool = { name: string; execute: (id: string, params: Record<string, unknown>, signal: undefined, update: undefined, ctx: unknown) => Promise<{ content: { text: string }[]; details: Record<string, unknown> }> };
+type Tool = { name: string; promptGuidelines: string[]; execute: (id: string, params: Record<string, unknown>, signal: undefined, update: undefined, ctx: unknown) => Promise<{ content: { text: string }[]; details: Record<string, unknown> }> };
 type Sent = { readonly customType: string; readonly content: string; readonly display: boolean; readonly details?: Record<string, unknown>; readonly as: string | undefined };
 
 /** cx's pi with this package's helpers on it: its tools, what it sent cx, the steward's widget, its bus. */
@@ -51,10 +54,13 @@ function cx() {
   const sent: Sent[] = [];
   const widget: (string[] | undefined)[] = [];
   const bus = new EventEmitter();
+  const commands: string[] = [];
   const pi = {
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
+    registerCommand: () => undefined,
     on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     sendMessage: (message: Omit<Sent, "as">, how?: { deliverAs?: string }) => sent.push({ ...message, as: how?.deliverAs }),
+    sendUserMessage: (words: string, how?: { expandPromptTemplates?: boolean }) => { if (how?.expandPromptTemplates === true) commands.push(words); },
     getThinkingLevel: () => "low",
     events: { on: (channel: string, handler: (data: unknown) => void) => { bus.on(channel, handler); return () => bus.off(channel, handler); }, emit: (channel: string, data: unknown) => bus.emit(channel, data) },
   } as unknown as ExtensionAPI;
@@ -64,7 +70,7 @@ function cx() {
   fire("session_start");
   ends.push(() => fire("session_shutdown"));
   const call = async (name: string, params: Record<string, unknown>) => (await tools.get(name)!.execute("c1", params, undefined, undefined, ctx));
-  return { tools, sent, widget, bus, call, ctx };
+  return { pi, commands, tools, sent, widget, bus, call, ctx };
 }
 
 async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15_000): Promise<T> {
@@ -90,16 +96,16 @@ it("gives cx the five tools, and nothing inside a helper's own pi", () => {
 it("starts a helper on cx's model, tells cx its end once with what it returned, and counts it for the steward while it works", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "B0A and B0C have thin titles." }]);
   const one = cx();
-  const answer = await one.call("helper_start", { task: "Titles\nCheck the US titles." });
+  const answer = await one.call("helper_start", { agent: "helper", task: "Titles\nCheck the US titles." });
   const run = String(answer.details["run"]);
-  expect(answer.content[0]!.text).toBe(`Started helper run ${run} (helper), 正在处理. Its end wakes you.`);
-  // Counted at work from its start: a run its helper took is never shown in line.
+  expect(answer.content[0]!.text).toBe("helper has started, 正在处理. Its end wakes you.");
+  // Counted at work from its start.
   await until(() => one.widget.at(-1), (lines) => lines !== undefined);
   expect(one.widget.filter((lines) => lines !== undefined)).toEqual(one.widget.filter((lines) => lines !== undefined).map(() => widgetLine(["running"])));
   await ended(run);
   const told = await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1);
   expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run, state: "done" } });
-  expect(told[0]!.content).toBe(`Helper run ${run} (helper) ended: 已完成.\nWhat it returned:\nB0A and B0C have thin titles.`);
+  expect(told[0]!.content).toBe(`helper ended: 已完成.\nWhat it returned:\nB0A and B0C have thin titles.`);
   await until(() => one.widget.at(-1), (lines) => lines === undefined);
   expect(status(run)).toMatchObject({ owner: "acct_1" });
   // The run's job carries cx's model and thinking level.
@@ -115,16 +121,16 @@ it("tells cx each question once, and a long-open tool once, and hands cx's answe
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 3_000 }], say: "done" }]);
   process.env["CX_HELPER_OPEN_MS"] = "300";
   const one = cx();
-  const run = String((await one.call("helper_start", { task: "Rivals\nCompare." })).details["run"]);
+  const run = String((await one.call("helper_start", { agent: "helper", task: "Rivals\nCompare." })).details["run"]);
   const dir = runDir(rootOf(cwd), run);
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(join(dir, "asks"), { recursive: true });
-  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?", at: Date.now() }));
   const asked = await until(() => one.sent.filter((sent) => sent.customType === QUESTION), (list) => list.length === 1);
   expect(asked[0]).toMatchObject({ display: false, details: { run, reason: "need_decision" } });
-  expect(asked[0]!.content).toBe(`Helper run ${run} (helper) asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message, run ${run}.`);
-  expect((await one.call("helper_status", { run })).content[0]!.text).toBe(`Helper run ${run} (helper): 等待 cx 回答.\nIts question: With shipping?`);
-  expect((await one.call("helper_message", { run, message: "Yes." })).content[0]!.text).toBe(`Your answer reached helper run ${run}, which goes on.`);
+  expect(asked[0]!.content).toBe("helper asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message.");
+  expect((await one.call("helper_status", { agent: "helper" })).content[0]!.text).toBe(`helper: 等待 cx 回答.\nIts question: With shipping?`);
+  expect((await one.call("helper_message", { agent: "helper", message: "Yes." })).content[0]!.text).toBe("Your answer reached helper, which goes on.");
   const open = await until(() => one.sent.filter((sent) => sent.customType === OPEN), (list) => list.length === 1);
   expect(open[0]!.content).toContain("bash");
   await ended(run);
@@ -132,18 +138,35 @@ it("tells cx each question once, and a long-open tool once, and hands cx's answe
   expect([one.sent.filter((sent) => sent.customType === QUESTION).length, one.sent.filter((sent) => sent.customType === OPEN).length]).toEqual([1, 1]);
 }, 30_000);
 
-it("lists the runs at work and in line, and says what a press on a run that ended did not do", async () => {
+it("lists the helpers, each with what it is doing and what it did last, makes one of a name no helper has, and says what a press on a run that ended did not do", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "one" }, { say: "two" }]);
   const one = cx();
-  expect((await one.call("helper_status", {})).content[0]!.text).toBe("No helper is at work or 排队中.");
-  const first = String((await one.call("helper_start", { task: "First\nOne." })).details["run"]);
-  const second = String((await one.call("helper_start", { agent: "helper", task: "Second\nTwo." })).details["run"]);
+  expect((await one.call("helper_status", {})).content[0]!.text).toBe("- helper: no work yet\n- lister: no work yet");
+  const first = String((await one.call("helper_start", { agent: "helper", task: "First\nOne." })).details["run"]);
+  const second = await one.call("helper_start", { agent: "helper", task: "Second\nTwo." });
+  expect(second.content[0]!.text).toBe("helper is at work and reads this after its current step. Its end wakes you.");
+  expect(second.details).toEqual({ run: first });
   const listed = (await one.call("helper_status", {})).content[0]!.text;
-  expect(listed.split("\n")).toEqual([`- ${first} (helper): 正在处理 · First`, `- ${second} (helper): 排队中 · Second`]);
-  await ended(second);
-  expect((await one.call("helper_pause", { run: second })).content[0]!.text).toBe(`Helper run ${second} is 已完成, so nothing was paused.`);
-  expect((await one.call("helper_stop", { run: "nothing" })).content[0]!.text).toBe("Helper run nothing is not known, so nothing was stopped.");
-  expect((await one.call("helper_start", { agent: "nobody", task: "x" })).details).toEqual({ refused: true });
+  expect(listed.split("\n")).toEqual([`- helper: 正在处理 · “First”, “Second”; 0 done`, "- lister: no work yet"]);
+  await ended(first);
+  expect((await one.call("helper_status", {})).content[0]!.text).toMatch(/^- helper: 已完成 · “First”, “Second”, \d{4}-\d\d-\d\dT\d\d:\d\dZ; 2 done$/m);
+  // One stopped before it began, as 0.21.0 leaves it, is not what cx means by the helper's name.
+  const left = runDir(rootOf(cwd), "20991231-000000-left00");
+  mkdirSync(left, { recursive: true });
+  writeFileSync(join(left, "job.json"), JSON.stringify({ run: "20991231-000000-left00", agent: "helper", prompt: "Left.", task: "Left." }));
+  writeStatus(left, { run: "20991231-000000-left00", agent: "helper", owner: "acct_1", state: "stopped", askedAt: 1, endedAt: 2 });
+  expect((await one.call("helper_pause", { agent: "helper" })).content[0]!.text).toBe(`helper is 已完成, so nothing was paused.`);
+  expect((await one.call("helper_stop", { agent: "nothing" })).content[0]!.text).toBe("nothing is not known, so nothing was stopped.");
+  const made = await one.call("helper_start", { agent: "de-ads", title: "德国站广告", task: "Bids\nRaise them." });
+  expect(made.content[0]!.text).toMatch(/^de-ads has started, 正在处理\. It is a new helper\./);
+  expect(readFileSync(join(cwd, "board", "acct_1", "helpers", "agent-de-ads.md"), "utf8")).toMatch(/title: "德国站广告"\nface: 0\n/);
+  await ended(String(made.details["run"]));
+  // Told where the seller's Instructions for it are, by its own name.
+  expect(readFileSync(join(helperDir(rootOf(cwd), helperKey("de-ads", "acct_1")), "agent.md"), "utf8")).toContain("under the head of `helpers/agent-de-ads.md` on their board: go by them in every piece of work");
+  // Known from then on, to a session that starts later too, beside the helpers a plugin or the seller brings.
+  expect(cx().tools.get("helper_start")!.promptGuidelines.at(-1)).toBe("The helpers here as this session started: de-ads (德国站广告), helper, lister.");
+  expect((await one.call("helper_start", { agent: "de ads", task: "x" })).details).toEqual({ refused: true });
+  expect((await one.call("helper_start", { agent: "de-ads", task: "x", fork: true })).content[0]!.text).toContain("has a conversation already");
 }, 30_000);
 
 it("runs a job another package asks for on the bus, says its states under its key, and runs a key on its way once", async () => {
@@ -162,7 +185,18 @@ it("runs a job another package asks for on the bus, says its states under its ke
   expect(due).toEqual(states.map((one) => ({ ...one, by: "lister" })));
   const runs = readdirSync(join(rootOf(cwd), "runs"));
   expect(runs).toHaveLength(1);
-  expect(JSON.parse(readFileSync(join(runDir(rootOf(cwd), runs[0]!), "job.json"), "utf8"))).toMatchObject({ title: "Buy Box guard", key: "t1" });
+  expect(JSON.parse(readFileSync(join(runDir(rootOf(cwd), runs[0]!), "job.json"), "utf8"))).toMatchObject({ title: "Buy Box guard" });
+  // A due task goes into the stretch of a helper at work at once, and is said to run; one whose helper is paused is not started, and nothing is said of it.
+  one.bus.emit(RUN, { ...request, key: "t4", task: "Long." });
+  one.bus.emit(RUN, { ...request, key: "t5", task: "Beside it." });
+  await until(() => states.filter((each) => each.key === "t5").map((each) => each.state), (list) => list.length === 1);
+  expect(states.at(-1)).toMatchObject({ key: "t5", state: "running" });
+  expect(readdirSync(join(rootOf(cwd), "runs"))).toHaveLength(2);
+  await one.call("helper_pause", { agent: "lister" });
+  await until(() => states.filter((each) => each.state === "paused").map((each) => each.key).sort(), (list) => list.length === 2);
+  one.bus.emit(RUN, { ...request, key: "t6" });
+  expect(states.filter((each) => each.key === "t6")).toEqual([]);
+  expect(readdirSync(join(rootOf(cwd), "runs"))).toHaveLength(2);
   // cx-schedule's due time, for a helper its first line names; one no plugin brings is not started, and cx is told.
   const dueRequest = { version: 1, key: "t2", prompt: "helper: nobody\nCheck." } as Record<string, unknown>;
   one.bus.emit(DUE, dueRequest);
@@ -179,23 +213,23 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   const dir = runDir(rootOf(cwd), "r1");
   mkdirSync(dir, { recursive: true });
   writeStatus(dir, { state: "failed", error: "429 quota" });
-  expect(endWords("r1", { state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("Helper run r1 (helper) ended: 失败.\n429 quota");
+  expect(endWords({ state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("helper ended: 失败.\n429 quota");
   writeStatus(dir, { state: "done", error: null, result: "result.md" });
   writeFileSync(join(dir, "result.md"), "字".repeat(40_001));
-  const words = endWords("r1", { state: "done", agent: "helper", result: "result.md" }, dir);
+  const words = endWords({ state: "done", agent: "helper", result: "result.md" }, dir);
   expect(words).toContain(`${"字".repeat(40_000)}…\n(The whole is in ${join(dir, "result.md")}.)`);
   expect(words).not.toContain("字".repeat(40_001));
 });
 
-it("lets a helper go whose run a stop of the computer cut, at the next session's start: off, not counted, the next job started, a due job on its key taken, and cx's words going on from it", async () => {
+it("lets a helper go whose run a stop of the computer cut, at the next session's start: off, not counted, the work pi had not read started, a due job on its key taken, and cx's words going on from it", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "LONG", tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }, { say: "done" }]);
   const asked = (task: string, key: string) => ({ cwd, agent: "helper", task, key, owner: ownerOf(cwd), cli: FAKE });
   const first = start(asked("Titles\nLONG check.", "k1"));
   const cutRun = String(first.ok && first.run);
   const { pid } = await until(() => status(cutRun), (one) => one["state"] === "working" && typeof one["pid"] === "number") as { pid: number };
   const next = start(asked("Prices\nCheck.", "k2"));
-  const nextRun = String(next.ok && next.run);
-  expect(status(nextRun)["state"]).toBe("queued");
+  expect(next).toMatchObject({ ok: true, run: cutRun });
+  await until(() => status(cutRun)["pieces"], (n) => n === 2);
   // The computer stops: the runner and the helper's pi go, their run still at work by its status.
   process.kill(-pid, "SIGKILL");
   await until(() => alive(pid), (on) => !on);
@@ -204,16 +238,112 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   // cx is told the cut once, in the words helper_status gives for it.
   const told = await until(() => one.sent.filter((sent) => sent.customType === END && sent.details?.["run"] === cutRun), (list) => list.length === 1);
   expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run: cutRun, state: "off" } });
-  expect(told[0]!.content).toBe(`Helper run ${cutRun} (helper) ended: cx 的电脑关机，已中断.`);
-  expect((await one.call("helper_status", { run: cutRun })).content[0]!.text).toContain("cx 的电脑关机，已中断");
+  expect(told[0]!.content).toBe(`helper ended: cx 的电脑关机，已中断.`);
+  expect(standing(runDir(rootOf(cwd), cutRun))).toBe("cx 的电脑关机，已中断");
+  const nextRun = readdirSync(join(rootOf(cwd), "runs")).find((run) => run !== cutRun)!;
   await ended(nextRun);
+  expect(pieces(runDir(rootOf(cwd), nextRun)).map((each) => each.key)).toEqual(["k2"]);
   await until(() => one.widget.at(-1), (lines) => lines === undefined);
   // A scheduled job on the cut run's key is not held back by it.
   const due = { version: 1, key: "k1", prompt: "helper: helper\nAgain." } as Record<string, unknown>;
   one.bus.emit(DUE, due);
-  expect(readdirSync(join(rootOf(cwd), "runs")).filter((run) => status(run)["key"] === "k1")).toHaveLength(2);
+  expect(readdirSync(join(rootOf(cwd), "runs")).filter((run) => pieces(runDir(rootOf(cwd), run)).some((each) => each.key === "k1"))).toHaveLength(2);
   // cx's words to the cut run go on from it, and are not left for a runner that is gone.
-  const answer = await one.call("helper_message", { run: cutRun, message: "Go on." });
-  expect(answer.content[0]!.text).toMatch(/goes on with your words/);
+  const answer = await one.call("helper_message", { agent: "helper", message: "Go on." });
+  expect(answer.content[0]!.text).toMatch(/reads your words after its current step|goes on with your words/);
   expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
+
+it("gives cx no turn for due scheduled work that ended with nothing to say, and one for news, a failure, and work of cx's own", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "QUIET", say: "" }, { on: "NEWS", say: "Price lost." }, { on: "BREAKS", error: "No answer." }]);
+  const one = cx();
+  const states: string[] = [];
+  one.bus.on(DUE_STATE, (said: { state: string }) => { states.push(said.state); });
+  const due = (key: string, task: string): void => { one.bus.emit(DUE, { version: 1, key, prompt: `helper: helper\n${task}` }); };
+  const told = (): string[] => one.sent.filter((sent) => sent.customType === END).map((sent) => String(sent.details?.["state"]));
+  const ends = async (n: number): Promise<void> => { await until(() => states.filter((state) => state !== "running").length, (count) => count === n); };
+  due("k1", "QUIET check.");
+  await ends(1);
+  expect([states.at(-1), told()]).toEqual(["done", []]);
+  due("k1", "NEWS check.");
+  await ends(2);
+  expect(told()).toEqual(["done"]);
+  due("k1", "BREAKS check.");
+  await ends(3);
+  expect(told()).toEqual(["done", "failed"]);
+  await one.call("helper_start", { agent: "helper", task: "QUIET work of cx's." });
+  await until(told, (list) => list.length === 3);
+}, 60_000);
+
+it("removes a helper: its work stopped, its scheduled tasks, cards, records and conversation gone, its files and every other helper kept", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "LONG", tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }, { say: "done" }]);
+  const one = cx();
+  const tab = join(cwd, "board", "acct_1", "helpers");
+  const run = String((await one.call("helper_start", { agent: "de-ads", task: "LONG work." })).details["run"]);
+  const other = String((await one.call("helper_start", { agent: "uk-ads", task: "Other." })).details["run"]);
+  await until(() => status(run)["state"], (state) => state === "working");
+  await ended(other);
+  const card = (name: string, agent: string): void => writeFileSync(join(tab, name), `---\nkind: "helper"\nagent: "${agent}"\ntitle: "x"\nface: 0\nstate: "done"\nat: "2026-12-01T00:00:00.000Z"\nrun: "${name}"\n---\n\nx\n`);
+  card("20261201-000000-de-ads-subagent-a.md", "de-ads");
+  card("20261201-000000-uk-ads-subagent-b.md", "uk-ads");
+  // As cx-schedule keeps its tasks and its cards: the card of a task that names no helper says `cx`.
+  const tasks = join(cwd, "board", "acct_1", "background-tasks");
+  mkdirSync(tasks, { recursive: true });
+  const stored: Record<string, unknown>[] = [];
+  const { dataDirOf, tasksFile } = await import(SCHEDULE_READER) as { dataDirOf: (cwd: string, trusted: boolean) => string; tasksFile: (dir: string, session: string) => string };
+  const kept = tasksFile(dataDirOf(cwd, true), "s1");
+  mkdirSync(dirname(kept), { recursive: true });
+  const task = (id: string, runner: string): void => {
+    writeFileSync(join(tasks, `schedule-${id}.md`), `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "x"\nrunner: "${runner}"\n---\n`);
+    stored.push({ id, name: "x", prompt: runner === "cx" && id !== "t-cx" ? "Check the price." : `helper: ${runner}\nCheck.` });
+    writeFileSync(kept, JSON.stringify(stored));
+  };
+  task("t-de", "de-ads");
+  task("t-own", "cx");
+  task("t-cx", "cx");
+  task("t-uk", "uk-ads");
+  mkdirSync(join(cwd, "helpers", "acct_1", "work"), { recursive: true });
+  writeFileSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"), "a");
+  const ctx = { cwd, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "s1" } } as unknown as ExtensionContext;
+  expect(await removeHelper(one.pi, ctx, "de-ads")).toBeUndefined();
+  expect(one.commands).toEqual(["/cron delete t-de"]);
+  // cx's own name is no helper's: every task of the seller's own bears it on its card.
+  mkdirSync(helperDir(rootOf(cwd), helperKey("cx", "acct_1")), { recursive: true });
+  expect(await removeHelper(one.pi, ctx, "cx")).toContain("no helper has it");
+  expect((await one.call("helper_start", { agent: "cx", task: "x" })).content[0]!.text).toContain("no helper has it");
+  expect(one.commands).toHaveLength(1);
+  rmSync(helperDir(rootOf(cwd), helperKey("cx", "acct_1")), { recursive: true });
+  expect(readdirSync(tab).filter((name) => name.includes("de-ads"))).toEqual([]);
+  expect(readdirSync(tab).filter((name) => name.includes("uk-ads")).sort()).toEqual(["20261201-000000-uk-ads-subagent-b.md", "agent-uk-ads.md"]);
+  expect(readdirSync(join(rootOf(cwd), "runs"))).toEqual([other]);
+  expect(readdirSync(join(rootOf(cwd), "helpers"))).toEqual(["uk-ads@acct_1"]);
+  expect(existsSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"))).toBe(true);
+  expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
+  expect(await removeHelper(one.pi, ctx, "lister")).toContain("goes with it");
+}, 30_000);
+
+it("starts no helper of a removed plugin's, by the mark in its own file once the plugin's files are gone, and lists it no more", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ say: "checked" }]);
+  const tab = join(cwd, "board", "acct_1", "helpers");
+  mkdirSync(tab, { recursive: true });
+  const file = (name: string, head = "") => writeFileSync(join(tab, `agent-${name}.md`), `---\nkind: "agent"\nagent: "${name}"\n${head}title: "${name}"\nface: 0\n---\n`);
+  file("buy-box", 'plugin: "@comchatx/cx-featured-offer"\n');
+  file("de-ads");
+  const one = cx();
+  const states: RunState[] = [];
+  one.bus.on(RUN_STATE, (data: RunState) => states.push(data));
+  one.bus.emit(DUE, { version: 1, key: "t1", name: "Guard", prompt: "helper: buy-box\nCheck." });
+  expect(states.at(-1)).toMatchObject({ key: "t1", state: "not-started" });
+  expect(one.sent.at(-1)!.content).toBe(notStarted({ key: "t1", agent: "buy-box", name: "Guard" }, "", { name: "@comchatx/cx-featured-offer", off: false }));
+  expect(existsSync(join(rootOf(cwd), "helpers", "buy-box@acct_1"))).toBe(false);
+  expect((await one.call("helper_start", { agent: "buy-box", task: "x" })).content[0]!.text).toContain("no longer installed");
+  expect((await one.call("helper_status", {})).content[0]!.text).toBe("- de-ads: no work yet\n- helper: no work yet\n- lister: no work yet");
+  expect(one.tools.get("helper_start")!.promptGuidelines.at(-1)).not.toContain("buy-box");
+}, 30_000);
+
+it("tells cx what is so of a task whose helper's plugin was removed, naming no way out; one unknown or switched off reads as before", () => {
+  const job = { key: "t1", agent: "buy-box", name: "Guard" }, name = "@comchatx/cx-featured-offer";
+  expect(notStarted(job, "Any reason.", { name, off: false })).toBe("The scheduled task “Guard” (id t1) did not run: the plugin that brought its helper buy-box, @comchatx/cx-featured-offer, is not installed any more. Whether it comes back is the seller's to say; until then the task only wakes you for nothing.");
+  expect(notStarted(job, "Any reason.", { name, off: true })).toBe("The scheduled task “Guard” (id t1) named the helper buy-box, which was not started: Any reason. The task waits, meeting the same refusal at each due time, until it is paused or changed or the seller switches @comchatx/cx-featured-offer back on.");
+  expect(notStarted(job, "No helper is named buy-box")).toBe("The scheduled task “Guard” (id t1) named the helper buy-box, which was not started: No helper is named buy-box. The task meets the same refusal at each due time until it is paused or changed, or the plugin that brings buy-box is installed or switched back on.");
+});

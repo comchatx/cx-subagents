@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished } from "vitest";
 import { DUE, DUE_STATE, RUN, RUN_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
-import { HELPER_NAME } from "../extensions/helper-files.js";
-import { rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.mjs";
+import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
+import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.mjs";
+import { helperNames, start } from "../extensions/helper-ops.js";
 import { helperRuns, QUESTION } from "../extensions/helper-runs.js";
 import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";
 
@@ -226,6 +227,17 @@ it("goes on on the same card from what its earlier starts took, so a run continu
   }
 });
 
+it("ends, at the first session after an update, the card of a job an older version left paused", () => {
+  const s = session();
+  s.start();
+  s.run("run-1");
+  s.end("run-1", "paused", T0 + 50_000);
+  writeFileSync(join(folderOf(s.root, "run-1"), "job.json"), JSON.stringify({ run: "run-1", agent: "helper", prompt: "x", task: "x" }));
+  s.start();
+  expect(s.card(FILE)).toMatchObject({ state: "stopped", run: "run-1" });
+  expect(readStatus(folderOf(s.root, "run-1"))).toMatchObject({ byUpdate: true });
+});
+
 it("marks off, when a session starts, a card at work whose run's runner is gone, under another boot or by its own end, or whose folder went, and keeps it off", () => {
   const s = session();
   s.start();
@@ -423,9 +435,9 @@ it("tells cx the run of the card a seller's message was written on, read from th
     { role: "user", timestamp: 4, content: `**@Same** from another tab\n\n<board from="待办" card="20261105-093000-subagent-run-old.md"></board>` },
   ]).map((one) => String(one["content"]).split("\n\n").at(-1));
   expect(read).toEqual([
-    "(The card “Same” on the seller's board is helper run run-old.)",
-    "(The card “Same” on the seller's board is helper run run-new.)",
-    "(The card “a *b* @c <i>” on the seller's board is helper run run-odd.)",
+    "(The card “Same” on the seller's board is the helper helper.)",
+    "(The card “Same” on the seller's board is the helper helper.)",
+    "(The card “a *b* @c <i>” on the seller's board is the helper helper.)",
     "**@Same** typed, not from a card",
     `<board from="待办" card="20261105-093000-subagent-run-old.md"></board>`,
   ]);
@@ -552,6 +564,66 @@ it("tells cx which card a helper's question comes from, once a message, so the c
   expect(read()).toBe("(On the seller's board this helper is the card “Rivals”.)");
 });
 
+it("tells cx which helper a message written on a helper's own card means", () => {
+  const s = session();
+  s.start();
+  writeFileSync(join(s.tab, "agent-de-ads.md"), `---\nkind: "agent"\nagent: "de-ads"\ntitle: "德国站广告"\nface: 0\n---\n`);
+  const from = (file: string) => String(s.context([{ role: "user", timestamp: 7, content: `How is it?\n\n<board from="helpers" card="${file}"></board>` }])[0]!["content"]).split("\n\n").at(-1);
+  expect(from("agent-de-ads.md")).toBe("(The card “德国站广告” on the seller's board is the helper de-ads.)");
+});
+
+it("marks a helper's file with the plugin that brings it as work of its starts, and leaves the mark once the plugin is gone", () => {
+  const s = session();
+  const agent = mkdtempSync(join(tmpdir(), "cx-agent-")), pkg = join(agent, "cx-guard"), kept = process.env["PI_CODING_AGENT_DIR"];
+  onTestFinished(() => { if (kept === undefined) delete process.env["PI_CODING_AGENT_DIR"]; else process.env["PI_CODING_AGENT_DIR"] = kept; rmSync(agent, { recursive: true, force: true }); });
+  process.env["PI_CODING_AGENT_DIR"] = agent;
+  mkdirSync(join(pkg, "agents"), { recursive: true });
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "cx-guard", "pi-subagents": { agents: ["./agents"] } }));
+  writeFileSync(join(pkg, "agents", "guard.md"), "---\nname: guard\ndescription: Guards\n---\nGuard.\n");
+  s.start();
+  for (const name of ["guard", "mine"]) writeFileSync(join(s.tab, `agent-${name}.md`), `---\nkind: "agent"\nagent: "${name}"\ntitle: "x"\nface: 0\n---\n`);
+  writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: [pkg] }));
+  s.start();
+  s.run("run-1", { agent: "guard" });
+  s.run("run-2", { agent: "mine" });
+  expect([pluginOf(s.tab, "guard"), pluginOf(s.tab, "mine")]).toEqual(["cx-guard", undefined]);
+  writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: [] }));
+  s.start();
+  s.run("run-3", { agent: "guard" });
+  expect(pluginOf(s.tab, "guard")).toBe("cx-guard");
+});
+
+it("starts no work of a helper named by a plugin that was removed before its first work, its files still there or gone, and lists it no more", () => {
+  const s = session(), agent = mkdtempSync(join(tmpdir(), "cx-agent-")), kept = process.env["PI_CODING_AGENT_DIR"];
+  onTestFinished(() => { if (kept === undefined) delete process.env["PI_CODING_AGENT_DIR"]; else process.env["PI_CODING_AGENT_DIR"] = kept; rmSync(agent, { recursive: true, force: true }); });
+  process.env["PI_CODING_AGENT_DIR"] = agent;
+  const cwd = join(s.root, "..", ".."), pkg = join(cwd, ".pi", "npm", "node_modules", "cx-guard"), settings = join(cwd, ".pi", "settings.json");
+  mkdirSync(join(pkg, "agents"), { recursive: true });
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "cx-guard", "pi-subagents": { agents: ["./agents"] } }));
+  writeFileSync(join(pkg, "agents", "guard.md"), "---\nname: guard\ndescription: Guards\n---\nGuard.\n");
+  writeFileSync(settings, JSON.stringify({ packages: ["npm:cx-guard"] }));
+  s.bus.emit(HELPER_NAME, { agent: "guard", title: { zh: "守护", en: "Guard" } });
+  s.start();
+  expect(helperNames(cwd, "acct_1")).toContain("guard");
+  writeFileSync(settings, JSON.stringify({ packages: [] }));
+  const refused = () => { expect(start({ cwd, agent: "guard", task: "Check.", key: "t1", owner: "acct_1" })).toMatchObject({ ok: false }); expect(helperNames(cwd, "acct_1")).not.toContain("guard"); };
+  refused();
+  rmSync(pkg, { recursive: true });
+  refused();
+});
+
+it("lists a stretch's pieces by their own titles where they have one, and keeps their words whole", async () => {
+  const s = session();
+  s.start();
+  s.run("run-1", { task: "Rivals\nCompare." });
+  const dir = folderOf(s.root, "run-1");
+  put(dir, { kind: "piece", text: "Rivals\nCompare." }, 1);
+  put(dir, { kind: "piece", text: "Check my store.", title: "Buy Box 看护" }, 2);
+  writeStatus(dir, { pieces: 2 });
+  await eventually(() => s.card(FILE)?.pieces, (pieces) => pieces?.length === 2);
+  expect(s.card(FILE)).toMatchObject({ pieces: ["Rivals", "Buy Box 看护"], task: "Rivals\nCompare.\n\nCheck my store." });
+});
+
 it("keeps a helper's steps when it goes on, paused, done or failed, until it lists its steps again", async () => {
   for (const ended of ["done", "failed", "paused"] as const) {
     const s = session();
@@ -664,4 +736,36 @@ it("puts a job that started and ended between two looks on a card named by its t
   const [file, ...more] = s.files();
   expect(more).toEqual([]);
   expect(s.card(file!)).toMatchObject({ run: "run-q", name: "Quick look at the US titles", state: "done" });
+});
+
+it("puts no card on the board for a job that waited and was ended before it started", () => {
+  const s = session();
+  s.start();
+  const dir = folderOf(s.root, "run-w");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "run-w", agent: "pricing", prompt: "Waits behind another" }));
+  writeStatus(dir, { run: "run-w", agent: "pricing", owner: basename(s.person), state: "queued", askedAt: T0 });
+  s.look();
+  writeStatus(dir, { state: "stopped", byUpdate: true, endedAt: T0 + 900 });
+  s.look();
+  expect(s.files()).toEqual([]);
+});
+
+it.each([["new", undefined], ["gone on", 1]])("names both pieces where the board first sees the helper at work with two, a run %s", (_what, earlier) => {
+  const s = session();
+  s.start();
+  const dir = folderOf(s.root, "run-2");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "job.json"), JSON.stringify({ run: "run-2", agent: "helper", task: "First" }));
+  if (earlier === undefined) writeStatus(dir, { run: "run-2", agent: "helper", owner: basename(s.person), state: "queued", askedAt: T0 });
+  else { writeStatus(dir, { run: "run-2", agent: "helper", owner: basename(s.person), state: "working", startedAt: T0, firstAt: T0, pieces: 1 }); s.look(); writeStatus(dir, { state: "paused", endedAt: T0 + 50 }); }
+  s.look();
+  put(dir, { kind: "piece", text: "First" }, 1);
+  put(dir, { kind: "piece", text: "Second" }, 2);
+  writeStatus(dir, { state: "working", startedAt: T0 + 100, firstAt: T0, pieces: 2 });
+  s.look();
+  const working = s.card(s.files()[0]!)?.pieces;
+  writeStatus(dir, { state: "done", endedAt: T0 + 900 });
+  s.look();
+  expect([working, s.card(s.files()[0]!)?.pieces, s.card(s.files()[0]!)?.state]).toEqual([["First", "Second"], ["First", "Second"], "done"]);
 });

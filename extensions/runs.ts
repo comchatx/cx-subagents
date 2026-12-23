@@ -59,6 +59,8 @@ export type Folder = {
 export interface Runs {
   onStarted(listener: (run: RunStarted) => void): void;
   onEnded(listener: (run: RunEnded) => void): void;
+  /** A second piece of work, or a later one, put into a run: every piece in it, first first, by its title where it has one, and its words. */
+  onPieces?(listener: (run: string, pieces: readonly { readonly name: string; readonly text: string }[]) => void): void;
   /** Hands on each tool call the run makes from now; a run followed already is left as it is. */
   follow(run: string, dir: string, heard: (event: ToolEvent) => void): void;
   folder(dir: string, boot: string | undefined): Folder;

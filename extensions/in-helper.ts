@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { writeWhole } from "./helper-line.mjs";
+import { givenAt, NOW, writeWhole } from "./helper-line.mjs";
 
 /** The run's folder, which the runner hands the helper's pi. */
 export const RUN_ENV = "CX_HELPER_RUN";
 /** The tool a helper asks cx with: the name a helper's own words may give it, as the guard's helper does. */
 export const ASK_TOOL = "contact_supervisor";
+/** The length, in tokens, past which a helper's conversation is made short when a stretch of its work has ended. */
+const LONG = 100_000;
 const REASONS = ["need_decision", "interview_request", "progress_update"] as const;
 
 const PARAMS = Type.Object({
@@ -41,11 +43,43 @@ function answered(file: string, signal: AbortSignal | undefined): Promise<string
 }
 
 /**
+ * How many commands the helper runs in the background, by pi-background's own count, told to its runner, which keeps pi open while one
+ * runs. It is told before pi says it has settled, so a helper that only started a command is not ended with it.
+ */
+function tellCommands(pi: ExtensionAPI): void {
+  let told = 0;
+  let tick: NodeJS.Timeout | undefined;
+  const tell = (ctx: ExtensionContext): void => {
+    const count = (globalThis as Record<symbol, unknown>)[Symbol.for("pi-background.running")];
+    const now = typeof count === "function" ? Number(count()) || 0 : 0;
+    if (now === told) return;
+    told = now;
+    ctx.ui.setWidget("cx-helpers.commands", [String(now)]);
+  };
+  pi.on("session_start", (_event, ctx) => { tick = setInterval(() => tell(ctx), 1_000); });
+  pi.on("agent_settled", (_event, ctx) => tell(ctx));
+  pi.on("session_shutdown", () => clearInterval(tick));
+}
+
+/**
+ * A helper's conversation is kept for good, so a long one is made short by pi's own compaction, once its work is said and before its runner
+ * hears of the end. Words that come meanwhile wait in pi's queue. One that cannot be made short stays as it is until the next stretch's end.
+ */
+function keepShort(pi: ExtensionAPI): void {
+  pi.on("agent_settled", async (event, ctx) => {
+    if (event.aborted || (ctx.getContextUsage()?.tokens ?? 0) <= LONG) return;
+    await new Promise<void>((done) => ctx.compact({ onComplete: () => done(), onError: () => done() }));
+  });
+}
+
+/**
  * Inside a helper alone: `contact_supervisor` asks cx. A decision or an interview waits for cx's answer, which comes back as the tool's
  * result; a progress note is handed on and the helper goes on. The question is a file in the run's `asks/`, the answer one beside it.
  */
 export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env[RUN_ENV]): void {
   if (dir === undefined || dir === "") return;
+  tellCommands(pi);
+  keepShort(pi);
   pi.registerTool({
     name: ASK_TOOL,
     label: "Ask cx",
@@ -61,7 +95,7 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
       if (params.reason === "progress_update") return { content: [{ type: "text", text: "cx was told." }], details: { asked: n, reason: params.reason } };
       const answer = await answered(join(asks, `${n}.answer.json`), signal);
       if (answer === undefined) throw new Error("The question was withdrawn before cx answered.");
-      return { content: [{ type: "text", text: `**cx's answer:**\n${answer}` }], details: { asked: n, reason: params.reason, ...(params.reason === "interview_request" ? structured(answer) : {}) } };
+      return { content: [{ type: "text", text: `${givenAt()}\n\n**cx's answer:**\n${answer}\n\n${NOW}` }], details: { asked: n, reason: params.reason, ...(params.reason === "interview_request" ? structured(answer) : {}) } };
     },
   });
 }

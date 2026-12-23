@@ -218,13 +218,13 @@ it("draws a helper's scheduled tasks on its card as the 后台任务 page draws 
     .toEqual(["定时任务", [["card", "每天守护 Buy Box"], ["card", "周报"]]]);
   // A copy is no job and no helper: the folded line counts the one finished job, the list holds it alone, and the task with no helper stands no card up.
   expect(helperCards(p.document)).toEqual([["Buy Box 帮手", [["守护 B0A", "working", "正在处理"]], "已完成 1 项"]]);
-  // Its keys are the card's own, under the card's prefix; a run pressed while the helper works is said queued.
+  // Its keys are the card's own, under the card's prefix; a run pressed while the helper works is said running, as it goes in at once.
   const run = block()!.querySelector('[data-act="tk-run"]') as unknown as Press;
   run.click();
   await settle();
   expect(p.called).toEqual(["cron run t1"]);
   await new Promise((done) => setTimeout(done, 80));
-  expect(p.document.getElementById("said")?.textContent).toBe("排队中");
+  expect(p.document.getElementById("said")?.textContent).toBe("正在运行");
   (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
   await settle();
   expect([...p.document.querySelectorAll(".hc-all .hc-run")].map((one) => one.id)).toEqual(["b-subagent-2.md"]);
@@ -901,4 +901,21 @@ it("a read begun before a task row's press was refused leaves the line under it,
   p.store.set(file, { text, modified: (p.store.get(file)?.modified ?? 0) + 1 });
   await p.hear("files");
   expect(bad(row())).toBeNull();
+});
+
+it("names each piece of work a helper was given in one stretch: at work, in its list, and in the piece's own view", async () => {
+  const words = ["看一遍价格", "把托盘调价", "看库存"];
+  const both = { agent: "pricing", name: words[0]!, pieces: words, task: words.join("\n\n") };
+  const p = page([card("a-subagent-1.md", both), card("b-subagent-2.md", { agent: "pricing", name: "一件", state: "done", at: T0 - 9, ended: T0, took: 9 })]);
+  await settle();
+  const names = (file: string) => [...p.document.getElementById(file)!.querySelectorAll(".hc-name, .hc-run-name")].map((one) => one.textContent);
+  expect(names("a-subagent-1.md")).toEqual(words);
+  await p.change(card("a-subagent-1.md", { ...both, state: "done", ended: T0 + 60_000, took: 60 }));
+  (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+  expect(names("a-subagent-1.md")).toEqual(words);
+  expect(names("b-subagent-2.md")).toEqual(["一件"]);
+  const row = p.document.getElementById("a-subagent-1.md")!.querySelector('[data-act="open"]')!;
+  expect(row.getAttribute("aria-labelledby")!.split(" ").map((id) => p.document.getElementById(id)?.textContent).join("")).toBe(words.join(""));
+  (row as unknown as Press).click();
+  expect(names("a-subagent-1.md")).toEqual(words);
 });

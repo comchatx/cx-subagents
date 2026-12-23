@@ -51,7 +51,6 @@ async function boxWith(script: (body: Body, last: string) => { role: string; ans
 }
 
 it("gives a new helper a folder of its own under the person's, which its files land in, its continuation finds, and the seller's plugins load beside", async () => {
-  let run: string | undefined;
   const { box, model, tenant, tab } = await boxWith((body, last) => {
     const asked = firstUser(body);
     if (asked.includes("FOLDER-TASK")) {
@@ -62,14 +61,13 @@ it("gives a new helper a folder of its own under the person's, which its files l
       return { role: "helper", answer: tool("write", { path: `${folder}/draft.md`, content: "FIRST-RUN-DRAFT" }) };
     }
     if (last.includes("ended:") && last.includes("HELPER-AGAIN-DONE")) return { role: "parent", answer: text("PARENT-AGAIN-NOTED") };
-    if (last.includes("ended:")) return { role: "parent", answer: tool("helper_message", { run: run!, message: "AGAIN-TASK: read your draft back." }) };
-    if (last.startsWith("[helper_start]")) { run ??= /helper run (\S+) \(helper\)/i.exec(last)?.[1]; return { role: "parent", answer: text("PARENT-HANDED") }; }
+    if (last.includes("ended:")) return { role: "parent", answer: tool("helper_message", { agent: "helper", message: "AGAIN-TASK: read your draft back." }) };
+    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     if (last.startsWith("[helper_")) return { role: "parent", answer: text("PARENT-NOTED") };
     return { role: "parent", answer: tool("helper_start", { agent: "helper", task: "FOLDER-TASK: draft the title." }) };
   });
   box.prompt("Draft the title.");
   const [first] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 90_000);
-  expect(run).toBe(first!.run);
   const helper = model.asked.find((one) => one.role === "helper")!;
   const folder = folderIn(helper.last)!;
   expect(folder).toMatch(new RegExp(`^${FOLDERS}/${PERSON}/\\d{8}-\\d{6}$`));
@@ -115,11 +113,11 @@ it("tells a helper whose task names a place that the place wins, and the result 
   expect(existsSync(join(tenant, folder))).toBe(true);
 }, 180_000);
 
-it("tells each of two jobs for the helper once of a folder of its own, the second at its own start after the first", async () => {
+it("tells each of two helpers once of a folder of its own", async () => {
   const { box, model, tenant } = await boxWith((body, last) => {
     const asked = firstUser(body);
     if (asked.includes("HELPER-ONE") || asked.includes("HELPER-TWO")) return { role: asked.includes("HELPER-ONE") ? "one" : "two", answer: text("CHILD-DONE") };
-    if (last.includes("Start both.")) return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_start", args: { task: "HELPER-ONE: price A." } } }, { functionCall: { name: "helper_start", args: { task: "HELPER-TWO: price B." } } }] } };
+    if (last.includes("Start both.")) return { role: "parent", answer: { parts: [{ functionCall: { name: "helper_start", args: { agent: "one", task: "HELPER-ONE: price A." } } }, { functionCall: { name: "helper_start", args: { agent: "two", task: "HELPER-TWO: price B." } } }] } };
     return { role: "parent", answer: text("PARENT-NOTED") };
   });
   box.prompt("Start both.");

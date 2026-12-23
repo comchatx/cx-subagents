@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { copyTasks, ensureHelper, faceOf, factsOf, GENERAL_TITLE, helperFaces, helpersIn, SCHEDULE_TAB, type TaskReader } from "../extensions/helper-files.js";
+import { copyTasks, ensureHelper, faceOf, factsOf, GENERAL_TITLE, helperFaces, helpersIn, pluginOf, SCHEDULE_TAB, type TaskReader } from "../extensions/helper-files.js";
 
 const scratches: string[] = [];
 afterEach(() => { for (const one of scratches.splice(0)) rmSync(one, { recursive: true, force: true }); });
@@ -108,4 +108,19 @@ it("writes the name a helper's package gives it into a new file, and into one it
     expect(ensureHelper(p.tab, "mine", () => 9, 0, title)).toBe(6);
     expect(readFileSync(join(p.tab, "agent-mine.md"), "utf8")).toBe(file);
   }
+});
+
+it("marks a helper's file with the plugin that brings it, in a new file and in one that stands, and changes nothing else", () => {
+  const p = person(), title = { zh: "看护", en: "Guard" };
+  ensureHelper(p.tab, "buy-box", () => 2, 0, title, "@comchatx/cx-featured-offer");
+  expect(pluginOf(p.tab, "buy-box")).toBe("@comchatx/cx-featured-offer");
+  const stood = `---\nkind: "agent"\nagent: "mine"\ntitle: "My own"\nface: 6\n---\nplugin: "not-a-mark"\n`;
+  writeFileSync(join(p.tab, "agent-mine.md"), stood);
+  expect(pluginOf(p.tab, "mine")).toBeUndefined();
+  ensureHelper(p.tab, "mine", () => 9, 0, undefined, "a-plugin");
+  expect(readFileSync(join(p.tab, "agent-mine.md"), "utf8")).toBe(stood.replace('agent: "mine"\n', 'agent: "mine"\nplugin: "a-plugin"\n'));
+  ensureHelper(p.tab, "mine", () => 9, 0, title, "b-plugin");
+  expect(pluginOf(p.tab, "mine")).toBe("b-plugin");
+  ensureHelper(p.tab, "mine", () => 9, 0);
+  expect(pluginOf(p.tab, "mine")).toBe("b-plugin");
 });

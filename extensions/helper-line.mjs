@@ -1,5 +1,8 @@
-// A helper's runs and its line, as files: one folder a run under `.pi/cx-helpers/runs/`, and one claim a helper at work under
-// `.pi/cx-helpers/at-work/`. Plain JavaScript, as the runner is: Node strips no types from a file under `node_modules`, where a plugin lies.
+// The helpers' records, as files under `.pi/cx-helpers/`. `helpers/<helper>/` holds one helper's lasting conversation, for one person;
+// `runs/<run>/` one stretch of its work, from its start to its rest, with the pieces of work put into it; `at-work/<helper>` the claim of the
+// stretch at work. A piece is one file, in a run's `inbox/` until its runner takes it to `pieces/`: it only ever moves by a rename, which one
+// of two that try does, so it is lost at no step and sent once. Plain JavaScript, as the runner is: Node strips no types from a file under
+// `node_modules`, where a plugin lies.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,10 +12,17 @@ import { fileURLToPath } from "node:url";
 export const rootOf = (cwd) => join(cwd, ".pi", "cx-helpers");
 export const runDir = (root, run) => join(root, "runs", run);
 const claimDir = (root, agent) => join(root, "at-work", agent);
+/** A helper's name in its folder and its claim: the helper of one person, whose pi opened it. */
+export const helperKey = (agent, owner) => `${agent}@${owner}`;
+export const helperDir = (root, key) => join(root, "helpers", key);
+/** What goes with every piece, message and answer to a helper that has worked before: it cannot see that a file it read has changed since. */
+export const NOW = "Any file you read earlier in this conversation may have been changed since, the seller's Instructions and every other file that holds their words among them: what holds is what the file says now, so read it again before you go by it.";
+/** The time, which a helper has no other sight of: it opens every piece, message and answer, and is taken as it is handed over, however long it waited. */
+export const givenAt = () => `Given to you at ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC.`;
 /** The runner each run is, a detached process of its own. */
 export const RUNNER = fileURLToPath(new URL("./helper-runner.mjs", import.meta.url));
 
-/** States of a run's `status.json`: in its helper's line, at work, or ended one way or another; `off` where the computer stopped under it. */
+/** States of a run's `status.json`: its runner starting, at work, or ended one way or another; `off` where the computer stopped under it. */
 export const AT_WORK = new Set(["queued", "working"]);
 
 const readJson = (file) => { try { const value = JSON.parse(readFileSync(file, "utf8")); return typeof value === "object" && value !== null ? value : undefined; } catch { return undefined; } };
@@ -49,12 +59,12 @@ export function newRun(now = Date.now()) {
 export function holder(root, agent) {
   try { return readFileSync(join(claimDir(root, agent), "run"), "utf8").trim() || undefined; } catch { return undefined; }
 }
-/** Takes the helper for a run: of two that try at once, exactly one does, as a folder is made by one alone. */
-export function claim(root, agent, run) {
-  mkdirSync(join(root, "at-work"), { recursive: true });
-  try { mkdirSync(claimDir(root, agent)); } catch { return false; }
-  writeFileSync(join(claimDir(root, agent), "run"), run);
-  return true;
+/** Takes the helper for a run: of two that try at once, exactly one does, as a claim comes whole by a rename and none goes over another. */
+export function claim(root, key, run) {
+  const temp = join(root, "at-work", `.${run}.${process.pid}.${Math.random().toString(36).slice(2)}`);
+  mkdirSync(temp, { recursive: true });
+  writeFileSync(join(temp, "run"), run);
+  try { renameSync(temp, claimDir(root, key)); return true; } catch { rmSync(temp, { recursive: true, force: true }); return false; }
 }
 /** Lets the helper go, where this run holds it. */
 export function release(root, agent, run) {
@@ -65,13 +75,33 @@ export function release(root, agent, run) {
 export function runs(root) {
   try { return readdirSync(join(root, "runs")).filter((name) => !name.startsWith(".")).sort(); } catch { return []; }
 }
-/** The helper's line: its runs waiting their turn, first asked first; one it has taken and whose runner is starting is not in it. */
-export function line(root, agent) {
-  const taken = holder(root, agent);
-  return runs(root).flatMap((run) => {
-    const status = readStatus(runDir(root, run));
-    return status?.state === "queued" && status.agent === agent && run !== taken ? [{ run, askedAt: typeof status.askedAt === "number" ? status.askedAt : 0 }] : [];
-  }).sort((a, b) => a.askedAt - b.askedAt || (a.run < b.run ? -1 : 1)).map((one) => one.run);
+/** A folder's `.json` files, first written first, each read; one that does not read is left. */
+export function items(folder) {
+  let names;
+  try { names = readdirSync(folder).filter((name) => name.endsWith(".json")).sort(); } catch { return []; }
+  return names.flatMap((name) => { const one = readJson(join(folder, name)); return one === undefined ? [] : [{ ...one, name }]; });
+}
+/** One thing put into a run's inbox: a `piece` of work, a `message`, a `pause` or a `stop`. */
+export function put(dir, one, at = Date.now()) {
+  mkdirSync(join(dir, "inbox"), { recursive: true });
+  writeWhole(join(dir, "inbox", `${at}-${Math.random().toString(36).slice(2, 8)}.json`), JSON.stringify({ at, ...one }));
+}
+/** The pieces of work a run was given, first first. */
+export const pieces = (dir) => [...items(join(dir, "pieces")), ...items(join(dir, "inbox"))].filter((one) => one.kind === "piece");
+/** One file moved between two runs' folders, or not where another took it first. */
+export function move(from, to, name) {
+  mkdirSync(to, { recursive: true });
+  try { renameSync(join(from, name), join(to, name)); return true; } catch { return false; }
+}
+const words = (dir) => items(join(dir, "inbox")).filter((one) => one.kind === "piece" || one.kind === "message");
+const hand = (from, to) => { for (const one of words(from)) move(join(from, "inbox"), join(to, "inbox"), one.name); };
+
+/** The folder of the conversation a run goes on, and its session's id: written once, so a helper made again under a removed one's name has a new one. */
+export function conversation(dir, job) {
+  const own = helperDir(join(dir, "..", ".."), job.helper);
+  mkdirSync(own, { recursive: true });
+  try { writeFileSync(join(own, "id"), job.run, { flag: "wx" }); } catch { /* it has one */ }
+  return { folder: join(own, "session"), id: readFileSync(join(own, "id"), "utf8").trim() };
 }
 
 /** Starts a run's runner, detached in a group of its own, so it outlives whoever started it. */
@@ -87,39 +117,101 @@ export function cut(status, boot) {
 }
 
 /**
- * Whether the run holding the helper is gone: its runner not alive, or alive under another boot of the computer. Such a run, still at
- * work by its status, is marked `off`, and the helper let go.
+ * The pieces a cut or paused run's runner had taken and pi had not read, back in its inbox: a piece was read where the conversation holds
+ * its words since it came. One that pi reads as other words, as a `/skill` command, cannot be told so and would be sent again.
  */
-export function clearStale(root, agent, boot = bootId()) {
-  const run = holder(root, agent);
+export function giveBack(dir, job) {
+  const taken = items(join(dir, "pieces"));
+  if (taken.length === 0) return;
+  const { folder } = conversation(dir, job);
+  const read = [];
+  for (const name of existsSync(folder) ? readdirSync(folder).filter((one) => one.endsWith(".jsonl")) : []) {
+    for (const row of readFileSync(join(folder, name), "utf8").split("\n")) {
+      if (!row.includes('"role":"user"')) continue;
+      let entry;
+      try { entry = JSON.parse(row); } catch { continue; }
+      if (entry.message?.role === "user") read.push({ at: Date.parse(entry.timestamp), text: `\n\n${textOf(entry.message.content)}` });
+    }
+  }
+  for (const one of taken) {
+    // Words pi handed back as it settled went on together, a blank line between them.
+    const there = read.find((each) => each.at >= one.at && each.text.includes(`\n\n${one.text}`));
+    if (there === undefined) move(join(dir, "pieces"), join(dir, "inbox"), one.name); else there.text = there.text.replace(`\n\n${one.text}`, () => "");
+  }
+}
+export const textOf = (content) => (typeof content === "string" ? content : (Array.isArray(content) ? content : []).filter((part) => part?.type === "text").map((part) => part.text).join(""));
+
+/** Whether the run holding the helper is gone, as `cut` says. Such a run is marked `off`, and the helper let go. */
+export function clearStale(root, key, boot = bootId()) {
+  const run = holder(root, key);
   if (run === undefined) return;
   const dir = runDir(root, run);
   const status = readStatus(dir);
-  // Claimed and not yet at work: gone only where its runner was started and is no longer alive. The run stays in the line.
+  // Claimed and not yet at work: gone only where its runner was started and is no longer alive. The run is started again.
   if (status?.state === "queued") {
     let started;
-    try { started = readFileSync(join(claimDir(root, agent), "pid"), "utf8").trim().split(" "); } catch { return; }
-    if (!alive(Number(started[0])) || (boot !== undefined && started[1] !== undefined && started[1] !== boot)) release(root, agent, run);
+    try { started = readFileSync(join(claimDir(root, key), "pid"), "utf8").trim().split(" "); } catch { return; }
+    if (!alive(Number(started[0])) || (boot !== undefined && started[1] !== undefined && started[1] !== boot)) release(root, key, run);
     return;
   }
   const gone = status === undefined || !AT_WORK.has(status.state) || cut(status, boot);
   if (!gone) return;
-  if (status !== undefined && AT_WORK.has(status.state)) writeStatus(dir, { state: "off", pid: null });
-  release(root, agent, run);
+  if (status !== undefined && AT_WORK.has(status.state)) { giveBack(dir, readJob(dir)); writeStatus(dir, { state: "off", pid: null }); }
+  release(root, key, run);
 }
 
-/** Each helper whose run was cut under it, as by a stop of the computer, let go, its run marked off, and the next in its line started. */
+/** Starts a run whose helper is free; one whose helper is at work goes into the stretch there. Answers the run its work is in. A claim naming no run is what a cut left of one let go. */
+export function place(root, run) {
+  const dir = runDir(root, run);
+  const key = readJob(dir).helper;
+  for (;;) {
+    clearStale(root, key);
+    if (claim(root, key, run)) {
+      writeFileSync(join(claimDir(root, key), "pid"), `${spawnRunner(root, run)} ${bootId() ?? ""}`.trim());
+      return run;
+    }
+    const there = holder(root, key);
+    if (there === run) return run;
+    if (there === undefined) { release(root, key, run); continue; }
+    hand(dir, runDir(root, there));
+    if (readStatus(dir)?.firstAt === undefined) rmSync(dir, { recursive: true, force: true });
+    return carry(root, there) ?? there;
+  }
+}
+
+/** Words that reached a run as it ended start its helper's next stretch; a paused one keeps them until it goes on. Answers that run. */
+export function carry(root, run) {
+  const dir = runDir(root, run);
+  const job = readJob(dir), status = readStatus(dir), first = words(dir)[0];
+  if (job === undefined || first === undefined || status === undefined || AT_WORK.has(status.state) || status.state === "paused") return undefined;
+  const next = make(root, { ...job, fork: undefined, task: first.text, title: first.title }, status.owner, (own) => hand(dir, own));
+  if (words(runDir(root, next)).length > 0) return place(root, next);
+  // Another who looked at the same moment took them.
+  rmSync(runDir(root, next), { recursive: true, force: true });
+  return undefined;
+}
+
+/** A run's folder made, `fill` putting its first piece in: until then it is empty, and nobody starts it. */
+export function make(root, job, owner, fill) {
+  const run = newRun(), dir = runDir(root, run);
+  mkdirSync(dir, { recursive: true });
+  writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, run }));
+  writeStatus(dir, { run, agent: job.agent, owner, state: "queued", askedAt: Date.now() });
+  fill(dir);
+  return run;
+}
+
+/** At a session's start: helpers whose run was cut let go, and each run not started and all words left in an ended one sent on their way. A run of no `helper`, as an older version left, is nobody's to start. */
 export function settle(root, boot = bootId()) {
-  let agents;
-  try { agents = readdirSync(join(root, "at-work")); } catch { return; }
-  for (const agent of agents) { clearStale(root, agent, boot); startNext(root, agent); }
-}
-
-/** The first of the helper's line started, where the helper is free; it stays first otherwise. Answers the run started. */
-export function startNext(root, agent) {
-  const first = line(root, agent)[0];
-  if (first === undefined || !claim(root, agent, first)) return undefined;
-  // A run claimed is one whose line moved on: its status still says queued, until its runner says it works.
-  writeFileSync(join(claimDir(root, agent), "pid"), `${spawnRunner(root, first)} ${bootId() ?? ""}`.trim());
-  return first;
+  let keys = [];
+  try { keys = readdirSync(join(root, "at-work")).filter((key) => !key.startsWith(".") && key.includes("@")); } catch { /* none at work */ }
+  for (const key of keys) clearStale(root, key, boot);
+  const held = new Set(keys.map((key) => holder(root, key)));
+  for (const run of runs(root)) {
+    const dir = runDir(root, run);
+    if (readJob(dir)?.helper === undefined) continue;
+    const status = readStatus(dir);
+    if (status?.state !== "queued") carry(root, run);
+    else if (!held.has(run) && words(dir).length > 0) place(root, run);
+  }
 }

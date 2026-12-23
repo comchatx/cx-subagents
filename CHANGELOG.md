@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.22.0
+
+- A helper is one lasting conversation for the person whose cx made it. New work goes into it, at once where the helper is at work, and pi hands it over after the step it is in; nothing waits in a line. A scheduled task that comes due goes in the same way.
+- A helper given more work while it works shows each piece's name on its card, in its list and in the piece's own view.
+- cx makes a helper by handing work to a name no helper has. There is no general helper on a new computer; one that is there stays as any other helper.
+- A helper stays at work while a command it started in the background runs, and the command's end goes into its conversation.
+- With each new piece of work, a helper is told that files it read before may have changed, so what the seller changes in their Instructions holds from then on.
+- A helper's conversation is made short by pi's own compaction when a stretch of work has ended and it is longer than 100,000 tokens.
+- cx names a helper, not a run: its tools take the helper's name, and what it reads bears no run's id. `helper_status` lists every helper, and cx is told the names at each session's start.
+- A pause keeps every piece of work that waited, and cx's words after it go to the question that is open.
+- Due scheduled work that ends with nothing to say gives cx no turn.
+- What you write in a helper's Instructions reaches every helper, not the Buy Box one alone. For a helper that is to go on working, cx writes there what you asked for and the limits you set.
+- When a plugin is gone, its helper takes no more scheduled work, and cx no longer lists it.
+- The scheduled tasks on a helper's card are drawn as cx-schedule 0.14.0 draws them: a run you stopped reads 已停止 / Stopped, no longer 失败 / Failed.
+- A helper whose answer ran out before it was finished is said to have failed, no longer to be done.
+- A task that comes due while its helper is paused leaves nothing on its row.
+- A message you send from a helper's card tells cx which helper it is. A scheduled task's piece of work is listed by the task's own name.
+- A helper can be removed by a command, `/cx-subagents remove <name>`, with its scheduled tasks and cards.
+- A job an earlier version left waiting or paused is stopped by the update, and cx tells you once; ask again for what you still want. Finished jobs stay, and scheduled tasks go on at their next time.
+- The skill's description is in English throughout, so the Plugins page draws it.
+
 ## 0.21.0
 
 - Installing cx Helpers installs the board with it: `@comchatx/cx-board` is a required build. A helper on a computer that has no board goes on working as before.

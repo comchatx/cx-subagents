@@ -308,7 +308,7 @@
       if (facts.kind !== "helper" || !Number.isFinite(at)) return undefined;
       const steps = Array.isArray(facts.steps) ? facts.steps.filter((one) => typeof one?.words === "string" && one.words !== "" && ["done", "now", "todo"].includes(one.state)) : [];
       const list = (value) => (Array.isArray(value) ? value.filter((one) => typeof one === "string" && one !== "") : []);
-      return pressedAs({ file, raw, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
+      return pressedAs({ file, raw, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), pieces: list(facts.pieces), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
     }
     /**
      * A helper's file read (`agent-<name>.md`): its name and face in its head, the seller's instruction under it, a line a rule. The package
@@ -696,15 +696,17 @@
       const note = notes.has(one.file) && !says && h("p", { class: "hc-note" }, w().sent);
       const bad = badLine(one);
       const box = says && sayBox(one);
+      // Work given to a helper at work goes into the same stretch: its name stands under the first piece's.
+      const more = one.pieces.length > 1 && h("span", { class: "hc-part", id: `${one.file}-more` }, one.pieces.slice(1).map((name) => h("span", { class: "hc-run-name", dir: "auto", title: name }, name)));
       const label = naming.has(one.file) ? { "aria-label": one.name } : { "aria-labelledby": mode === "view" ? "whole-name" : `${one.file}-name` };
       if (mode === "row") {
         return h("li", { class: "hc-card hc-run", id: one.file, "data-state": one.state },
-          h("div", { class: "hc-top" }, h("button", { type: "button", class: "hc-open", "data-act": "open", "aria-labelledby": `${one.file}-name`, "aria-describedby": `${one.file}-now`, onclick: () => openJob(one) }, h("span", { class: "hc-run-name", id: `${one.file}-name`, dir: "auto", title: one.name }, one.name), now), acts),
+          h("div", { class: "hc-top" }, h("button", { type: "button", class: "hc-open", "data-act": "open", "aria-labelledby": `${one.file}-name ${one.file}-more`, "aria-describedby": `${one.file}-now`, onclick: () => openJob(one) }, h("span", { class: "hc-run-name", id: `${one.file}-name`, dir: "auto", title: one.name }, one.name), more, now), acts),
           ask, bad, box, note);
       }
       const top = h("div", { class: "hc-top" }, nameOf(one, mode), acts);
-      if (mode === "view") return h("article", { class: "hc-card hc-whole", id: one.file, "data-state": one.state, ...label }, h("div", { class: "hc-head" }, face({ face: helperOf(one).face, state: one.state }), h("div", { class: "hc-id" }, top, now)), ask, bad, stepsOf(one), wholeLists(one), box, note);
-      return h("section", { class: "hc-card hc-job", id: one.file, "data-state": one.state, ...label }, top, now, ask, bad, stepsOf(one), lists(one), box, note);
+      if (mode === "view") return h("article", { class: "hc-card hc-whole", id: one.file, "data-state": one.state, ...label }, h("div", { class: "hc-head" }, face({ face: helperOf(one).face, state: one.state }), h("div", { class: "hc-id" }, top, more, now)), ask, bad, stepsOf(one), wholeLists(one), box, note);
+      return h("section", { class: "hc-card hc-job", id: one.file, "data-state": one.state, ...label }, top, more, now, ask, bad, stepsOf(one), lists(one), box, note);
     }
     /** The line under a job whose last press did not go through, in the task rows' form (`.tk-bad`): an alert once, then drawn plain. */
     function badLine(one) {
@@ -762,15 +764,15 @@
       none: (one) => document.getElementById(`helper-${one.runner}`)?.querySelector("[data-act]") ?? null });
     /** A helper's 「定时任务」: the tasks whose `runner` is this helper, as the 后台任务 page lists them, under the card's own heading. */
     const tasksOf = (agent) => [...tkTasks.values()].filter((one) => one.runner === agent && !tkGone.has(one.file));
-    function tkBlock(helper, busy) {
-      const shown = tasksOf(helper.agent).map((one) => rows.shown(one, busy));
+    function tkBlock(helper) {
+      const shown = tasksOf(helper.agent).map((one) => rows.shown(one));
       if (shown.length === 0) return null;
       const id = `tasks-${helper.agent}`;
       return h("section", { class: "hc-tasks", "aria-labelledby": id },
         h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, rows.words().schedule)),
         // On another package's page the card says when its tasks run, in the words signed for it; the 帮手 page does not.
         tab !== undefined && h("p", { class: "hc-note" }, w().tasksLine),
-        h("ul", { class: "bp-rows" }, rows.sorted(shown).map((one) => rows.row(one, busy))));
+        h("ul", { class: "bp-rows" }, rows.sorted(shown).map((one) => rows.row(one))));
     }
 
 
@@ -786,7 +788,7 @@
       return h("li", {}, h("article", { class: "entry hc-helper", id, "data-agent": helper.agent, "data-state": jobs.some((one) => one.state === "working") ? "working" : going.length > 0 ? "going" : "rest", "aria-labelledby": `${id}-name` },
         h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" }, h("div", { class: "hc-top" }, h("h3", { class: "hc-name", id: `${id}-name`, dir: "auto" }, nameOf_(helper))))),
         rulesPart(helper),
-        tkBlock(helper, going.length > 0),
+        tkBlock(helper),
         going.length > 0 && h("div", { class: "hc-going" }, going.map((one) => job(one, "open"))),
         past.length + later > 0 && h("div", { class: "hc-ended" }, h("button", { type: "button", class: "hc-quiet", "data-act": "jobs", onclick: () => openList(helper.agent) }, h("span", {}, w().ended(done, past.length + later - done)), turn()))));
     }

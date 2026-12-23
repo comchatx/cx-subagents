@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, watch, type FSWatcher } from 
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { personDir } from "./board-cards.js";
-import { cut, readJob, readStatus, rootOf } from "./helper-line.mjs";
+import { cut, pieces, readJob, readStatus, rootOf } from "./helper-line.mjs";
 import { message, pause, stop } from "./helper-ops.js";
 import type { EndState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";
@@ -79,6 +79,7 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
 export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void } {
   const started: ((run: RunStarted) => void)[] = [];
   const ended: ((run: RunEnded) => void)[] = [];
+  const given: Parameters<NonNullable<Runs["onPieces"]>>[0][] = [];
   const followers = new Map<string, Follower>();
   let cwd: string | undefined;
 
@@ -93,19 +94,19 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
         continues: (now.firstAt ?? now.startedAt) < now.startedAt || before !== undefined ? run : undefined,
       };
       for (const listener of started) listener(one);
-      if (!quick) return;
     }
+    if ((now.pieces ?? 0) > 1 && now.pieces !== before?.pieces) for (const listener of given) listener(run, pieces(dir).map((one: { title?: unknown; text?: unknown }) => ({ name: String(one.title ?? one.text), text: String(one.text) })));
     // An end seen as it comes: one that came while no session looked is the session start's (`folder`). The computer's stop under a run
-    // is marked `off` with no time of its own.
+    // is marked `off` with no time of its own. A run that never started has no card to end.
     const off = now.state === "off" && before?.state !== "off";
-    if (before === undefined || !(off || (ENDS.has(String(now.state)) && now.endedAt !== undefined && (now.endedAt !== before.endedAt || now.state !== before.state)))) return;
+    if (before === undefined || now.startedAt === undefined || !(off || (ENDS.has(String(now.state)) && now.endedAt !== undefined && (now.endedAt !== before.endedAt || now.state !== before.state)))) return;
     const at = now.endedAt ?? Date.now();
     followers.get(run)?.read();
     followers.get(run)?.stop();
     followers.delete(run);
     const end: RunEnded = {
       run, state: now.state as EndState | "off", agent: now.agent, at, dir,
-      span: now.startedAt === undefined ? undefined : at - now.startedAt,
+      span: at - now.startedAt,
       reports: now.state === "done" && now.result !== undefined ? [join(dir, now.result)] : [],
     };
     for (const listener of ended) listener(end);
@@ -117,6 +118,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
   return {
     look: () => watcher.look(),
     onStarted: (listener) => { started.push(listener); },
+    onPieces: (listener) => { given.push(listener); },
     onEnded: (listener) => { ended.push(listener); },
     follow: (run, dir, heard) => {
       if (followers.has(run)) return;

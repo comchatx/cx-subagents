@@ -7,16 +7,19 @@ export type Status = {
   readonly run?: string;
   readonly agent?: string;
   readonly owner?: string;
-  readonly key?: string;
   readonly state?: string;
   readonly askedAt?: number;
   readonly firstAt?: number;
   readonly startedAt?: number;
   readonly endedAt?: number;
   readonly ran?: number;
+  /** How many pieces of work its helper was given. */
+  readonly pieces?: number;
   readonly pid?: number;
   readonly boot?: string;
   readonly error?: string;
+  readonly silent?: boolean;
+  readonly byUpdate?: boolean;
   readonly result?: string;
   readonly open?: { readonly tool?: string; readonly since?: number };
 };
