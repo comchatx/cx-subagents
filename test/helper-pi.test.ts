@@ -274,7 +274,7 @@ it("tells cx a helper's structured interview with no words of its own, its quest
 for (const [kind, words, helper, file] of [
   ["end", "HELPER-RESULT-77", text("HELPER-RESULT-77"), "result.md"],
   ["question", "HELPER-ASKS-88", tool("contact_supervisor", { reason: "need_decision", message: "HELPER-ASKS-88: with shipping?" }), "asks/1.json"],
-] as const) for (const how of ["a Stop", "a switch-off"] as const) {
+] as const) for (const how of ["a Stop", "a restart of cx's pi", "a switch-off"] as const) {
   it(`has a helper's ${kind} that waits behind cx's work in the conversation once after ${how}`, async () => {
     const { model, box } = await boxWith((body, last) => {
       if (firstUser(body).includes(TASK)) return { role: "helper", answer: helper };
@@ -297,9 +297,14 @@ for (const [kind, words, helper, file] of [
       await new Promise((done) => setTimeout(done, 3_000));
       expect([held(), asked()]).toEqual([0, before]);
     } else {
-      await box.kill();
+      await (how === "a switch-off" ? box.cut() : box.kill());
       box.start();
       await box.until(said("PARENT-READ"), 30_000);
+      // Nobody listens for the answer any more: the question comes in the one message that says the work was cut.
+      if (how === "a switch-off" && kind === "question") {
+        expect(ends(box)).toHaveLength(1);
+        for (const part of ["ended: cx 的电脑关机，已中断.", "It no longer waits for an answer:\\nHELPER-ASKS-88: with shipping?"]) expect(ends(box)[0]).toContain(part);
+      }
     }
     box.prompt("What next?");
     await box.until(said("PARENT-NEXT"), 30_000);

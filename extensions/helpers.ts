@@ -80,7 +80,10 @@ export function endWords(status: Status, dir: string): string {
   if (status.result !== undefined) { try { result = readFileSync(join(dir, status.result), "utf8").trim(); } catch { /* none */ } }
   if (result.length > RESULT_MAX) result = `${result.slice(0, RESULT_MAX)}…\n(The whole is in ${join(dir, status.result ?? "")}.)`;
   const why = status.byUpdate === true ? "\nStopped by an update. Ask again if you still want it." : status.state === "failed" && status.error !== undefined ? `\n${status.error}` : "";
-  return `${status.agent ?? GENERAL} ended: ${state}.${why}${result === "" ? "" : `\nWhat it returned:\n${result}`}`;
+  // A question goes with the pi that asked it: one the computer's stop took is told as what was asked, never as one that waits.
+  const ask = status.state === "off" || status.state === "failed" ? openAsk(dir) : undefined;
+  const left = ask === undefined ? "" : `\nBefore that it had asked you this, which nobody answered. It no longer waits for an answer:\n${ask.message}`;
+  return `${status.agent ?? GENERAL} ended: ${state}.${why}${left}${result === "" ? "" : `\nWhat it returned:\n${result}`}`;
 }
 
 /**

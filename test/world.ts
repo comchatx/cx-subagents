@@ -118,6 +118,13 @@ export class Box {
     await groupGone(this.#child.pid!);
   }
 
+  /** The computer switched off: pi, each helper's runner and its pi gone at once, nothing written. */
+  async cut(): Promise<void> {
+    const started = runners(this.home);
+    for (const pid of started) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+    await Promise.all([this.kill(), ...started.map(groupGone)]);
+  }
+
   /** pi started again in the same tree, as the steward starts it after a stop: a new session. */
   start(): void { this.#child = this.#spawn(); }
 

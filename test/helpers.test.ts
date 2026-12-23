@@ -219,6 +219,17 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   mkdirSync(dir, { recursive: true });
   writeStatus(dir, { state: "failed", error: "429 quota" });
   expect(endWords({ state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("helper ended: 失败.\n429 quota");
+  // A question of a run the computer's stop cut comes with that end, one that was answered or a note of progress does not.
+  const cut = "helper ended: cx 的电脑关机，已中断.";
+  mkdirSync(join(dir, "asks"));
+  const ask = (n: number, one: object): void => { writeFileSync(join(dir, "asks", `${n}.json`), JSON.stringify({ at: Date.now(), ...one })); };
+  writeStatus(dir, { state: "off", error: null });
+  ask(1, { reason: "progress_update", message: "Half way" });
+  expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(cut);
+  ask(2, { reason: "interview_request", message: "", interview: { ship: "yes or no" } });
+  expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(`${cut}\nBefore that it had asked you this, which nobody answered. It no longer waits for an answer:\n{"ship":"yes or no"}`);
+  writeFileSync(join(dir, "asks", "2.answer.json"), JSON.stringify({ text: "yes" }));
+  expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(cut);
   writeStatus(dir, { state: "done", error: null, result: "result.md" });
   writeFileSync(join(dir, "result.md"), "字".repeat(40_001));
   const words = endWords({ state: "done", agent: "helper", result: "result.md" }, dir);
