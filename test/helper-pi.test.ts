@@ -76,7 +76,10 @@ it("tells cx a helper's question, and hands the helper cx's answer as its tool's
   });
   box.prompt("Compare our rivals.");
   await box.until(said("PARENT-RELAY"), 120_000);
-  expect(model.asked.find((one) => one.role === "helper-after")!.last).toContain(`**cx's answer:**\\nWITH-SHIPPING\\n\\n${NOW}`);
+  const handed = model.asked.find((one) => one.role === "helper-after")!.last;
+  expect(handed).toContain(`**cx's answer:**\\nWITH-SHIPPING\\n\\n${NOW}`);
+  // It may have waited past midnight: the answer opens with the time it is handed over, as a piece does.
+  expect(handed).toMatch(/Given to you at \d{4}-\d\d-\d\d \d\d:\d\d UTC\.\\n\\n\*\*cx's answer:\*\*/);
   expect(model.asked.filter((one) => one.role === "parent").map((one) => one.last).find((one) => one.includes("asks you"))).toContain("Compare with shipping?");
 }, 180_000);
 
