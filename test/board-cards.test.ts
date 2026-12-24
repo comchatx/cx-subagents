@@ -551,12 +551,17 @@ it("begins a new stretch's steps with none of the last one's, though the helper'
   expect(read(list("list", {}, before), todo([]), list("create", {}, ["New"]))).toEqual(["New"]);
 });
 
-it("takes the copies of tasks an earlier version wrote out of the tab as a session starts, and nothing else", () => {
+it("takes the copies of tasks an earlier version wrote out of the tab as a session starts, and no file or folder of the seller's", () => {
   const s = session();
   mkdirSync(s.tab, { recursive: true });
-  for (const name of ["task-t1.md", "task-notes.txt", "notes.md"]) writeFileSync(join(s.tab, name), "x");
+  const copy = (id: string) => `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "x"\nrunner: "de-ads"\n---\n`;
+  // Words of the seller's own, a copy put aside under another name, a name longer than any copy's, and a folder.
+  const long = `task-${"x".repeat(81)}.md`;
+  for (const [name, text] of [["task-t1.md", copy("t1")], ["task-prices.md", "Check the prices."], ["task-kept.md", copy("t1")], [long, copy("x".repeat(81))], ["notes.md", copy("notes")]] as const) writeFileSync(join(s.tab, name), text);
+  mkdirSync(join(s.tab, "task-august.md"));
+  writeFileSync(join(s.tab, "task-z9.md"), copy("z9"));
   s.start();
-  expect(readdirSync(s.tab).sort()).toEqual(["notes.md", "task-notes.txt"]);
+  expect(readdirSync(s.tab).sort()).toEqual(["notes.md", "task-august.md", "task-kept.md", "task-prices.md", long].sort());
 });
 
 it("tells cx which helper a message written on a helper's own card means", () => {

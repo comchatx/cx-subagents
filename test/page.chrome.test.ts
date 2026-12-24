@@ -54,14 +54,42 @@ frame.onload = () => {
 /** Eight helpers, each with four files, the last the lowest: the cards stand far taller than one helper's list. */
 const MANY = Array.from({ length: 8 }, (_, n) => ({ ...card(`${String.fromCharCode(97 + n)}-subagent-${String(n + 1)}.md`, `Helper ${String(n + 1)}`, n, n), files: FILES }));
 
+/**
+ * One helper with three scheduled tasks in cx-schedule's own tab, which the page reaches; `/cron disable|enable <id>` writes the task off
+ * or on a moment later, as the scheduler does, and the board says the files changed. Each command called is kept in `window.called`.
+ */
+const TASKS = `<script>
+(() => {
+  const board = window.cxBoard, { on, list, read } = board, changed = [], tasks = new Map(), T0 = Date.now() + 86_400_000;
+  let stamp = 1;
+  const task = (id, enabled) => tasks.set("schedule-" + id + ".md", { modified: ++stamp, text: "---\\n" + Object.entries({ kind: "task", type: "schedule", id, name: "Task " + id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled, runner: "a", ...(enabled ? { next: new Date(T0 + 86_400_000 * "ABC".indexOf(id)).toISOString() } : {}), runs: [] }).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\\n") + "\\n---\\n" });
+  for (const id of "ABC") task(id, true);
+  window.called = [];
+  board.context.reaches = ["background-tasks"];
+  board.on = (name, listener) => { if (name === "files") changed.push(listener); on(name, listener); };
+  board.list = async (given) => (given?.tab === "background-tasks" ? [...tasks].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })) : list());
+  board.read = async (at) => (at?.tab === "background-tasks" ? tasks.get(at.file).text : read(at));
+  // As the platform's page proxy does: a command made with no live press is refused.
+  board.command = async (name, args) => {
+    if (navigator.userActivation?.isActive !== true) throw new Error("no_press");
+    window.called.push(name + " " + args);
+    await new Promise((done) => setTimeout(done, 40));
+    const [verb, id] = args.split(" ");
+    if (name === "cron") task(id, verb === "enable");
+    setTimeout(() => { for (const one of changed) one(); }, 15);
+    return "handled";
+  };
+})();
+</script>`;
+
 let server: Server;
 let address = "";
 beforeAll(async () => {
   const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
-  const page = (cards: readonly Card[]) => html.replace('<body class="kit">', `<body class="kit">${bridge(cards)}`);
+  const page = (cards: readonly Card[], more = "") => html.replace('<body class="kit">', `<body class="kit">${bridge(cards)}${more}`);
   // `/same`: the page holds a height the cards and a helper's list both stand within, so the way back changes no height.
   const SAME = '<style>html { min-height: 6000px; }</style>';
-  const pages: Record<string, string> = { "/host": host("/many"), "/host-same": host("/same"), "/many": page(MANY), "/same": page(MANY).replace("</head>", `${SAME}</head>`) };
+  const pages: Record<string, string> = { "/tasks": page([CARDS[2]!], TASKS), "/host": host("/many"), "/host-same": host("/same"), "/many": page(MANY), "/same": page(MANY).replace("</head>", `${SAME}</head>`) };
   server = createServer((request, response) => { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(pages[request.url ?? ""] ?? page(CARDS)); });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   address = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
@@ -214,6 +242,30 @@ it.skipIf(at === undefined)("leaves the seller's place alone after the way back 
     for (let n = 0; n < 60; n++) await browser.evaluate(inFrame(`window.frames[0].notice("z${String(n).padStart(2, "0")}-subagent-n${String(n)}.md", ${JSON.stringify(cardText({ ...card("x", "More", n + 8, n + 8), agent: `z${String(n)}`, files: FILES }))})`));
     await settle();
     expect([await browser.evaluate<number>("window.scrollY"), await browser.evaluate<string>(inFrame("document.activeElement.value")), await browser.evaluate<string>('document.getElementById("frame").style.height') !== tall]).toEqual([0, "Zz", true]);
+  } finally {
+    await browser.close();
+  }
+}, 60_000);
+
+it.skipIf(at === undefined)("turns a helper's task off and on again by Space twice on its switch, the keyboard staying on that row as the card draws again", async () => {
+  const browser = await chrome(at!, 384, 800);
+  try {
+    const FIRST = `document.querySelector('.tk-row [data-act="switch"]')`;
+    const seen = () => browser.evaluate<unknown[]>(`(() => { const on = document.activeElement; return [on?.closest(".tk-row")?.id, on?.dataset?.act, on?.getAttribute("aria-checked"), document.querySelectorAll(".hc-helper .tk-row").length, window.called]; })()`);
+    /** Until the switch the keyboard is on reads `checked`, and the reads after it are drawn. */
+    const turned = async (checked: string): Promise<void> => {
+      for (let n = 0; n < 50 && (await seen())[2] !== checked; n++) await new Promise((done) => setTimeout(done, 100));
+      await new Promise((done) => setTimeout(done, 400));
+    };
+    await browser.open(`${address}tasks`);
+    for (let n = 0; n < 50 && !await browser.evaluate<boolean>(`${FIRST} !== null`); n++) await new Promise((done) => setTimeout(done, 100));
+    await browser.evaluate(`${FIRST}.focus()`);
+    await browser.key(" ");
+    await turned("false");
+    expect(await seen()).toEqual(["schedule-A.md", "switch", "false", 3, ["cron disable A"]]);
+    await browser.key(" ");
+    await turned("true");
+    expect(await seen()).toEqual(["schedule-A.md", "switch", "true", 3, ["cron disable A", "cron enable A"]]);
   } finally {
     await browser.close();
   }

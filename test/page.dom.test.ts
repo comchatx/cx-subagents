@@ -5,6 +5,7 @@ import { Window } from "happy-dom";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { cardText, newHelper, runFile, TAB, type Card } from "../extensions/board-cards.js";
 import { faceOf } from "../extensions/helper-files.js";
+import { namedHelper } from "../extensions/one-job.js";
 import { ROOT } from "./world.js";
 
 const windows: Window[] = [];
@@ -826,16 +827,38 @@ it("adds a helper from its last line: a file no helper has the name of, the next
   typed(p, "  评论 ", " 每天看差评。\n只列新的。 \n");
   press(p, '[data-act="add"]');
   await settle();
-  const [, text] = [...p.store].map(([file, one]) => [file, one.text] as const).find(([file]) => file === "agent-helper-2.md")!;
-  expect(p.asked).toContain("write agent-helper-2.md at 0");
-  expect(text).toMatch(/^---\nkind: "agent"\nagent: "helper-2"\ntitle: "评论"\nface: 7\nsince: "[^"]+"\npress: "start"\n---\n每天看差评。\n只列新的。\n$/);
-  expect([helperCards(p.document).at(-1), p.document.activeElement?.closest(".hc-helper")?.id, await said(p)]).toEqual([["评论", null, [], null], "helper-helper-2", "已添加帮手"]);
+  const added = (title: string) => [...p.store].map(([file, one]) => [file, one.text] as const).find(([, text]) => text.includes(`title: "${title}"`))!;
+  const [file, text] = added("评论"), name = /^agent-(helper-[a-z0-9]+)\.md$/.exec(file)![1]!;
+  expect(p.asked).toContain(`write ${file} at 0`);
+  expect(text.replace(name, "NAME")).toMatch(/^---\nkind: "agent"\nagent: "NAME"\ntitle: "评论"\nface: 7\nsince: "[^"]+"\npress: "start"\n---\n每天看差评。\n只列新的。\n$/);
+  expect([helperCards(p.document).at(-1), p.document.activeElement?.closest(".hc-helper")?.id, await said(p)]).toEqual([["评论", null, [], null], `helper-${name}`, "已添加帮手"]);
   // With nothing typed in 指令 there is no press, and nothing starts.
   press(p, '[data-act="open-add"]');
   typed(p, "广告");
   key(p, add(p).querySelector('[data-act="new-rules"]') as never, "Enter", { ctrlKey: true });
   await settle();
-  expect(p.store.get("agent-helper-3.md")!.text).toMatch(/face: 8\nsince: "[^"]+"\n---\n$/);
+  expect(added("广告")[1]).toMatch(/face: 8\nsince: "[^"]+"\n---\n$/);
+});
+
+it("gives a new helper a name no helper before it had, so a deleted one's task on the organization's board reaches nobody", async () => {
+  const p = page([]);
+  await settle();
+  const adds = async (title: string): Promise<string> => {
+    const before = new Set(p.store.keys());
+    press(p, '[data-act="open-add"]');
+    typed(p, title);
+    press(p, '[data-act="add"]');
+    await settle();
+    return [...p.store.keys()].find((file) => !before.has(file))!;
+  };
+  const first = await adds("竞品");
+  // Its task was moved to the organization's board and keeps the prompt that names it; then it is deleted, and another is added.
+  const prompt = `helper: ${/^agent-(.+)\.md$/.exec(first)![1]}\nCheck.`;
+  p.store.delete(first);
+  await p.hear("files");
+  const second = await adds("评论");
+  expect(p.store.get(second)!.text).toContain('title: "评论"');
+  expect(second).not.toBe(`agent-${namedHelper(prompt)!.agent}.md`);
 });
 
 it("gives a new helper the same face the package gives one cx makes", async () => {

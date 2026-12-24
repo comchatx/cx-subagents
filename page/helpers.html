@@ -1857,12 +1857,8 @@
       h("div", { class: "hc-add-keys" }, key, !isAdding && h("button", { type: "button", "data-act": "shut-add", onclick: shutAdd }, w().cancel)));
     }
 
-    /** A name for the helper's file that no helper in the tab has: cx's own letters, which a name in Chinese has none of. */
-    function freeName() {
-      let n = 1;
-      while (helpers.has(`helper-${n}`) || inTab?.has(`agent-helper-${n}.md`)) n += 1;
-      return `helper-${n}`;
-    }
+    /** A name for the helper's file, by the moment: a deleted helper's never comes again, since a task on the organization's board may still name it. */
+    const freshName = () => `helper-${Date.now().toString(36)}`;
     /** The face after the last one given, as the package gives them (`nextFace` in extensions/board-cards.ts). */
     const nextFace = () => Math.max(-1, ...[...helpers.values(), ...cards.values()].map((one) => one.face)) + 1;
     /**
@@ -1873,7 +1869,7 @@
     async function addHelper() {
       const { name, rules, key } = fresh, title = name.value.trim();
       if (title === "" || isAdding) return;
-      const agent = freeName(), file = `agent-${agent}.md`, words = rules.value.trim();
+      const agent = freshName(), file = `agent-${agent}.md`, words = rules.value.trim();
       const facts = { kind: "agent", agent, title, face: nextFace(), since: new Date().toISOString(), ...(words === "" ? {} : { press: "start" }) };
       const text = `---\n${Object.entries(facts).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n${words === "" ? "" : `${words}\n`}`;
       isAdding = true;

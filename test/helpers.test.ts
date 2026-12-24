@@ -384,6 +384,10 @@ it("removes a helper: its work stopped, its scheduled tasks, cards, records and 
   expect(existsSync(join(cwd, "helpers", "acct_1", "work", "bids.csv"))).toBe(true);
   expect((await one.call("helper_status", {})).content[0]!.text).not.toContain("de-ads");
   expect(await removeHelper(one.pi, ctx, "lister")).toContain("goes with it");
+  // A task of its on the organization's board stays and comes due: it runs in no other helper, and cx is told.
+  one.bus.emit(DUE, { version: 1, key: "t-org", name: "Guard", prompt: "helper: de-ads\nCheck." });
+  expect(one.sent.at(-1)!.content).toContain("named the helper de-ads, which was not started");
+  expect(readdirSync(join(rootOf(cwd), "runs"))).toEqual([other]);
 }, 30_000);
 
 it("hands over once more what cx had not read as it came to rest: for the seller's next message after a Stop, at once otherwise, and never again once read", () => {
