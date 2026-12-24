@@ -108,10 +108,12 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
 
   /** What pi was handed and the conversation does not hold yet, by its marker's path or, with no run of its own, a word; `again`, handed over twice. */
   const handed = new Map<string, { readonly send: (deliverAs: "steer" | "followUp" | "nextTurn") => void; again: boolean }>();
-  // A helper's word on how it goes stands in the conversation for cx's next turn and starts none.
   const tell = (mark: string, customType: string, content: string, details: Record<string, unknown>, deliverAs: "steer" | "followUp" = "steer"): void => {
     if (handed.has(mark) || existsSync(mark)) return;
-    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: details["reason"] !== "progress_update", deliverAs: how }); };
+    const wakes = details["reason"] !== "progress_update";
+    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: wakes, deliverAs: how }); };
+    // A helper's word on how it goes starts no turn. pi names no such message back, so it is told as it is handed over, once: lost there, it is not told again.
+    if (!wakes) { if (once(mark)) send(deliverAs); return; }
     handed.set(mark, { send, again: false });
     send(deliverAs);
   };
