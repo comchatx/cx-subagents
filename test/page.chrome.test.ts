@@ -82,7 +82,8 @@ const nameAt = (file: string): string => `(() => { const r = document.getElement
 const title = (text: string): string | undefined => /^title: (.*)$/m.exec(text)?.[1];
 
 it.skipIf(at === undefined)("keeps a name being typed through another card's file notice until the seller ends it, and lands the seller's Tab and press", async () => {
-  const browser = await chrome(at!);
+  // Narrow enough for one column, so the page's order is the order the helpers came in.
+  const browser = await chrome(at!, 600);
   try {
     const seen = () => browser.evaluate<Seen>(SEEN);
     const settle = () => new Promise((done) => setTimeout(done, 150));
