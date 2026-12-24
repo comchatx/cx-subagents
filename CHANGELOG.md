@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- A helper's word on how its work goes no longer wakes cx: cx reads it at its next turn. Its end, a failure and a question wake cx as before.
+
 ## 0.23.0
 
 - The Helpers page is new. You can add a helper yourself, with a name and, if you like, Instructions: it starts at once on what you write. What a helper is doing stands first on its card, then the tasks it runs, its Instructions and its past work. References, files and past work each open by themselves. A wide board shows the cards in two or three columns.

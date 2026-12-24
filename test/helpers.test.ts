@@ -45,7 +45,7 @@ afterEach(async () => {
 });
 
 type Tool = { name: string; promptGuidelines: string[]; execute: (id: string, params: Record<string, unknown>, signal: undefined, update: undefined, ctx: unknown) => Promise<{ content: { text: string }[]; details: Record<string, unknown> }> };
-type Sent = { readonly customType: string; readonly content: string; readonly display: boolean; readonly details?: Record<string, unknown>; readonly as: string | undefined };
+type Sent = { readonly customType: string; readonly content: string; readonly display: boolean; readonly details?: Record<string, unknown>; readonly as: string | undefined; readonly wakes: boolean | undefined };
 
 /** cx's pi with this package's helpers on it: its tools, what it sent cx, the steward's widget, its bus. */
 function cx() {
@@ -64,8 +64,8 @@ function cx() {
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerCommand: () => undefined,
     on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
-    sendMessage: (message: Omit<Sent, "as">, how?: { deliverAs?: string }) => {
-      sent.push({ ...message, as: how?.deliverAs });
+    sendMessage: (message: Omit<Sent, "as" | "wakes">, how?: { deliverAs?: string; triggerTurn?: boolean }) => {
+      sent.push({ ...message, as: how?.deliverAs, wakes: how?.triggerTurn });
       if (line.reading) fire("message_end", { message: { role: "custom", ...message } });
     },
     sendUserMessage: (words: string, how?: { expandPromptTemplates?: boolean }) => { if (how?.expandPromptTemplates === true) commands.push(words); },
@@ -215,6 +215,26 @@ it("runs a job another package asks for on the bus, says its states under its ke
   const plain = { version: 1, key: "t3", prompt: "Check the titles." } as Record<string, unknown>;
   one.bus.emit(DUE, plain);
   expect(plain["taken"]).toBeUndefined();
+}, 30_000);
+
+it("a helper's word on how it goes wakes nobody, also handed over twice; its question and its end wake cx", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 4_000 }], say: "Two thin titles." }]);
+  const one = cx();
+  // cx is at work: what it is told waits in pi's line, and is handed over again as cx comes to rest.
+  one.line.reading = false;
+  const run = String((await one.call("helper_start", { agent: "helper", task: "Titles" })).details["run"]), asks = join(runDir(rootOf(cwd), run), "asks");
+  await until(() => status(run)["state"], (state) => state === "working");
+  mkdirSync(asks, { recursive: true });
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "progress_update", message: "Half way" }));
+  const told = () => one.sent.filter((sent) => sent.content.includes("Half way"));
+  await until(told, (list) => list.length === 1);
+  one.line.reading = true;
+  one.fire("agent_settled", { aborted: false });
+  expect(told().map((sent) => sent.wakes)).toEqual([false, false]);
+  writeFileSync(join(asks, "2.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  expect((await until(() => one.sent.filter((sent) => sent.content.includes("With shipping?")), (list) => list.length === 1))[0]!.wakes).toBe(true);
+  await ended(run);
+  expect((await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1))[0]).toMatchObject({ wakes: true, details: { run, state: "done" } });
 }, 30_000);
 
 it("tells an end as the page says it, its error where it failed, and cuts a long result", () => {
