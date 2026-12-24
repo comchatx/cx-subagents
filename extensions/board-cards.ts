@@ -528,12 +528,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took });
     }
     mkdirSync(tabDir(person), { recursive: true });
-    // Before 0.23.0 the tab held a copy of each task a helper runs; nothing writes them now, so one left would read as a task that stands.
-    // Such a copy is known by its head, which begins as cx-schedule begins a task's card and names the id its file does: any other file is the seller's.
-    for (const name of readdirSync(tabDir(person))) {
-      const id = /^task-([A-Za-z0-9_-]{1,80})\.md$/.exec(name)?.[1], file = join(tabDir(person), name);
-      try { if (id !== undefined && readFileSync(file, "utf8").startsWith(`---\nkind: "task"\ntype: "schedule"\nid: "${id}"\n`)) unlinkSync(file); } catch { /* a folder, or gone already */ }
-    }
     for (const [agent, title] of names) nameHelper(person, agent, title);
     try { tabWatch = watch(tabDir(person), () => { presses(person); tellHelpers(person); }); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
     presses(person);

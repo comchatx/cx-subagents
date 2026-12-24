@@ -1,11 +1,11 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, onTestFinished } from "vitest";
 import { DUE_STATE, RUN_STATE } from "../extensions/one-job.js";
-import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, oldSteps, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
+import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardsIn, cardText, LISTS_MAX_BYTES, oldSteps, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
 import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
 import { helperNames, start } from "../extensions/helper-ops.js";
@@ -551,17 +551,15 @@ it("begins a new stretch's steps with none of the last one's, though the helper'
   expect(read(list("list", {}, before), todo([]), list("create", {}, ["New"]))).toEqual(["New"]);
 });
 
-it("takes the copies of tasks an earlier version wrote out of the tab as a session starts, and no file or folder of the seller's", () => {
+it("leaves every other file and folder in the tab as it is when a session starts, a task's copy of an earlier version's too, and draws none as work", () => {
   const s = session();
-  mkdirSync(s.tab, { recursive: true });
-  const copy = (id: string) => `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "x"\nrunner: "de-ads"\n---\n`;
-  // Words of the seller's own, a copy put aside under another name, a name longer than any copy's, and a folder.
-  const long = `task-${"x".repeat(81)}.md`;
-  for (const [name, text] of [["task-t1.md", copy("t1")], ["task-prices.md", "Check the prices."], ["task-kept.md", copy("t1")], [long, copy("x".repeat(81))], ["notes.md", copy("notes")]] as const) writeFileSync(join(s.tab, name), text);
-  mkdirSync(join(s.tab, "task-august.md"));
-  writeFileSync(join(s.tab, "task-z9.md"), copy("z9"));
+  mkdirSync(join(s.tab, "task-august.md"), { recursive: true });
+  const files = { "task-t1.md": '---\nkind: "task"\ntype: "schedule"\nid: "t1"\nname: "x"\nrunner: "de-ads"\n---\n', "task-prices.md": "Check the prices.", "notes.md": "x" };
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(s.tab, name), text);
   s.start();
-  expect(readdirSync(s.tab).sort()).toEqual(["notes.md", "task-august.md", "task-kept.md", "task-prices.md", long].sort());
+  expect(readdirSync(s.tab).sort()).toEqual([...Object.keys(files), "task-august.md"].sort());
+  expect(Object.keys(files).map((name) => readFileSync(join(s.tab, name), "utf8"))).toEqual(Object.values(files));
+  expect(cardsIn(dirname(s.tab))).toEqual([]);
 });
 
 it("tells cx which helper a message written on a helper's own card means", () => {
