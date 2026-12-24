@@ -6,7 +6,7 @@
 - A helper without a model of its own goes on with the model cx has that day, also after a pause or an end. Until now it kept the one of its first start.
 - Continue can be pressed once the pause has taken hold. Until now a press right after Pause could be lost.
 - A helper you add with its first Instructions, and that cannot start, is told to cx. Until now nobody heard of it.
-- A helper whose chosen model is no longer offered is not started. cx is told which models are offered now, moves the helper to the current one of the same series and says so.
+- A helper whose chosen model is no longer offered is not started. cx is told which models are offered now, moves the helper to one of the same series that is still offered and says so.
 - Removing cx Helpers, or switching it off, asks the helpers at work to stop and waits up to ten seconds for them. One that takes longer may still finish. Until now they all worked on, and cx's computer stayed on. An update stops nothing.
 - cx reads that you let a paused helper go on, and which helpers you added yourself.
 - A press on Continue is taken once. Now and then the helper was told twice to go on.

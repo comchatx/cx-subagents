@@ -41,7 +41,7 @@ The 帮手 tab says it in these words, and so does `helper_status`:
 - Its head holds, one JSON value a line:
   - `kind: "helper"`, `title`, `face`, `state` and `at`;
   - where known: `ended`, `took`, `ran`, `since`, `run`, `dir`, `files`, `reads`, `steps`, `startedBy` and `pieces`, the first line of each piece of work where there are two or more.
-- `files` lists what the run wrote and `reads` what it read, each once.
+- `files` lists what the run wrote and `reads` what it read, each once, as paths from `/tenant`. So is a path a helper names in its answer: its own folder is `/tenant/helpers/<person>/<start>/`, beside the board's folder and not in it.
 - The package rewrites the card as the run goes, so an edit cx makes to it is replaced at the next one.
 - A seller's press on the card is a `press:` line in its head (`pause`, `resume`, `stop` or `remove`), which the package carries out.
 
