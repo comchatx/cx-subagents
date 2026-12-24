@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { endUnheard, firstLine, newHelper, personDir, TAB } from "./board-cards.js";
 import { called, helpersIn, noticed, toStart } from "./helper-files.js";
 import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
-import { helperNames, message, openAsk, pause, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
+import { helperNames, message, mindOf, openAsk, pause, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
 import { folderOf, ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
@@ -96,9 +96,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   if (inHelper()) return;
   let cwd: string | undefined;
   let ui: ExtensionContext["ui"] | undefined;
-  /** cx's model as last seen, which a job another package asks for starts on, as a job cx hands out does. */
-  let model: string | undefined;
-  const seen = (ctx: ExtensionContext): void => { cwd = ctx.cwd; ui = ctx.ui; if (ctx.model !== undefined) model = `${ctx.model.provider}/${ctx.model.id}`; };
+  /** The session as last seen, whose model a job another package asks for starts on, as a job cx hands out does. */
+  let last: ExtensionContext | undefined;
+  const seen = (ctx: ExtensionContext): void => { cwd = ctx.cwd; ui = ctx.ui; last = ctx; };
   const owner = (): string => (cwd === undefined ? "" : ownerOf(cwd));
   /** A helper as cx is told of it, with the name on its card: the seller knows it by no other. */
   const shown = (agent: string): string => { const person = cwd === undefined ? undefined : personDir(cwd); return called(agent, person === undefined ? undefined : helpersIn(join(person, TAB)).get(agent)?.title.zh); };
@@ -196,7 +196,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   /** The words a seller gave a helper they added are its first work. Refused, which nothing about a new helper brings but a full disk, they stand in its 指令 and it rests. */
   const added = (cwd: string, person: string): void => {
     for (const { agent, words, letGo } of toStart(join(person, TAB))) {
-      if (words !== "") begin({ cwd, agent, task: words, rules: true, owner: owner(), cli: options.cli, model, thinking: pi.getThinkingLevel() });
+      if (words !== "") begin({ cwd, agent, task: words, rules: true, owner: owner(), cli: options.cli, mind: mindOf(pi, last) });
       try { letGo(); } catch { /* handed over again at the next look */ }
     }
   };
@@ -234,7 +234,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
 
   const asked = (ctx: ExtensionContext, agent: string, task: string, fork: boolean): Asked => ({
     cwd: ctx.cwd, agent, task, owner: ownerOf(ctx.cwd), cli: options.cli, makes: true,
-    model: ctx.model === undefined ? undefined : `${ctx.model.provider}/${ctx.model.id}`, thinking: pi.getThinkingLevel(),
+    mind: mindOf(pi, ctx),
     fork: fork ? ctx.sessionManager.getSessionFile() : undefined,
   });
 
@@ -280,7 +280,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     parameters: Type.Object({ agent: Type.String(), message: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
       seen(ctx);
-      const done = message(ctx.cwd, latest(ctx.cwd, params.agent), params.message, onRules(ctx, params.agent.trim()));
+      const done = message(ctx.cwd, latest(ctx.cwd, params.agent), params.message, onRules(ctx, params.agent.trim()), mindOf(pi, ctx));
       watcher.look();
       return reply(done.words, done.ok ? { run: done.run } : { refused: true });
     },
@@ -343,12 +343,13 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     settle(root, owner());
     const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && (status.owner ?? "") === owner() && AT_WORK.has(status.state) && keysOf(runDir(root, run)).has(key); });
     if (onItsWay) return;
-    const done = begin({ cwd, agent, task, key, owner: owner(), cli: options.cli, model, thinking: pi.getThinkingLevel(), ...(name === undefined ? {} : { title: name }) });
+    const done = begin({ cwd, agent, task, key, owner: owner(), cli: options.cli, mind: mindOf(pi, last), ...(name === undefined ? {} : { title: name }) });
     if (done.ok) { watcher.look(); return; }
     if (done.paused === true) return;
     const job = { key, agent, ...(name === undefined ? {} : { name }) };
     report(key, agent, "not-started", Date.now());
-    tell(`job ${key}`, "cx-subagents-job", notStarted(job, done.words, done.gone), {}, "followUp");
+    // cx can mend a model that is gone, and then this time of the task is not lost.
+    tell(`job ${key}`, "cx-subagents-job", done.noModel === true ? `The scheduled task ${name === undefined ? `with id ${key}` : `“${name}” (id ${key})`} did not run: ${done.words} Started again, the helper is handed this time's work with helper_start:\n${task}` : notStarted(job, done.words, done.gone), {}, "followUp");
   };
   pi.events.on(RUN, (data) => {
     const request = data as RunRequest;

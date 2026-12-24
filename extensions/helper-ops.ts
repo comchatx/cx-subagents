@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { base, CX, discover, notHelper, type Agent, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
-import { helperFile, helpersIn, pluginOf } from "./helper-files.js";
+import { choiceOf, helperFile, helpersIn, pluginOf } from "./helper-files.js";
 import { bootId, carry, clearStale, cut, giveBack, helperDir, helperKey, holder, items, make, place, put, readJob, readStatus, rootOf, runDir, runs, writeStatus, writeWhole } from "./helper-line.js";
 
 /** The extension a helper's own pi loads beside the seller's, for its question to cx. */
@@ -37,7 +38,27 @@ export const stoppedRun = (agent: string): string => `${agent} was stopped (已�
 export const tidy = (agent: string): string => `(The seller gave these words for 「指令」, your own file \`helpers/agent-${agent}.md\` on their board. Rewrite that file so that it holds only what of them is for later work, if anything, with every number, limit, name and marketplace as given, and do now what they ask for now.)`;
 
 /** What a start or a message did. */
-export type Done = { readonly ok: true; readonly run: string; readonly words: string; readonly made?: boolean } | { readonly ok: false; readonly words: string; readonly gone?: Gone; readonly paused?: boolean };
+export type Done = { readonly ok: true; readonly run: string; readonly words: string; readonly made?: boolean } | { readonly ok: false; readonly words: string; readonly gone?: Gone; readonly paused?: boolean; readonly noModel?: boolean };
+
+/** What cx runs on, which a helper goes with where its own file names nothing else, and every model that can be asked now, as `provider/id`. */
+export type Mind = { readonly model?: string | undefined; readonly thinking?: string | undefined; readonly offered?: readonly string[] | undefined };
+export const mindOf = (pi: ExtensionAPI, ctx: Pick<ExtensionContext, "model" | "modelRegistry"> | undefined): Mind => {
+  const named = (one: { readonly provider: string; readonly id: string }): string => `${one.provider}/${one.id}`;
+  return { model: ctx?.model === undefined ? undefined : named(ctx.model), thinking: pi.getThinkingLevel(), offered: ctx?.modelRegistry?.getAvailable().map(named) };
+};
+/** pi's arguments for a helper's model and level, its file's own before cx's. A model nobody offers any more starts nothing: cx reads what is so, on one line, and mends the file. */
+function mindArgs(cwd: string, agent: string, cx: Mind): { readonly args: readonly string[] } | { readonly refused: Done & { readonly ok: false } } {
+  const tab = join(personDir(cwd) ?? "", TAB), own = choiceOf(tab, agent), model = own.model ?? cx.model, thinking = own.thinking ?? cx.thinking;
+  if (own.model !== undefined && cx.offered !== undefined && !cx.offered.includes(own.model)) {
+    const provider = own.model.split("/")[0]!, all = cx.offered.filter((one) => one.startsWith(`${provider}/`));
+    // One provider may sell hundreds of models, its ids naming who made each.
+    const near = all.filter((one) => one.startsWith(own.model!.slice(0, own.model!.lastIndexOf("/") + 1)));
+    return { refused: { ok: false, noModel: true, words: `${agent} was not started: ${own.model}, the model on the \`model\` line of ${relative(cwd, join(tab, helperFile(agent) ?? ""))}, is not offered any more. ` + (all.length === 0
+      ? `Nothing of ${provider} can be used now. Tell the seller; which other model it takes is theirs to choose.`
+      : `Offered there now: ${(near.length > 0 ? near : all).join(", ")}. Write the current one of the same series on that line, start the helper again and tell the seller in one line. Where none is of that series, tell the seller, who chooses.`) } };
+  }
+  return { args: [...(model === undefined ? [] : ["--model", model]), ...(thinking === undefined ? [] : ["--thinking", thinking])] };
+}
 
 export type Asked = {
   readonly cwd: string;
@@ -53,8 +74,7 @@ export type Asked = {
   readonly makes?: boolean | undefined;
   /** cx's own session, for a helper that starts from cx's conversation. */
   readonly fork?: string | undefined;
-  readonly model?: string | undefined;
-  readonly thinking?: string | undefined;
+  readonly mind?: Mind | undefined;
   /** The pi a helper runs: cx's own, where none is given. */
   readonly cli?: string | undefined;
 };
@@ -117,10 +137,12 @@ export function start(asked: Asked): Done {
   const own = helperDir(root, key);
   if (asked.fork !== undefined && existsSync(join(own, "session"))) return { ok: false, words: forkedAlready(agent.name) };
   if (pausedRun(root, key) !== undefined) return { ok: false, words: pausedHelper(agent.name), paused: true };
+  const mind = mindArgs(asked.cwd, agent.name, asked.mind ?? {});
+  if ("refused" in mind) return mind.refused;
   mkdirSync(own, { recursive: true });
   writeWhole(join(own, "agent.md"), `${agent.body}\n`);
   const args = [
-    ...(asked.model === undefined ? [] : ["--model", asked.model]), ...(asked.thinking === undefined ? [] : ["--thinking", asked.thinking]),
+    ...mind.args,
     "--append-system-prompt", join(own, "agent.md"),
     ...(agent.inheritProjectContext ? [] : ["--no-context-files"]), ...(agent.inheritSkills ? [] : ["--no-skills"]),
     "-e", IN_HELPER, ...agent.only.flatMap((path) => ["-e", path]),
@@ -137,7 +159,7 @@ export function start(asked: Asked): Done {
  * Words to a run: cx's answer to the question it waits on; while its helper works, read after the tool it is in; once it has paused or
  * ended, the run goes on with them. A stopped run does not go on.
  */
-export function message(cwd: string, run: string, text: string, rules = false): Done {
+export function message(cwd: string, run: string, text: string, rules = false, cx?: Mind): Done {
   const root = rootOf(cwd);
   const dir = runDir(root, run);
   const status = readStatus(dir);
@@ -168,7 +190,11 @@ export function message(cwd: string, run: string, text: string, rules = false): 
   if (!names.includes(agent)) return { ok: false, words: unknownHelper(agent, names) };
   const held = pausedRun(root, key);
   if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent), paused: true };
-  writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, fork: undefined }));
+  // It goes on with the model and level that hold now, in place of those its start had.
+  const mind = cx === undefined ? undefined : mindArgs(cwd, agent, cx);
+  if (mind !== undefined && "refused" in mind) return mind.refused;
+  const args = mind === undefined ? job.args : [...mind.args, ...job.args.slice(job.args.indexOf("--append-system-prompt"))];
+  writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, args, fork: undefined }));
   // A pause or stop pressed twice was for the stretch that ended, and would end this one as it begins.
   for (const one of items(join(dir, "inbox"))) if (one.kind === "pause" || one.kind === "stop") rmSync(join(dir, "inbox", one.name), { force: true });
   // A pause ends pi with what waited behind its tool.

@@ -14,6 +14,8 @@ import { removeHelper } from "../extensions/remove-helper.js";
 import { DUE, DUE_STATE, notStarted, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
+/** The models that can be asked: a provider with its own, and one that sells other makers'. */
+const OFFERED = ["google/gemini-3.6-flash", "google/gemini-3.6-pro", "balance/deepseek/deepseek-v5", "balance/qwen/qwen-4"];
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR", "CX_PERSON_FACTS", "PI_SUBAGENT_CHILD"] as const;
 const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -74,7 +76,7 @@ function cx() {
     getThinkingLevel: () => "low",
     events: { on: (channel: string, handler: (data: unknown) => void) => { bus.on(channel, handler); return () => bus.off(channel, handler); }, emit: (channel: string, data: unknown) => bus.emit(channel, data) },
   } as unknown as ExtensionAPI;
-  const ctx = { cwd, ui: { setWidget: (key: string, lines: string[] | undefined) => { if (key === WIDGET) widget.push(lines); } }, model: { provider: "google", id: "gemini-3.6-flash" }, sessionManager: { getSessionFile: () => join(cwd, "cx.jsonl"), getBranch: () => branch } };
+  const ctx = { cwd, ui: { setWidget: (key: string, lines: string[] | undefined) => { if (key === WIDGET) widget.push(lines); } }, model: { provider: "google", id: "gemini-3.6-flash" }, modelRegistry: { getAvailable: () => OFFERED.map((one) => ({ provider: one.split("/")[0], id: one.slice(one.indexOf("/") + 1) })) }, sessionManager: { getSessionFile: () => join(cwd, "cx.jsonl"), getBranch: () => branch } };
   helpers(pi, { cli: FAKE });
   const fire = (name: string, event: Record<string, unknown> = {}) => { for (const handler of handlers.get(name) ?? []) handler({ type: name, ...event }, ctx); };
   fire("session_start");
@@ -470,6 +472,36 @@ it("hands over once more what cx had not read as it came to rest: for the seller
   expect(how()).toEqual(["followUp", "steer"]);
   one.fire("agent_settled", { aborted: false });
   expect(how()).toEqual([]);
+});
+
+const jobArgs = (run: string): string[] => (JSON.parse(readFileSync(join(runDir(rootOf(cwd), run), "job.json"), "utf8")) as { args: string[] }).args.slice(0, 4);
+
+it("starts a helper on the model and level its file names, cx's where it names none, and goes on with those its file names then", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ say: "done" }]);
+  const one = cx();
+  helperFile("a", "A", 'model: "balance/qwen/qwen-4"\nthinking: "high"\n');
+  helperFile("b", "B", 'thinking: "max"\n');
+  const first = String((await one.call("helper_start", { agent: "a", task: "One." })).details["run"]), second = String((await one.call("helper_start", { agent: "b", task: "Two." })).details["run"]);
+  expect(jobArgs(first)).toEqual(["--model", "balance/qwen/qwen-4", "--thinking", "high"]);
+  expect(jobArgs(second)).toEqual(["--model", "google/gemini-3.6-flash", "--thinking", "max"]);
+  await ended(first);
+  helperFile("a", "A", 'model: "google/gemini-3.6-pro"\n');
+  await one.call("helper_message", { agent: "a", message: "Go on." });
+  expect(jobArgs(first)).toEqual(["--model", "google/gemini-3.6-pro", "--thinking", "low"]);
+  await ended(second);
+}, 30_000);
+
+it("starts nothing where the model a helper's file names is gone, and says to cx what is offered there now, with a due task's work", async () => {
+  const one = cx();
+  helperFile("a", "A", 'model: "balance/deepseek/deepseek-v4"\n');
+  helperFile("b", "B", 'model: "openai/gpt-7"\n');
+  const refused = await one.call("helper_start", { agent: "a", task: "One." });
+  expect(refused.details).toEqual({ refused: true });
+  expect(refused.content[0]!.text).toBe("a was not started: balance/deepseek/deepseek-v4, the model on the `model` line of board/acct_1/helpers/agent-a.md, is not offered any more. Offered there now: balance/deepseek/deepseek-v5. Write the current one of the same series on that line, start the helper again and tell the seller in one line. Where none is of that series, tell the seller, who chooses.");
+  expect((await one.call("helper_start", { agent: "b", task: "One." })).content[0]!.text).toContain("Nothing of openai can be used now. Tell the seller; which other model it takes is theirs to choose.");
+  one.bus.emit(DUE, { version: 1, key: "k1", name: "Guard", prompt: "helper: a\nCheck the price." });
+  expect(one.sent.at(-1)!.content).toMatch(/^The scheduled task “Guard” \(id k1\) did not run: a was not started: .+ is handed this time's work with helper_start:\nCheck the price\.$/);
+  expect(runs(rootOf(cwd))).toEqual([]);
 });
 
 it.each([

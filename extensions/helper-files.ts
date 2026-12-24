@@ -109,6 +109,15 @@ export const SCHEDULE_TAB = "background-tasks";
 /** A helper as cx reads it: the name its tools take, and beside it the name the seller reads on its card, where that is another. */
 export const called = (agent: string, title: string | undefined): string => (title === undefined || title === agent ? agent : `${agent} (${title})`);
 
+/** The model (`provider/id`) and thinking level its file names, each absent where the helper goes with cx. */
+export function choiceOf(tab: string, agent: string): { readonly model?: string; readonly thinking?: string } {
+  let head = "";
+  try { head = readFileSync(join(tab, `agent-${agent}.md`), "utf8").split(/^---\r?$/m)[1] ?? ""; } catch { return {}; }
+  const line = (key: string): string | undefined => new RegExp(`^${key}: "([^"]+)"\\r?$`, "m").exec(head)?.[1];
+  const model = line("model"), thinking = line("thinking");
+  return { ...(model === undefined ? {} : { model }), ...(thinking === undefined ? {} : { thinking }) };
+}
+
 /** A helper as a notice to cx names it: the name on its card, which the seller knows it by, then the one cx's tools take, and who added it where that was the seller. */
 export function noticed(tab: string, agent: string): string {
   const title = helpersIn(tab).get(agent)?.title.zh ?? agent;
