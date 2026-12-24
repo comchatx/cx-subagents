@@ -8,9 +8,10 @@ import { ROOT } from "./world.js";
 
 const at = chromeAt();
 const T0 = Date.UTC(2026, 10, 19, 8, 0, 0);
-const card = (file: string, name: string, face: number): Card => ({ file, name, face, state: "working", at: T0, ran: 0, since: T0, run: file, task: "task" });
+/** A stretch at work of a helper of its own, `n` minutes after the first: the page draws them in that order. */
+const card = (file: string, name: string, face: number, n = 0): Card => ({ file, agent: file.split("-")[0]!, name, face, state: "working", at: T0 + n * 60_000, ran: 0, since: T0, run: file, task: "task" });
 const FILES = ["reports/rivals.md", "reports/prices.csv", "data/stock.csv", "reports/summary.md"];
-const CARDS = [card("c-subagent-3.md", "Price check", 2), card("b-subagent-2.md", "Review summary", 1), { ...card("a-subagent-1.md", "Rival comparison", 0), files: FILES, reads: ["https://www.amazon.com/dp/B0EXAMPLE1"] }];
+const CARDS = [card("c-subagent-3.md", "Price check", 2), card("b-subagent-2.md", "Review summary", 1, 1), { ...card("a-subagent-1.md", "Rival comparison", 0, 2), files: FILES, reads: ["https://www.amazon.com/dp/B0EXAMPLE1"] }];
 
 /**
  * The package's page as Chrome draws it, with the board's bridge stood in for by a script before the page's own: the tab's files in the
@@ -50,8 +51,8 @@ frame.onload = () => {
 };
 </script></body>`;
 
-/** Eight helpers, each with four files: the cards stand far taller than one helper's list. */
-const MANY = Array.from({ length: 8 }, (_, n) => ({ ...card(`${String.fromCharCode(97 + n)}-subagent-${String(n + 1)}.md`, `Helper ${String(n + 1)}`, n), at: T0 - n * 60_000, files: FILES }));
+/** Eight helpers, each with four files, the last the lowest: the cards stand far taller than one helper's list. */
+const MANY = Array.from({ length: 8 }, (_, n) => ({ ...card(`${String.fromCharCode(97 + n)}-subagent-${String(n + 1)}.md`, `Helper ${String(n + 1)}`, n, n), files: FILES }));
 
 let server: Server;
 let address = "";
@@ -71,7 +72,7 @@ type Seen = { readonly focus: string | null; readonly field: string | null; read
 const SEEN = `(() => {
   const focused = document.activeElement;
   return {
-    focus: focused?.dataset?.act ? focused.closest(".hc-card").id + " " + focused.dataset.act : null,
+    focus: focused?.dataset?.act ? focused.closest(".hc-card, .hc-helper").id + " " + focused.dataset.act : null,
     field: document.querySelector('[data-act="name-field"]')?.value ?? null,
     names: [...document.querySelectorAll(".hc-card")].map((one) => one.querySelector('[data-act="name"]')?.textContent ?? "[" + one.querySelector('[data-act="name-field"]').value + "]"),
     writes: window.writes,
@@ -103,14 +104,14 @@ it.skipIf(at === undefined)("keeps a name being typed through another card's fil
     await settle();
     expect(await seen()).toEqual({ focus: "c-subagent-3.md name", field: null, names: ["Price check", "Review summary", "Rival comparison"], writes: [] });
 
-    // Tab out of a name keeps it, as the signed page does, and the keyboard goes on to the card's next control, its message press.
+    // Tab out of a name keeps it, as the signed page does, and the keyboard goes on to the next control, the next card's message press.
     await pressName("c-subagent-3.md");
     await type("Tabbed");
     await browser.key("Tab");
     await settle();
     const tabbed = await seen();
     expect([tabbed.focus, tabbed.field, tabbed.names, tabbed.writes.map((one) => [one.file, title(one.text)])]).toEqual([
-      "c-subagent-3.md tell", null, ["Tabbed", "Review summary", "Rival comparison"], [["c-subagent-3.md", '"Tabbed"']],
+      "helper-b tell", null, ["Tabbed", "Review summary", "Rival comparison"], [["c-subagent-3.md", '"Tabbed"']],
     ]);
 
     // A press on another name keeps the one being typed and opens the one pressed.
@@ -138,12 +139,12 @@ it.skipIf(at === undefined)("shows a file on the board from its box, and leads t
     await settle();
     await press('#a-subagent-1\\.md [data-cx-file="reports/prices.csv"]');
     expect(await browser.evaluate<string[]>("window.opened")).toEqual(["reports/prices.csv"]);
-    // From the box the keyboard goes on to the press to all four, and Enter opens the job whole, the keyboard on its files' heading.
+    // From the box the keyboard goes on to the press to all four, and Enter opens them all, the keyboard on the line that says so.
     await browser.key("Tab");
     expect(await browser.evaluate<string>("document.activeElement.textContent")).toBe("Show all 4 files");
     await browser.key("Enter");
     await settle();
-    expect([await browser.evaluate<number>('document.querySelectorAll(".hc-all [data-cx-file]").length'), await browser.evaluate<string | null>(FOCUS)]).toEqual([4, "whole-files"]);
+    expect([await browser.evaluate<number>('document.querySelectorAll(".hc-all [data-cx-file]").length'), await browser.evaluate<string | null>(FOCUS)]).toEqual([4, "whole-name"]);
     await browser.key("Tab");
     expect(await browser.evaluate<string | null>(FOCUS)).toBe("reports/rivals.md");
     await browser.key("Enter");
@@ -151,9 +152,9 @@ it.skipIf(at === undefined)("shows a file on the board from its box, and leads t
     await browser.key("Escape");
     await settle();
     expect([await browser.evaluate<boolean>('document.querySelector(".hc-all") === null'), await browser.evaluate<string>("document.activeElement.textContent")]).toEqual([true, "Show all 4 files"]);
-    // The pointer on what it read leads to that part of the list; the way back returns to the press.
+    // What it read opens by itself; the way back returns to the press.
     await press('#a-subagent-1\\.md [data-act="reads"]');
-    expect(await browser.evaluate<string | null>(FOCUS)).toBe("whole-reads");
+    expect(await browser.evaluate<string | null>(FOCUS)).toBe("whole-name");
     await press('.hc-all [data-act="back"]');
     expect(await browser.evaluate<string>("document.activeElement.textContent")).toBe("1 reference");
   } finally {
@@ -204,12 +205,12 @@ it.skipIf(at === undefined)("leaves the seller's place alone after the way back 
     await settle();
     // The way back changed no height: the frame is as it was.
     expect(await browser.evaluate<string>('document.getElementById("frame").style.height')).toBe(tall);
-    // A name being typed low on the board; the seller scrolls back to the top; then the page grows by twenty more helpers.
+    // A name being typed low on the board; the seller scrolls back to the top; then the page grows by sixty more helpers.
     await press("name");
     for (const key of "Zz") await browser.key(key);
     await browser.evaluate("window.scrollTo(0, 0)");
     await settle();
-    for (let n = 0; n < 20; n++) await browser.evaluate(inFrame(`window.frames[0].notice("z${String(n).padStart(2, "0")}-subagent-n${String(n)}.md", ${JSON.stringify(cardText({ ...card("x", "More", n + 8), file: "x", files: FILES }))})`));
+    for (let n = 0; n < 60; n++) await browser.evaluate(inFrame(`window.frames[0].notice("z${String(n).padStart(2, "0")}-subagent-n${String(n)}.md", ${JSON.stringify(cardText({ ...card("x", "More", n + 8, n + 8), agent: `z${String(n)}`, files: FILES }))})`));
     await settle();
     expect([await browser.evaluate<number>("window.scrollY"), await browser.evaluate<string>(inFrame("document.activeElement.value")), await browser.evaluate<string>('document.getElementById("frame").style.height') !== tall]).toEqual([0, "Zz", true]);
   } finally {

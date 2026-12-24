@@ -5,23 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>帮手</title>
 <!--
-  The package's own page on the board, the tab 帮手 / Helpers, inside the board's frame. A card is one helper: its face and name, its
-  instruction (指令), the scheduled tasks it runs, the job it has at work, and one line that opens the jobs it finished. The card is the
-  package's module, `helper-card.js`, which a page of a package that requires this one mounts too; it draws a scheduled task with
-  cx-schedule's row, `task-row.js`. Both are taken in whole at the regions below (`npm run fill`). The cards stand in the order the helpers
-  came, one column narrow, two or three as the board is dragged wider.
-  The board hands the page its theme's values, cx's figure (`window.CxCharacter`, in cx's own colours) and the ready-made elements
-  (`class="kit"`). The card's own style is the module's; what is the page's alone is its widths and columns, below.
+  The package's own page on the board, the tab 帮手 / Helpers, inside the board's frame: its helpers' cards, and the line that adds one.
+  All of it is the package's module, `helper-card.js`, which the pages of packages that name this one place as a part; it takes a face's
+  colours and a time's words from cx-schedule's row module, `task-row.js`. Both are taken in whole at the regions below (`npm run fill`).
+  The board hands the page its theme's values, cx's figure (`window.CxCharacter`), the ready-made elements (`class="kit"`) and
+  cx-schedule's parts, where it is installed.
 -->
 <style>
-  /* The page's widths: one column 40rem wide; two cards side by side 58rem; three, 88rem. */
-  #page { max-width: 40rem; margin: 0 auto; }
-  @media (min-width: 40rem) { #page:has(.hc-helpers:not([data-n="1"])) { max-width: 58rem; } }
-  @media (min-width: 60rem) { #page:has(.hc-helpers:not([data-n="1"]):not([data-n="2"])) { max-width: 88rem; } }
-  /* the helpers' cards, one list in the order the helpers came; from 40rem two columns, from 60rem three where there are three or
-     more: 0.13.0's widths for its groups. */
-  @media (min-width: 40rem) { .hc-helpers:not([data-n="1"]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-4) var(--space-5); } }
-  @media (min-width: 60rem) { .hc-helpers:not([data-n="1"]):not([data-n="2"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  /* Three columns of 40rem at the most, as the Inbox's page; the module draws as many as the page is wide for. */
+  #page { max-width: calc(120rem + 2 * var(--space-7)); margin: 0 auto; }
 </style>
 </head>
 <body class="kit">
@@ -74,7 +66,6 @@
   .tk-facts > .tk-end { margin-inline-start: auto; }
   .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
   .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since] { color: var(--ink); }
-  .tk-every { white-space: nowrap; }
   .tk-every > code { font-size: var(--size-caption); }
   .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
   .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
@@ -125,7 +116,7 @@
     zh: {
       seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
       schedule: "定时任务",
-      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, once: "不重复",
+      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, everyMinutes: (n) => `每 ${n} 分钟`, everyMinute: "每分钟", dayList: (days) => days.map((day, n) => (n === 0 ? day : day.slice(1))).join("、"), once: "不重复",
       dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
       step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败", stopped: "已停止" },
       ran: (t) => `已运行 ${t}`,
@@ -143,7 +134,7 @@
     en: {
       seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
       schedule: "Scheduled tasks",
-      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, once: "Once",
+      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, everyMinutes: (n) => `Every ${n} minutes`, everyMinute: "Every minute", dayList: (days) => new Intl.ListFormat("en-GB").format(days), once: "Once",
       dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
       step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed", stopped: "Stopped" },
       ran: (t) => `Running for ${t}`,
@@ -175,7 +166,7 @@
   /** A helper's facts on a card (`who`), as its rows draw it; none where they do not read whole. */
   const whoOf = (who) => (who && typeof who === "object" && typeof who.title?.zh === "string" && typeof who.title?.en === "string"
     && who.title.zh.trim() !== "" && who.title.en.trim() !== "" && Number.isSafeInteger(who.face) && who.face >= 0
-    ? { cx: false, title: { zh: who.title.zh.trim(), en: who.title.en.trim() }, face: who.face } : undefined);
+    ? { cx: false, title: { zh: who.title.zh.trim(), en: who.title.en.trim() }, face: who.face, paused: who.paused === true } : undefined);
   /**
    * A task's card (`schedule-<id>.md`, `kind "task"`, `type "schedule"`), read; none for any other. A task run in a named helper is drawn
    * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is no run, so the last
@@ -334,11 +325,18 @@
       const at = () => `${two(Number(hour))}:${two(Number(minute))}`;
       const minuteOk = /^\d+$/.test(minute ?? "") && Number(minute) < 60;
       const hourOk = /^\d+$/.test(hour ?? "") && Number(hour) < 24;
+      // A step is even only where it divides the hour or the day: any other is left as stored.
+      const step = (field, of) => { const n = Number(/^\*\/(\d+)$/.exec(field ?? "")?.[1]); return n > 0 && n < of && of % n === 0 ? n : undefined; };
+      if (parts.length === 5 && dom === "*" && month === "*" && dow === "*") {
+        const minutes = minute === "*" ? 1 : step(minute, 60), hours = step(hour, 24);
+        if (hour === "*" && minutes !== undefined) return minutes === 1 ? w().everyMinute : w().everyMinutes(minutes);
+        if (minuteOk && hours !== undefined) return hours === 1 ? w().hourly : w().everyHours(hours);
+      }
       if (parts.length === 5 && minuteOk && hour === "*" && dom === "*" && month === "*" && dow === "*") return w().hourly;
       if (parts.length === 5 && minuteOk && hourOk && dom === "*" && month === "*") {
         if (dow === "*") return w().daily(at());
         if (dow === "1-5") return w().weekdays(at());
-        if (/^[0-7]$/.test(dow ?? "")) return w().weekly(w().dayNames[Number(dow) % 7], at());
+        if (/^[0-7](,[0-7])*$/.test(dow ?? "")) return w().weekly(w().dayList(dow.split(",").map((day) => w().dayNames[Number(day) % 7])), at());
       }
       return h("code", { dir: "ltr" }, expr);
     }
@@ -375,8 +373,8 @@
     function facts(one) {
       const status = one.last?.status;
       const every = h("span", { class: "tk-every" }, everyWords(one.schedule));
-      // Off, a task has no next run (the scheduler drops it): the switch says so, and nothing is drawn in its place.
-      const later = one.enabled && one.next !== undefined ? fact("todo", one.next, true) : null;
+      // Off, a task has no next run (the scheduler drops it), and none comes while its helper is paused: nothing is drawn in its place.
+      const later = one.enabled && !one.who?.paused && one.next !== undefined ? fact("todo", one.next, true) : null;
       if (fit === "card") {
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
@@ -463,7 +461,8 @@
       // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
       // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
       // A task whose maker left the organisation is drawn off with no ▶ and no switch; × stays, for whoever may delete it.
-      const runs = one.makerLeft !== true && one.enabled && standsAs !== "running" && !waits(one, "on", "off");
+      // Nor on one whose helper is paused: the press would start nothing.
+      const runs = one.makerLeft !== true && one.enabled && !one.who?.paused && standsAs !== "running" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
@@ -643,7 +642,7 @@
     const refused = (error) => { if (error?.message === "unavailable") keyed = false; };
 
     const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => press_(one, press),
-      draw: () => draw(), focusOn, say, page: where, context: () => board?.context, movable: given.movable === true, fit: given.fit });
+      draw: () => draw(), focusOn, say, page: where, context: () => board?.context, movable: given.movable === true, fit: given.fit, none: () => given.none?.() });
 
     /**
      * A key's command. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
@@ -702,7 +701,9 @@
       (given.draw ?? drawRows)(all, known);
       if (held?.act) {
         const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
-        (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]'))?.focus({ preventScroll: true });
+        // A part's row that left by itself hands the keyboard on; one deleted is its press's to hand on.
+        const on = () => (given.none === undefined || gone.has(held.file) ? undefined : where.querySelector("[data-act]") ?? given.none());
+        (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]') ?? on())?.focus({ preventScroll: true });
       }
     }
 
@@ -798,7 +799,7 @@
    * The rows as a part another package's page places (`comchatx.parts`): `<cx-schedule-tasks runner="<helper>">` draws that helper's
    * tasks, read from this package's tab, and every task where it names none; `fit="card"` fits them to a card. It runs as its page's own
    * script, so its keys go through that page's board and call the commands that page's package declares. Drawn once, however often the
-   * element is put back.
+   * element is put back. A page that sets the element's `none` answers it with the control the keyboard goes to once the last row left.
    */
   const TAB = "background-tasks";
   /** What a part's rows need of a page that is not the package's own, under its element alone, and the part's `own`; once a document. */
@@ -833,7 +834,7 @@
         let saying;
         const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
         window.cxTaskRows({ where: rowsAt, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
-          fit: this.getAttribute("fit") === "card" ? "card" : "page", say }).start();
+          fit: this.getAttribute("fit") === "card" ? "card" : "page", say, none: () => this.none?.() }).start();
       }
     });
   }
@@ -841,15 +842,17 @@
 /* task-row.js: end */
 /* helper-card.js: from here to its end mark, written by scripts/fill-helper-card.mjs */
 /*
- * A helper's card, as the 帮手 page draws it: its face and name, its instruction, the scheduled tasks it runs, the job it has at work, and
- * one line that opens the jobs it finished, in place. This file is the one copy: cx Helpers' own page takes it in whole at the region
- * marked `helper-card.js` (`scripts/fill-helper-card.mjs`), after cx-schedule's `task-row.js`, and its tests hold the region to this file;
- * the package hands it out as the part `cx-subagents-helper-card` (`comchatx.parts`), which the board puts in the page of a package that
- * names cx Helpers. It defines `window.cxHelperCard(host)` and that element, and draws only where `window.cxTaskRow` is on the page.
+ * A helper's card, as the 帮手 page draws it: its face and name with the keys that act on it, what it has at work, the scheduled tasks it
+ * runs, its instruction, and one line that opens what it did before; and the views a press opens in the cards' place. This file is the one
+ * copy: cx Helpers' own page takes it in whole at the region marked `helper-card.js` (`scripts/fill-helper-card.mjs`), after cx-schedule's
+ * `task-row.js`, and its tests hold the region to this file; the package hands it out as the part `cx-subagents-helper-card`
+ * (`comchatx.parts`). It defines `window.cxHelperCard(host)` and that element, and draws only where `window.cxTaskRow` is on the page.
+ * A helper is one conversation that stays. What it does from starting to being idle again is one stretch, one file of the tab, which may
+ * hold several pieces of work (`pieces`). Its scheduled tasks and background commands are cx-schedule's own parts, placed here.
  *
- * `host`: `where`, the element the module draws in and owns; `agent`, one helper by the name pi-subagents knows it by, or none for every
- * helper (the 帮手 page); `tab`, the 帮手 tab's name where the module stands on another package's page, none on its own. It answers false
- * and draws nothing where `tab` is given and the board does not name it among the tabs the page reaches; else true.
+ * `host`: `where`, the element the module draws in and owns; `agent`, one helper by its name, or none for every helper (the 帮手 page);
+ * `tab`, the 帮手 tab's name where the module stands on another package's page, none on its own. It answers false and draws nothing where
+ * `tab` is given and the board does not name it among the tabs the page reaches; else true.
  */
 (() => {
   "use strict";
@@ -859,37 +862,84 @@
   [data-theme="dark"] { --bad-line: #714F46; }
   .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .hc-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
-  /* A card's state: a helper at work is outlined as the chat's running step is, one that ended with no result as the build outlines what failed. */
-  .hc-card { position: relative; }
-  .hc-card[data-state="working"] { border-color: var(--live-edge); }
+  /* On a wide board, columns of 40rem at the most, all as wide as one another; how many there are is the script's to say (WIDE). */
+  .hc-columns { display: flex; align-items: flex-start; gap: var(--space-7); }
+  .hc-columns > .hc-list { flex: 0 1 40rem; min-width: 0; }
+  /* A helper at work is outlined as the chat's running step is, a stretch that ended with no result as the build outlines what failed. */
+  .hc-card, .hc-helper { position: relative; }
+  .hc-card[data-state="working"], .hc-helper[data-state="working"] { border-color: var(--live-edge); }
   .hc-card[data-state="failed"], .hc-card[data-state="timeout"], .hc-card[data-state="off"] { border-color: var(--bad-line); }
+  /* One measure between a card's blocks, the kit's smaller one inside them and between the head and what its keys open. */
+  :is(.entry.hc-helper, .hc-add > .entry) > * + *:not([hidden]) { margin-top: var(--space-6); }
+  .entry.hc-helper > .hc-head + :is(.hc-ask, .tk-bad, .cx-box, .hc-note), .entry.hc-helper > .tk-bad + :is(.tk-bad, .cx-box, .hc-note) { margin-top: var(--space-5); }
+  .entry.hc-helper > .hc-foot { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+  :is(.hc-card, .hc-helper, .hc-all, .hc-add) :is(button, a):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+  :is(.hc-card, .hc-add) .entry-field:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; }
 
-  /* The head: the face, the name over the line that says how it stands. */
-  .hc-head { display: flex; align-items: flex-start; gap: var(--space-3); }
+  /* The head: the face, and beside it the name's line, with 发消息 and ⋮ always at the same place, over the line that says how the helper
+     stands, with 暂停 or 继续 and 停止 at its end. How long it has run stands before those keys, not after the state: beside 已暂停 it would
+     read as how long the pause is. */
+  .hc-head { display: flex; align-items: flex-start; gap: var(--space-5); }
+  .hc-helper > .hc-head:not(:has(.hc-state)) { align-items: center; }
   .hc-id { flex: 1 1 auto; min-width: 0; }
   .hc-top { --row: calc(var(--space-7) + var(--space-2)); display: flex; align-items: flex-start; gap: var(--space-3); min-height: var(--row); }
   .hc-name { flex: 1 1 auto; min-width: 0; margin: 0; padding-top: var(--space-2); font-size: var(--size-body); font-weight: var(--weight-strong); line-height: var(--leading-small); overflow-wrap: anywhere; }
-  .hc-name, .hc-name > button, .hc-card[data-state="working"] .hc-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .hc-name, .hc-name > button, .hc-run-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .hc-name:has(> button) { display: block; overflow: visible; padding-top: 0; }
-  /* Under a pointer the name takes the board's own shade behind it, as any button does, and nothing else. */
-  .hc-name > button { max-width: calc(100% + var(--space-2)); min-height: var(--row); -webkit-box-pack: center; margin-inline-start: calc(var(--space-2) * -1); padding: 0 var(--space-2); border: none; border-radius: var(--radius-small); background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
-  /* The name's field stands where the name stood, in the name's own box and letters, so nothing around it moves. */
-  .hc-top > .entry-field { flex: 1 1 auto; min-width: 0; height: var(--row); margin-inline-start: calc(var(--space-2) * -1 - 1px); padding: 0 var(--space-2); border-radius: var(--radius-small); font-size: var(--size-body); font-weight: var(--weight-strong); line-height: var(--leading-small); }
-  .hc-card .entry-field:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; }
-
-  /* A face: cx's own figure with one ring in each of two colours, a little into the card's padding so its figure lines up with the words. */
-  .hc-face { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 3.5rem; height: 2.75rem; margin-inline-start: calc(var(--space-2) * -1); }
+  .hc-all .hc-name, .hc-all .hc-name > button { -webkit-line-clamp: unset; line-clamp: none; }
+  .hc-state { --row: var(--space-7); display: flex; align-items: flex-start; gap: var(--space-4); min-height: var(--row); }
+  .hc-state > .hc-now { flex: 1 1 auto; min-width: 0; display: flow-root; padding-top: calc((var(--row) - 1lh) / 2); font-weight: var(--weight-regular); }
+  /* A face: cx's own figure with one ring in each of two colours, in a square of its own. */
+  .hc-face { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; }
   .hc-fig { display: inline-flex; --cx-forest: var(--a); --cx-forest-shade: var(--a); --cx-sand: var(--b); --cx-sand-shade: var(--b); }
   .hc-fig > svg { display: block; }
 
-  /* The line that says how it stands, and how long at its end while it is at work. */
+  /* The line that says how it stands or ended. */
   .hc-now { display: flex; align-items: baseline; gap: var(--space-4); margin: 0; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
   .hc-line { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .hc-line > .icon { width: var(--size-small); height: var(--size-small); margin-inline-end: var(--space-2); vertical-align: -0.125em; }
   .hc-age { flex: none; color: var(--quiet); font-size: var(--size-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .hc-card[data-state="working"] .hc-line { color: var(--ink); }
-  .hc-card[data-state="failed"] .hc-line, .hc-card[data-state="timeout"] .hc-line, .hc-card[data-state="off"] .hc-line { color: var(--bad); }
+  /* On the state's last line, or under it where that line has no room. The line height puts its smaller words on the state's base line. */
+  .hc-state .hc-age { float: inline-end; margin-inline-start: var(--space-4); line-height: calc(1lh + var(--space-1)); }
+  .hc-helper[data-state="working"] > .hc-head .hc-line { color: var(--ink); }
+  :is(.hc-card, .hc-all):is([data-state="failed"], [data-state="timeout"], [data-state="off"]) .hc-line { color: var(--bad); }
+  /* Whose cx started a helper, on the organisation's board: the round account mark, the line's size, their name on hover. */
+  .hc-who { flex: none; display: inline-grid; place-items: center; width: calc(var(--size-small) + var(--space-3)); height: calc(var(--size-small) + var(--space-3)); margin-inline-end: var(--space-2); border-radius: var(--radius-round); background: var(--ink); color: var(--raised); font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; vertical-align: middle; }
 
+  /* A mark to press: a glyph in a round, its word on hover and in its name, as the Inbox's cards have it. */
+  .hc-acts { flex: none; display: flex; align-items: center; min-height: var(--row); margin-inline-end: calc(var(--space-2) * -1); }
+  .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
+  .hc-mark:hover:not(:disabled), .hc-mark[aria-expanded="true"] { color: var(--ink); }
+  .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
+  /* 发消息's place while the helper waits for cx: ⋮ and the name stay where they were. */
+  .hc-room { flex: none; width: var(--space-7); }
+  /* ⋮ and its menu, in the form of main's (moreMenu in src/web/plugins-row.ts, .f-menu in src/web/site/forms.css): under its key, right
+     edges together. 12px is main's --radius-large, which the board does not hand a page. */
+  .hc-more { position: relative; flex: none; display: inline-flex; }
+  .hc-menu { position: absolute; z-index: 3; top: calc(100% + var(--space-1)); inset-inline-end: 0; min-width: 10rem; max-width: calc(100vw - 2 * var(--space-6)); padding: var(--space-2); border: 1px solid var(--float-edge); border-radius: 12px; background: var(--raised); box-shadow: var(--float-shadow); font-size: var(--size-small); line-height: var(--leading-small); }
+  .hc-menu > button { display: flex; align-items: center; width: 100%; min-height: var(--space-8); padding: 0 var(--space-4); border: none; border-radius: var(--radius); background: none; color: var(--ink); font: inherit; text-align: start; white-space: nowrap; }
+  .hc-menu > button:hover, .hc-menu > button:focus-visible { background: var(--float-hover); }
+  .hc-helper .hc-menu > button:focus-visible { outline-offset: -2px; }
+  /* A question before the helper is removed: words, and the presses at the end. */
+  .hc-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
+  .hc-ask > p { flex: 1 1 16rem; margin: 0; font-size: var(--size-small); line-height: var(--leading-small); }
+  .hc-ask > div { display: flex; gap: var(--space-4); margin-inline-start: auto; }
+  .hc-note { margin: 0; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
+
+  /* What it has at work stands right under the head that says how it stands, so no line parts them; a line parts it from what stays. */
+  .hc-helper > .hc-going + :not(.unseen), .hc-helper > .hc-going + .unseen + * { padding-top: var(--space-6); border-top: 1px solid var(--line); }
+  .hc-job { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .hc-job > * { margin: 0; }
+  .hc-job > :is(.hc-tasks, .hc-files) { margin-top: var(--space-4); }
+  /* The pieces of a stretch, a line each in the order they came, further apart than two lines of one piece, closer than the steps under
+     them, which are the whole stretch's. Each is the press that renames it, under a pointer in the board's shade for a button; the room
+     above and under its words is the key's border and not its padding, so a name past two lines is cut at the second. */
+  .hc-lines { --row: calc(var(--space-7) + var(--space-2)); display: flex; flex-direction: column; min-width: 0; }
+  .hc-lines > .hc-name { flex: none; }
+  .hc-name > button { max-width: calc(100% + var(--space-2)); margin-inline-start: calc(var(--space-2) * -1); padding: 0 var(--space-2); border: none; border-block: var(--space-2) solid transparent; border-radius: var(--radius-small); background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
+  .hc-lines > .entry-field, .hc-add .hc-id > .entry-field { --row: calc(var(--space-7) + var(--space-2)); width: calc(100% + 2 * var(--space-2)); height: var(--row); margin-inline-start: calc(var(--space-2) * -1 - 1px); padding: 0 var(--space-2); border-radius: var(--radius-small); font-size: var(--size-body); font-weight: var(--weight-strong); line-height: var(--leading-small); }
+  .hc-job .hc-name, .hc-job .hc-lines > .entry-field { font-size: var(--size-small); }
+  .hc-job .hc-lines { margin-block: calc(var(--space-2) * -1) var(--space-1); }
   /* The steps: done with a filled tick and quiet words, the one in work with the build's ring and strong words, one not started with a dashed round. */
   .hc-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--size-small); line-height: var(--leading-small); }
   .hc-steps > li { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
@@ -903,117 +953,81 @@
   @media (prefers-reduced-motion: reduce) { .hc-spin { animation: none; } }
   .hc-steps > li[data-step="done"] { color: var(--quiet); }
   .hc-steps > li[data-step="now"] { font-weight: var(--weight-strong); }
-  .hc-steps > li[data-step="todo"] .hc-step-mark, .hc-steps > li[data-step="held"] .hc-step-mark { color: var(--edge); }
+  .hc-steps > li:is([data-step="todo"], [data-step="held"]) .hc-step-mark, .hc-card[data-state="stopped"] .hc-steps > li[data-step="cut"] .hc-step-mark { color: var(--edge); }
   .hc-steps > li[data-step="cut"] .hc-step-mark { color: var(--bad); }
-  .hc-card[data-state="stopped"] .hc-steps > li[data-step="cut"] .hc-step-mark { color: var(--edge); }
-
-  /* What a helper wrote, under its head: each file the board's file box, one under another, as wide as its name. Past three the list
-     stops at two and one press under it leads to the whole list, so a card never holds more than three rows of files. */
+  /* What a helper wrote: each file the board's file box, one under another, as wide as its name. */
   .hc-files { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
   .hc-files > li { display: flex; max-width: 100%; min-width: 0; }
   .hc-files .file-ref { text-align: start; cursor: pointer; }
-  /* A page it read, by its address: the colour of a press, one line, cut at its end; under a pointer the board's shade for a button. It
-     opens where a link in the chat opens, in a new tab of the browser. */
-  .hc-page { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; max-width: calc(100% + var(--space-2) * 2); min-height: var(--space-7); margin-inline: calc(var(--space-2) * -1); padding: 0 var(--space-2); border-radius: var(--radius-small); color: var(--act); font-size: var(--size-small); line-height: var(--leading-small); text-decoration: none; }
-  .hc-page:hover { background: var(--hover); color: var(--act-hover); text-decoration: none; }
-  :where([data-theme="dark"]) .hc-page:hover { background: var(--float-hover); }
-  .hc-page > .icon { flex: none; width: var(--size-small); height: var(--size-small); }
-  .hc-page > span[dir] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* A quiet press: its words, how many it holds, and at its end a mark that leads on. */
-  .hc-quiet { display: flex; align-items: center; gap: var(--space-3); width: fit-content; min-height: var(--space-7); margin-inline-start: calc(var(--space-2) * -1); padding: 0 var(--space-2); border: none; border-radius: var(--radius-small); background: none; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
+  /* A quiet press: its words, how many it holds, and at its end a mark that leads on. It sits close under what it leads on from. */
+  .hc-quiet { display: flex; align-items: center; gap: var(--space-3); width: fit-content; min-height: var(--space-7); margin-inline-start: calc(var(--space-2) * -1); padding: 0 var(--space-2); border: none; border-radius: var(--radius-small); background: none; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); text-align: start; }
   .hc-quiet:hover:not(:disabled) { color: var(--ink); }
   .hc-quiet > .icon { flex: none; width: var(--size-small); height: var(--size-small); }
-  /* A press sits close under the list it leads on from, one to a row. */
-  .entry.hc-card > .hc-quiet { margin-top: 0; }
-  .hc-card :is(button, a):focus-visible, .hc-all :is(button, a):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+  .hc-job > .hc-quiet { margin: calc(var(--space-4) * -1) 0 0 calc(var(--space-2) * -1); }
 
-  /* One helper's whole list, in the cards' place: the way back, the helper, then what it wrote and what it read. The way back stays at the
-     page's top while a long list goes under it; a row the keyboard brings into view stops below it. */
-  .hc-all { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); }
-  .hc-all > .hc-head, .hc-all > section, .hc-all > .hc-back { align-self: stretch; }
-  .hc-all > .hc-back { position: sticky; top: 0; z-index: 1; margin: calc(var(--space-5) * -1) calc(var(--space-6) * -1) calc(var(--space-3) * -1); padding: var(--space-5) var(--space-6) var(--space-3); background: var(--ground); }
-  html:has(.hc-all) { scroll-padding-top: calc(var(--space-8) + var(--space-6)); }
-  .hc-all > section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-  .hc-all h3 { margin: 0; color: var(--quiet); font-size: var(--size-small); font-weight: var(--weight-strong); line-height: var(--leading-small); }
-  .hc-all .hc-name { padding-top: 0; }
-  .hc-all :is(h2, h3):focus { outline: none; }
-  .hc-all[data-state="failed"] .hc-line, .hc-all[data-state="timeout"] .hc-line, .hc-all[data-state="off"] .hc-line { color: var(--bad); }
-
-  /* A mark to press beside the name: a glyph in a round, its word on hover and in its name, as the Inbox's cards have it. */
-  .hc-acts { flex: none; display: flex; align-items: center; min-height: var(--row); margin-inline-end: calc(var(--space-2) * -1); }
-  .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
-  .hc-mark:hover:not(:disabled), .hc-mark[aria-expanded="true"] { color: var(--ink); }
-  .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
-  /* A question before a stop: words, and the presses at the end. */
-  .hc-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
-  .hc-ask > p { flex: 1 1 16rem; margin: 0; font-size: var(--size-small); line-height: var(--leading-small); }
-  .hc-ask > div { display: flex; gap: var(--space-4); margin-inline-start: auto; }
-  /* The message for the helper is written in the chat's own message box, which the board hands the page as it is. */
-  .hc-card > .cx-box { margin: 0; }
-  .hc-note { margin: 0; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
-  /* Whose cx started a helper, on the organisation's board: the round account mark, the line's size, their name on hover. */
-  .hc-who { flex: none; display: inline-grid; place-items: center; width: calc(var(--size-small) + var(--space-3)); height: calc(var(--size-small) + var(--space-3)); border-radius: var(--radius-round); background: var(--ink); color: var(--raised); font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; vertical-align: middle; }
-  .hc-now > .hc-who { margin-inline-end: var(--space-2); }
-
-  /* ---- One card a helper ---- */
-  /* A helper's card: the kit's card holding the helper's face and name, its instruction, the pieces of work it has at work and a row for
-     each it did before. Outlined as the chat's running step is while any piece of it works, as a card at work was. */
-  .hc-helper { position: relative; }
-  .hc-helper[data-state="working"] { border-color: var(--live-edge); }
-  .hc-helper > .hc-head .hc-top { align-items: center; }
-  .hc-helper > .hc-head .hc-name { padding-top: 0; }
-  .hc-helper :is(button, a):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
-  /* 指令: its heading drawn as the whole list heads a part, the one quote key at the line's end taking no height from it, then a rule
-     a line, each as tall as a key, and the card's own quiet press for the rest. */
-  .hc-rules { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+  /* 指令, and 定时任务 and 后台命令: a heading, a mark at its line's end taking no height from it, then what stands under it. */
+  .hc-rules, .hc-tasks { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
   .hc-rules-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-  .hc-rules-name { margin: 0; color: var(--quiet); font-size: var(--size-small); font-weight: var(--weight-strong); line-height: var(--leading-small); }
+  .hc-rules-name, .hc-part > h3 { margin: 0; color: var(--quiet); font-size: var(--size-small); font-weight: var(--weight-strong); line-height: var(--leading-small); }
   .hc-rules-head > .hc-mark { margin-block: calc(var(--space-7) / -2); margin-inline-end: calc(var(--space-2) * -1); }
-  .hc-rules-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  .hc-rules-list, .hc-pages { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
   .hc-rule { padding: calc((var(--space-7) - 1lh) / 2) 0; color: var(--ink); font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
   .hc-rule:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: var(--radius-small); }
-  .hc-rules-none { margin: 0; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
-  /* What it is doing now: each piece at work as sheet 9 drew a card at work, the helper's face standing for it, under a line. Its name
-     is the size of its steps, so the helper's name heads the card. */
-  .hc-going { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
-  .hc-job { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-  .hc-job > * { margin: 0; }
-  /* a quiet press keeps 0.13.0's pull to the left, so its words stand in the card's column as they do on a card of 0.13.0. */
-  .hc-job > .hc-quiet { margin-inline-start: calc(var(--space-2) * -1); }
-  /* and sits close under what it leads on from, the file strip or the press before it, as on 0.13.0's card ('.entry.hc-card >
-     .hc-quiet { margin-top: 0 }' under the kit's space between a card's parts): the job's gap is taken back, 0 between them. */
-  .hc-job > .hc-quiet { margin-top: calc(var(--space-4) * -1); }
-  .hc-going > .hc-job + .hc-job { padding-top: var(--space-5); border-top: 1px solid var(--line); }
-  .hc-job .hc-top { --row: var(--space-8); }
-  .hc-job .hc-name, .hc-job .hc-top > .entry-field { font-size: var(--size-small); }
-  .hc-job > .hc-now { margin-top: calc(var(--space-4) * -1); }
-  /* What it did before: a row a piece of work, its name over the line that says how it ended, the whole of it one press that opens
-     the piece in a view of its own, its keys at its end; under a pointer the board's shade for a button, as the kit gives every one. */
+  /* A part of cx-schedule's with no row takes no room and has no list. */
+  .hc-bare .bp-rows { display: none; }
+
+  /* What a press opens, in the cards' place: the way back, the helper's head on the page's ground with its columns those of a card, then the
+     boxes. The way back stays at the page's top while a long list goes under it; what the keyboard brings into view stops below it. */
+  .hc-all { display: flex; flex-direction: column; gap: var(--space-5); }
+  .hc-all > .hc-back { position: sticky; top: 0; z-index: 1; margin: calc(var(--space-5) * -1) calc(var(--space-6) * -1) calc(var(--space-3) * -1); padding: var(--space-5) var(--space-6) var(--space-3); background: var(--ground); }
+  .hc-all :is(button, a, li) { scroll-margin-top: calc(var(--space-8) + var(--space-6)); }
+  .hc-all > .hc-head { padding-inline: calc(var(--space-5) + 1px); }
+  .hc-all :is(h2, h3):focus { outline: none; }
+  /* A finished stretch in the list: its pieces over how it ended, the whole width one press that opens it. */
   .hc-runs { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-  .hc-helper > .hc-runs { padding-top: var(--space-4); border-top: 1px solid var(--line); }
-  .hc-run { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-  .hc-run > .hc-top { --row: auto; align-items: center; }
-  .hc-open { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; margin-inline-start: calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border: none; border-radius: var(--radius-small); background: none; color: inherit; font: inherit; text-align: start; }
-  .hc-run-name { font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .hc-run[data-state="working"] .hc-run-name { font-weight: var(--weight-strong); }
-  .hc-run > .hc-ask, .hc-run > .cx-box, .hc-run > .hc-note { margin-bottom: var(--space-3); }
-  .entry.hc-helper > .hc-quiet { margin-top: 0; }
-  /* A view of its own (sheet 9's list page, grown): one piece of work whole, or one helper's every piece. */
-  .hc-all > .hc-whole, .hc-all > .hc-runs { align-self: stretch; }
-  .hc-whole { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
-  .hc-whole > * { margin: 0; }
-  .hc-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-  .hc-all > .hc-runs .hc-run + .hc-run, .hc-all > section > .hc-runs .hc-run + .hc-run { border-top: 1px solid var(--line); padding-top: var(--space-1); }
-  /* a piece or a helper opened in a view of its own shows its whole name; rows and cards keep 0.13.0's two lines. */
-  .hc-all .hc-name, .hc-all .hc-name > button { -webkit-line-clamp: unset; line-clamp: none; }
-  /* 「定时任务」 on a helper's card: the 后台任务 page's rows (task-row.js, 'fit: "card"'), under a heading drawn as 指令's. */
-  .hc-tasks { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-  .hc-tasks > .bp-rows { margin: 0; }
-  .tk-row > .hc-ask > p { flex-basis: 14rem; overflow-wrap: anywhere; }
-  /* the finished pieces, one quiet press under a line at the card's foot; the × with its word at the foot of a piece opened. */
-  .hc-ended, .hc-unlist { padding-top: var(--space-4); border-top: 1px solid var(--line); }
-  .hc-all > .hc-unlist { align-self: stretch; }
-  .hc-all > section > .hc-runs { align-self: stretch; }
+  .hc-run + .hc-run { border-top: 1px solid var(--line); padding-top: var(--space-1); }
+  .hc-open { display: flex; flex-direction: column; align-items: stretch; width: calc(100% + 2 * var(--space-4)); margin-inline-start: calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border: none; border-radius: var(--radius-small); background: none; color: inherit; font: inherit; text-align: start; }
+  .hc-run-name { font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+  .hc-run-name + .hc-run-name, .hc-run-name + .hc-run-name ~ .hc-now { margin-top: var(--space-3); }
+  /* The × with its word at the foot of a stretch opened, under a line. */
+  .entry.hc-card > .hc-unlist { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+  /* One site: its name, and its pages under it by the rest of their address: the colour of a press, one line, cut at its end. */
+  .hc-site { margin: 0; font-size: var(--size-small); font-weight: var(--weight-strong); line-height: var(--leading-small); overflow-wrap: anywhere; }
+  .hc-pages > li { min-width: 0; }
+  .hc-page { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--space-8); margin-inline: calc(var(--space-3) * -1); padding: 0 var(--space-3); border-radius: var(--radius-small); color: var(--act); font-size: var(--size-small); line-height: var(--leading-small); text-decoration: none; }
+  .hc-page:hover { background: var(--hover); color: var(--act-hover); text-decoration: none; }
+  :where([data-theme="dark"]) .hc-page:hover { background: var(--float-hover); }
+  .hc-page > span[dir] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hc-out { flex: none; color: var(--quiet); }
+  .entry > .hc-site + .hc-pages:not([hidden]), .hc-reads > .hc-pages { margin-top: var(--space-3); }
+  .entry.hc-part > .hc-reads:not([hidden]) { margin-top: var(--space-5); }
+  /* The files among them, each with its folder: beside every one in a box with the room, under every one in a narrower. */
+  .hc-reads { container-type: inline-size; }
+  .hc-reads > .hc-files > li { align-items: center; gap: var(--space-1) var(--space-4); }
+  .hc-folder { min-width: 0; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+  @container (max-width: 28rem) { .hc-reads > .hc-files > li { flex-direction: column; align-items: flex-start; } }
+
+  /* The line that adds a helper, at the end of the list on the page's own ground: its mark in the column of the faces and its words in the
+     column of the names, so what it opens into stands where it stood. */
+  .hc-add-line { display: flex; align-items: center; gap: var(--space-5); width: 100%; min-height: calc(2.75rem + 2 * var(--space-4) + 2px); padding: 0 calc(var(--space-5) + 1px); border: none; border-radius: var(--radius); background: none; color: var(--quiet); font-size: var(--size-body); line-height: var(--leading-small); text-align: start; }
+  .hc-add-line:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .hc-add-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; }
+  .hc-add-mark > .icon { width: var(--size-lead); height: var(--size-lead); }
+  /* With no helper there is no column of faces: it begins where the sentence over it begins, in ink, being all there is to press. */
+  .board-empty + .hc-columns .hc-add-line { gap: var(--space-3); width: calc(100% + 2 * var(--space-3)); min-height: 2.75rem; margin: calc(var(--space-3) * -1); padding: 0 var(--space-3); color: var(--ink); }
+  .board-empty + .hc-columns .hc-add-mark { width: auto; }
+  /* The card it opens into, brought into view with the room the page keeps under it: the name typed where the name will stand, 指令 in one
+     box of two lines that grows with the words, and the keys under the card. */
+  .hc-add { scroll-margin-bottom: var(--space-7); }
+  .hc-add .hc-head { align-items: center; }
+  .hc-add .hc-id > .entry-field { width: calc(100% + var(--space-2) + 1px); }
+  .hc-add .hc-id > .entry-field::placeholder { font-weight: var(--weight-regular); }
+  .hc-add .hc-rules { gap: var(--space-3); }
+  .hc-add textarea.entry-field { min-height: calc(2lh + 2 * var(--space-3) + 2px); font-size: var(--size-small); line-height: var(--leading-small); }
+  .hc-add > :is(.tk-bad, .hc-add-keys) { margin-top: var(--space-4); }
+  .hc-add-keys { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+  .hc-add-keys > .primary { display: inline-flex; align-items: center; }
+  .hc-add-keys .hc-spin { flex: none; margin-inline-start: var(--space-3); }
 `;
 
   /** The module's own style, once a document. */
@@ -1045,26 +1059,29 @@
         done: (at, t) => `${at} 完成，用时 ${t}`,
         stopped: (at) => `${at} 已停止`,
         limit: (at) => `${at} 达到时间上限，已停止`,
-        off: "cx 的电脑关机，已中断",
+        off: "已中断", // whatever cut it off, which the record does not say
         named: (words, name) => `${words}“${name}”`,
         rename: "重命名", name: "名称",
-        pause: "暂停", resume: "继续", stop: "停止", remove: "移除", cancel: "取消",
-        stopAsk: (name) => `停止“${name}”？停止后无法继续。`,
+        // 更多 is main's (`pl.head.more`); 删除 and 后台命令 are the 后台任务 page's words for the same things.
+        pause: "暂停", resume: "继续", stop: "停止", cancel: "取消", options: "更多", del: "删除", commands: "后台命令",
+        // The question names what this helper has, in this order, and that its files stay where it has any.
+        removeHelper: "删除帮手", removedHelper: "已删除帮手",
+        removing: (name) => `正在删除“${name}”…`,
+        removeAsk: (name, has) => {
+          const gone = [has.rules && "指令", has.tasks && "定时任务", has.talk && "对话", has.past && "工作记录"].filter(Boolean);
+          const all = [gone.slice(0, -1).join("、"), gone.at(-1)].filter(Boolean).join("和");
+          return `删除“${name}”？${all === "" ? "" : `其${all}会一并删除${has.files ? "，文件会保留" : ""}。`}此操作无法撤销。`;
+        },
         tell: "发消息", say: (name) => `给“${name}”发消息`, sayHere: "给帮手发消息", sent: "已交给 cx", give: "交给 cx",
         step: { done: "已完成", now: "进行中", todo: "未开始", held: "已暂停", cut: "未完成" },
-        empty: "cx 交给帮手的事会显示在这里。",
+        empty: "cx 会在需要时添加帮手。",
         page: "帮手",
         allFiles: (n) => `查看全部 ${n} 个文件`, references: (n) => `${n} 份参考资料`, createdFiles: (n) => `生成的 ${n} 个文件`,
         back: (name) => `← ${name}`, fileOpen: (name) => `${name}，在看板中查看`, newTab: "（在新标签页打开）",
-        // The 指令 heading and its lines, as the Buy Box drawing has them (ruled 2026-12-09).
-        rules: "指令", noRules: "未设置指令", more: (n) => `查看其余 ${n} 项`, quote: "引用", ruleTitle: (helper) => `${helper} · 指令`,
-        // A helper's finished jobs folded into one line, the word the × carries in an opened job, and what a screen reader hears after it
-        // (signed 2026-12-14); one kind alone prints alone.
-        ended: (done, cut) => [done > 0 && `已完成 ${done} 项`, cut > 0 && `未完成 ${cut} 项`].filter(Boolean).join("，"),
+        rules: "指令", noRules: "未设置指令", more: (n) => `查看其余 ${n} 项`, less: "收起", quote: "引用", ruleTitle: (helper) => `${helper} · 指令`,
+        past: "工作记录", add: "添加帮手", added: "已添加帮手", rulesHere: "例如：负责查竞品的价格和差评，每次只列出有变化的",
         unlist: "从列表中移除", unlisted: "已从列表中移除",
-        // cx's own helper, where no package names it: the name the signed card draws.
-        general: "通用帮手",
-      tasksLine: "定时任务只在 cx 的电脑开机时运行，即你正在使用 cx 时，或在「cx 的电脑」卡片里把「自动关机」设为「永不」之后。",
+        tasksLine: "定时任务只在 cx 的电脑开机时运行，即你正在使用 cx 时，或在「cx 的电脑」卡片里把「自动关机」设为「永不」之后。",
       },
       en: {
         seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
@@ -1075,31 +1092,32 @@
         done: (at, t) => `Done in ${t} · ${at}`,
         stopped: (at) => `Stopped · ${at}`,
         limit: (at) => `Stopped at the time limit · ${at}`,
-        off: "Interrupted when cx's computer switched off",
+        off: "Interrupted",
         named: (words, name) => `${words} “${name}”`,
         rename: "Rename", name: "Name",
-        pause: "Pause", resume: "Resume", stop: "Stop", remove: "Remove", cancel: "Cancel",
-        stopAsk: (name) => `Stop “${name}”? It can't be resumed afterwards.`,
+        pause: "Pause", resume: "Resume", stop: "Stop", cancel: "Cancel", options: "More", del: "Delete", commands: "Background commands",
+        removeHelper: "Delete helper", removedHelper: "Helper deleted",
+        removing: (name) => `Deleting “${name}”…`,
+        removeAsk: (name, has) => {
+          const gone = [has.rules && "instructions", has.tasks && "scheduled tasks", has.talk && "conversation", has.past && "past work"].filter(Boolean);
+          const all = [gone.slice(0, -1).join(", "), gone.at(-1)].filter(Boolean).join(" and ");
+          return `Delete “${name}”? ${all === "" ? "" : `Its ${all} will be deleted. ${has.files ? "Its files stay. " : ""}`}This can't be undone.`;
+        },
         tell: "Message", say: (name) => `Message “${name}”`, sayHere: "Message the helper", sent: "Sent to cx", give: "Send to cx",
         step: { done: "Done", now: "In progress", todo: "Not started", held: "Paused", cut: "Not finished" },
-        empty: "What cx hands to helpers will be here.",
+        empty: "cx adds helpers when needed.",
         page: "Helpers",
         allFiles: (n) => `Show all ${n} files`, references: (n) => (n === 1 ? "1 reference" : `${n} references`), createdFiles: (n) => (n === 1 ? "Created 1 file" : `Created ${n} files`),
         back: (name) => `← ${name}`, fileOpen: (name) => `${name}, show on the board`, newTab: " (Opens in a new tab)",
-        rules: "Instructions", noRules: "No instructions set.", more: (n) => `View ${n} more`, quote: "Quote", ruleTitle: (helper) => `${helper} · Instructions`,
-        ended: (done, cut) => [done > 0 && `${done} completed`, cut > 0 && `${cut} not finished`].filter(Boolean).join(" · "),
+        rules: "Instructions", noRules: "No instructions set.", more: (n) => `View ${n} more`, less: "Show less", quote: "Quote", ruleTitle: (helper) => `${helper} · Instructions`,
+        past: "Past work", add: "Add helper", added: "Helper added", rulesHere: "For example: handle competitor prices and bad reviews, and list only what changed",
         unlist: "Remove from list", unlisted: "Removed from list",
-        general: "General-purpose helper",
-      tasksLine: "Scheduled tasks run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never on cx's computer card.",
+        tasksLine: "Scheduled tasks run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never on cx's computer card.",
       },
     };
     const w = () => (zh() ? WORDS.zh : WORDS.en);
     /** What the page sends for a helper: its name as a group chat names a person, then the seller's words. */
     const toCx = (name, words) => `**@${name}** ${words}`;
-
-    // A face is a number the package gives each helper in order; its two colours are the row module's (task-row.js), drawn there once for both pages.
-    const token = (name) => rows.token(name);
-    const pair = (n) => rows.pair(n);
 
     /** Whose cx started a helper, on the organisation's board only: their round letter, 「由{name}发起」 / "Started by {name}", a name not in
      *  Chinese characters spaced off (Claude's "Started by Claude", the member's name for Claude's), from the people the board names. */
@@ -1141,7 +1159,7 @@
       }
       return facts;
     }
-    /** A job's file read: its front matter and the task under it, and the helper it was handed to, `agent`; none is cx's general helper. */
+    /** A stretch's file read: its front matter, the pieces of work it holds, a line each, and the helper it was handed to, `agent`. */
     function readCard(file, raw) {
       const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(raw);
       if (match === null) return undefined;
@@ -1150,17 +1168,18 @@
       if (facts.kind !== "helper" || !Number.isFinite(at)) return undefined;
       const steps = Array.isArray(facts.steps) ? facts.steps.filter((one) => typeof one?.words === "string" && one.words !== "" && ["done", "now", "todo"].includes(one.state)) : [];
       const list = (value) => (Array.isArray(value) ? value.filter((one) => typeof one === "string" && one !== "") : []);
-      return pressedAs({ file, raw, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, name: String(facts.title ?? ""), face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads), pieces: list(facts.pieces), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
+      const pieces = list(facts.pieces);
+      return pressedAs({ file, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, pieces: pieces.length > 0 ? pieces : [String(facts.title ?? "")], face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads).filter(isRead), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
     }
-    /**
-     * A helper's file read (`agent-<name>.md`): its name and face in its head, the seller's instruction under it, a line a rule. The package
-     * that brings the helper writes it; its name may be one for each language (`{ zh, en }`).
-     */
+    /** A stretch's pieces in one breath, for a name a screen reader hears. */
+    const namesOf = (one) => one.pieces.join(zh() ? "、" : ", ");
+    /** The helper of an old card that names none. */
     const GENERAL = "helper";
-    const OURS = /-subagent-[A-Za-z0-9_-]+\.md$/, HELPER_FILE = /^agent-[A-Za-z0-9_-]+\.md$/, TASK_COPY = /^task-([A-Za-z0-9_-]{1,80})\.md$/;
+    const OURS = /-subagent-[A-Za-z0-9_-]+\.md$/, HELPER_FILE = /^agent-[A-Za-z0-9_-]+\.md$/;
     /** The helper a run is for, from its file's name, `<start>-<helper>-subagent-<run>.md` (cx Helpers' `runFile`); none for a name without it. */
     const RUN_NAMED = /^\d{8}-\d{6}-(.+)-subagent-[A-Za-z0-9_-]+\.md$/;
     const helperIn = (file) => { const named = RUN_NAMED.exec(file)?.[1]; if (named === undefined) return undefined; try { return decodeURIComponent(named); } catch { return undefined; } };
+    /** A helper's file read (`agent-<name>.md`): its name, one or one for each language (`{ zh, en }`), its face and the plugin that brought it (`by`) in its head, its 指令 under it, a line a rule. */
     function readHelper(file, raw) {
       const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/.exec(raw);
       if (match === null) return undefined;
@@ -1169,15 +1188,10 @@
       const rules = (match[2] ?? "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
       const since = Date.parse(facts.since);
       const title = facts.title && typeof facts.title === "object" ? facts.title : undefined;
-      return { file, agent: facts.agent, title: title ?? (typeof facts.title === "string" && facts.title !== "" ? facts.title : undefined), face: Number.isInteger(facts.face) ? facts.face : 0, since: Number.isFinite(since) ? since : undefined, rules };
+      return { file, agent: facts.agent, title: title ?? (typeof facts.title === "string" && facts.title !== "" ? facts.title : undefined), face: Number.isInteger(facts.face) ? facts.face : 0, since: Number.isFinite(since) ? since : undefined, rules, by: typeof facts.plugin === "string" ? facts.plugin : undefined };
     }
-    /** A helper's name in the page's language: its file's, else cx's own words for the general helper, else the name pi-subagents knows it by. */
-    const nameOf_ = (helper) => {
-      const title = helper.title;
-      if (title && typeof title === "object") return String((zh() ? title.zh : title.en) ?? title.en ?? title.zh ?? helper.agent);
-      if (typeof title === "string" && !(helper.agent === GENERAL && title === GENERAL)) return title;
-      return helper.agent === GENERAL ? w().general : helper.agent;
-    };
+    /** A helper's name in the page's language: its file's, else the name cx knows it by. */
+    const nameOf_ = ({ title, agent }) => (typeof title === "object" ? String((zh() ? title.zh : title.en) ?? title.en ?? title.zh ?? agent) : title ?? agent);
 
     // The time a helper ran is its runs' own: what its earlier runs took, and its present run from the start pi-subagents gave it; paused, it stands.
     const ran = (card) => card.ran + ((card.state === "working" || card.state === "waiting") && card.since !== undefined ? Math.max(0, Math.floor((Date.now() - card.since) / 1000)) : 0);
@@ -1213,47 +1227,46 @@
       }));
     }
 
-    /** The cards as last read, by file, each with the time its file had then. */
-    const cards = new Map();
-    /** The helpers as last read, by name, each with the time its file had then. */
-    const helpers = new Map();
-    /** What the seller has open on a card: its name's field. */
-    const naming = new Set();
-    /** What the seller has open on a card besides: the question before a stop, the message box, and the line once a message went. */
-    const asking = new Set();
-    const saying = new Set();
-    const notes = new Set();
-    /** The helpers whose instruction the seller opened past its first two lines. */
-    const rulesOpen = new Set();
-    /** Each card's message box, the board's own, kept while the page draws again so its words stay. */
-    const boxes = new Map();
+    /** The stretches as last read, by file, and the helpers, by name, each with the time its file had then. */
+    const cards = new Map(), helpers = new Map();
+    /** What the seller has open: a piece's name as its field, by `lineKey`; and on a helper's card, by the helper's name, the question before it is removed, the message box, the line once a message went, and ⋮'s menu (`menuFor`). */
+    const naming = new Set(), asking = new Set(), saying = new Set(), notes = new Set();
+    const lineKey = (one, n) => `${one.file}#${n}`;
+    let menuFor;
+    /** The helpers whose removal pi has not answered; and those it removed, each with the reads begun by then: a list asked before that may still name one. */
+    const removing = new Set(), gone = new Map();
+    /** The helpers whose 指令 the seller opened whole; and each helper's message box, the board's own, kept while the page draws again so its words stay. */
+    const rulesOpen = new Set(), boxes = new Map();
+    /** A helper's card in the page, and its own controls alone: cx-schedule's parts, placed on it, name theirs with the same words. */
+    const cardId = (agent) => `helper-${agent}`;
+    const cardOf = (agent) => document.getElementById(cardId(agent));
+    const PARTS = { tasks: "cx-schedule-tasks", commands: "cx-schedule-commands" }, PLACED = Object.values(PARTS).join(", ");
+    const ofCard = (host, selector) => [...(host?.querySelectorAll(selector) ?? [])].filter((one) => one.closest(PLACED) === null);
+    /** The keyboard on a card's control, its first key where none is named; hands back that control. */
+    const focusCard = (agent, selector = "[data-act]") => { const to = ofCard(cardOf(agent), selector)[0]; to?.focus({ preventScroll: true }); return to; };
     const said = h("span", { class: "unseen", role: "status", id: "said" });
     page.after(said);
     let sayTimer;
     const say = (words) => { clearTimeout(sayTimer); said.textContent = ""; sayTimer = setTimeout(() => { said.textContent = words; }, 50); };
     /** What a press said at once, taken back where the press did not go through: the line under its row says what did. */
     const hush = () => { clearTimeout(sayTimer); said.textContent = ""; };
-    /**
-     * The jobs and the task rows whose last press did not go through: file → whether its line was drawn. The line is drawn under the row,
-     * an alert where it is first drawn, until the row's next press or a read that finds its card changed (`task-row.js` `failedLine` for a
-     * task row); a row not drawn keeps it until it is, and the reader hears it at once.
-     */
-    const jobFailed = new Map(), tkFailed = new Map();
+    /** The files whose last press did not go through, a stretch's or a helper's, to whether its line was drawn: under the head, an alert where first drawn, until the next press or a read that finds the file changed. */
+    const jobFailed = new Map();
     /** Each refusal's read count: only a read begun after it, which finds the card changed, takes its line away. */
     const failedAt = new Map();
-    /** A refusal: its line under its row; a row not drawn now (its line not yet drawn) is said at once, its line kept for when it is. */
-    const refusedOn = (failed, file) => {
-      failed.set(file, false);
+    /** A refusal: its line drawn, or, where its card is not drawn now, said at once and kept for when it is. */
+    const refusedOn = (file) => {
+      jobFailed.set(file, false);
       failedAt.set(file, reads);
       draw();
-      if (failed.get(file) === false) say(rows.words().notDone);
+      if (jobFailed.get(file) === false) say(rows.words().notDone);
     };
-    /** A row pressed again: its line goes. */
-    const pressedAgain = (failed, file) => { failed.delete(file); failedAt.delete(file); };
-    /** A read found this row's card changed: its line goes where the read began after the refusal. */
-    const changedSince = (failed, file, mine) => { const since = failedAt.get(file); if (since !== undefined && mine > since) pressedAgain(failed, file); };
+    const pressedAgain = (file) => { jobFailed.delete(file); failedAt.delete(file); };
+    const changedSince = (file, mine) => { const since = failedAt.get(file); if (since !== undefined && mine > since) pressedAgain(file); };
     /** A file of the 帮手 tab as the board's calls name it: by its path on the module's own page, with the tab's name on another's. */
     const at = (file) => (tab === undefined ? file : { tab, file });
+    /** cx-schedule's row module: a face's colours, a time's words, a waiting key's ring and a refusal's line; it draws no row here. */
+    const rows = window.cxTaskRow({ h, icon, zh, state: {} });
 
     /** A time since in the build's own words: seconds under a minute, then minutes, then hours and minutes. */
     const span = (seconds) => seconds < 60 ? w().seconds(Math.max(1, Math.floor(seconds))) : seconds < 3600 ? w().minutes(Math.floor(seconds / 60)) : w().hoursMinutes(Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
@@ -1279,8 +1292,8 @@
       const state = card.state === "working" ? "analysing" : card.state === "done" || card.state === "waiting" ? "ready" : "sleeping";
       // A board that hands no figure leaves the face's place empty; the card stands as it is.
       if (window.CxCharacter !== undefined) queueMicrotask(() => window.CxCharacter.mount(fig, { size: 28, state, motion: "auto" }));
-      const [left, right] = pair(card.face);
-      return h("span", { class: "hc-face", "aria-hidden": "true", "data-face": `${left}-${right}`, style: `--a: ${token(left)}; --b: ${token(right)};` }, fig);
+      const [left, right] = rows.pair(card.face);
+      return h("span", { class: "hc-face", "aria-hidden": "true", "data-face": `${left}-${right}`, style: `--a: ${rows.token(left)}; --b: ${rows.token(right)};` }, fig);
     }
     /** The helper a job was handed to; one the tab holds no file for is drawn in the job's face. */
     const helperOf = (one) => helpers.get(one.agent) ?? { agent: one.agent, face: one.face, rules: [], file: undefined };
@@ -1288,43 +1301,44 @@
     const helperFace = (helper, jobs) => face({ face: helper.face, state: jobs.some((one) => one.state === "working") ? "working" : "done" });
 
     /**
-     * Writes the seller's name into the card's file, read again first, so what the package wrote meanwhile stays. Until the write is
-     * answered the field stands with the words typed, not to be changed; then the card draws the name the file holds: the new one, or,
-     * where the board refused the read or the write, the one before, and the same name typed again is written.
+     * Writes the seller's name for the nth piece into its stretch's file, read again first, so what the package wrote meanwhile stays.
+     * Until the write is answered the field stands, not to be changed; refused, the card draws the name the file holds.
      */
-    async function rename(card, value, input) {
-      const name = value.trim();
-      if (name !== "" && name !== card.name) {
+    async function rename(one, n, value, input) {
+      const title = value.trim();
+      if (title !== "" && title !== one.pieces[n]) {
         input.readOnly = true;
         try {
-          const raw = await board.read(at(card.file));
-          const next = raw.replace(/^title: .*$/m, () => `title: ${JSON.stringify(name)}`);
-          if (next !== raw) await board.write(at(card.file), next);
-          const now = cards.get(card.file);
-          if (now !== undefined) now.name = name;
+          const raw = await board.read(at(one.file));
+          const next = titled(raw, n, title);
+          if (next !== raw) await board.write(at(one.file), next);
+          const now = cards.get(one.file);
+          if (now !== undefined) cards.set(one.file, { ...now, pieces: now.pieces.map((each, m) => (m === n ? title : each)) });
         } catch { /* the name the file holds stands */ }
       }
-      naming.delete(card.file);
+      naming.delete(lineKey(one, n));
       draw();
     }
+    const titled = (raw, n, title) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)/, (_, open, head, close) => {
+      const held = /^pieces: (.*)$/m.exec(head)?.[1];
+      if (held === undefined) return `${open}${head.replace(/^title: .*$/m, () => `title: ${JSON.stringify(title)}`)}${close}`;
+      const pieces = JSON.parse(held).map((each, m) => (m === n ? title : each));
+      return `${open}${head.replace(/^pieces: .*$/m, () => `pieces: ${JSON.stringify(pieces)}`)}${close}`;
+    });
 
-    /**
-     * Writes the seller's press into the card's file, read again first, for the package to do; the card is drawn as the press leaves it at
-     * once. Where the board does not take the read or the write, the press did not happen: the card is drawn at once as it stood before it,
-     * with main's line under it, and read again; a read may not come while a board that refused the press cannot be read either.
-     */
     /** A card's file with the press in its head, in place of any it held: the task under the head is left as it is. */
     const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n)/, (_, open, head, close) =>
       `${open}${head.split(/\r?\n/).filter((line) => !line.startsWith("press: ")).join("\n")}\npress: ${JSON.stringify(press)}${close}`);
     /**
-     * `land` puts the keyboard where the press sends it, after the press's own draw, and hands back that control. Refused, the keyboard
-     * goes back to the key pressed, which `home` focuses, if it is still where the press sent it, or nowhere since that control went.
+     * Writes the seller's press into the card's file, read again first, for the package to do; the card is drawn as the press leaves it at
+     * once, and `land` puts the keyboard where the press sends it and hands back that control. Refused, the press did not happen: the card
+     * stands as before it with main's line, and `home` focuses the key pressed, if the keyboard is still where the press sent it.
      */
     async function pressOn(one, press, back = () => {}, land = () => undefined, home = undefined) {
       const was = cards.get(one.file);
       if (press === "remove") cards.delete(one.file);
       else if (was !== undefined) cards.set(one.file, { ...pressedAs({ ...was, press }), modified: was.modified });
-      pressedAgain(jobFailed, one.file);
+      pressedAgain(one.file);
       draw();
       const landed = land();
       try {
@@ -1338,372 +1352,437 @@
         const stays = landed !== undefined && (on === landed || ((on === null || on === document.body) && !landed.isConnected));
         back();
         hush();
-        refusedOn(jobFailed, one.file);
+        refusedOn(one.file);
         if (stays) home?.();
         read();
         return false;
       }
     }
 
-    /** The message box for one card, the board's own: Enter sends, Escape closes it and keeps what was written. */
-    function sayBox(one) {
-      // One box a card: the board names its control in the board's language at each change of language, and the words stay in it.
-      let box = boxes.get(one.file);
+    /** The message box for one helper, the board's own: Enter sends, Escape closes it and keeps what was written. */
+    function sayBox(helper) {
+      // One box a helper: the board names its control in the board's language at each change of language, and the words stay in it.
+      const { agent } = helper;
+      let box = boxes.get(agent);
       if (box === undefined) {
         box = board.box({ placeholder: w().sayHere, control: { name: { zh: WORDS.zh.give, en: WORDS.en.give } }, send: async (words) => {
           const text = words.trim();
           if (text === "") return;
           // Where the board could not send now it puts the words in the chat's box instead (`drafted`): the card then says nothing went.
-          const answer = await board.send(toCx(cards.get(one.file)?.name ?? one.name, text), { card: one.file, ...(tab === undefined ? {} : { tab }) });
-          saying.delete(one.file);
-          if (answer === "sent") notes.add(one.file);
-          boxes.delete(one.file);
+          const answer = await board.send(toCx(nameOf_(helpers.get(agent) ?? helper), text), { card: fileOf(helper), ...(tab === undefined ? {} : { tab }) });
+          saying.delete(agent);
+          if (answer === "sent") notes.add(agent);
+          boxes.delete(agent);
           draw();
-          focusOn(one, '[data-act="tell"]');
+          focusCard(agent, '[data-act="tell"]');
           if (answer === "sent") say(w().sent);
         } });
-        box.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); saying.delete(one.file); draw(); focusOn(one, '[data-act="tell"]'); } });
-        boxes.set(one.file, box);
+        box.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); saying.delete(agent); draw(); focusCard(agent, '[data-act="tell"]'); } });
+        boxes.set(agent, box);
       }
       const field = box.querySelector("textarea, input");
-      field?.setAttribute("aria-label", w().say(one.name));
+      field?.setAttribute("aria-label", w().say(nameOf_(helper)));
       field?.setAttribute("placeholder", w().sayHere);
       field?.setAttribute("data-act", "say");
       return box;
     }
-    const boxEnd = (one) => { const field = document.getElementById(one.file)?.querySelector('[data-act="say"]'); if (field) { field.focus({ preventScroll: true }); field.setSelectionRange?.(field.value.length, field.value.length); } };
+    /** The file a message about a helper carries: its own; one the tab holds no file for, its newest stretch's. */
+    const fileOf = (helper) => helper.file ?? [...cards.values()].filter((one) => one.agent === helper.agent).sort((a, b) => b.at - a.at)[0]?.file;
+    const boxEnd = (agent) => { const field = ofCard(cardOf(agent), '[data-act="say"]')[0]; if (field) { field.focus({ preventScroll: true }); field.setSelectionRange?.(field.value.length, field.value.length); } };
 
     /** A page it read is an address; anything else it read is a file, by its path in cx's folder. */
     const isPage = (one) => /^https?:\/\//i.test(one);
+    /** An address no browser can read is no page, nor a file: a list leaves it out as the record is read. */
+    const isRead = (one) => !isPage(one) || URL.canParse(one);
+    const nameIn = (path) => path.split("/").at(-1);
     /** A file's box, as the board draws a file a page names: a press shows the file on a tab of the board, which the board does itself. */
-    const fileBox = (path) => h("button", { type: "button", class: "file-ref", dir: "auto", "data-act": "file", "data-cx-file": path, "aria-label": w().fileOpen(path.split("/").at(-1)) },
-      icon("M7 3.5h7l4 4v13H7z", "M14 3.5v4h4"), h("span", { class: "file-ref-name" }, path.split("/").at(-1)));
-    /** A page by its address, without its scheme: it opens in a new tab of the browser, as a link in the chat does. */
-    const pageLink = (address) => h("a", { class: "hc-page", "data-act": "page", href: address, target: "_blank", rel: "noopener noreferrer", title: address.replace(/^https?:\/\//i, "") },
-      icon("M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M3.5 12h17", "M12 3.5c2.7 2.3 2.7 14.7 0 17", "M12 3.5c-2.7 2.3-2.7 14.7 0 17"), h("span", { dir: "ltr" }, address.replace(/^https?:\/\//i, "")), h("span", { class: "unseen" }, w().newTab));
-    const row = (one) => h("li", {}, isPage(one) ? pageLink(one) : fileBox(one));
+    const fileBox = (path, said = nameIn(path)) => h("button", { type: "button", class: "file-ref", dir: "auto", "data-act": "file", "data-cx-file": path, "aria-label": w().fileOpen(said) },
+      icon("M7 3.5h7l4 4v13H7z", "M14 3.5v4h4"), h("span", { class: "file-ref-name" }, nameIn(path)));
+    const filesOf = (paths) => h("ul", { class: "hc-files" }, paths.map((path) => h("li", {}, fileBox(path))));
     const turn = () => icon("M9.5 6l6 6-6 6");
 
-    /**
-     * What stands in the cards' place. One job whole (sheet 9's list page, grown to hold the job's head, keys and steps too), which a row
-     * opens and a card's 参考资料 opens at its part; or one helper's finished jobs, which its card's folded line opens. A job opened from
-     * that list goes back to it.
-     */
+    /** What stands in the cards' place: what is pressed is what opens. A stretch opened from its helper's list goes back to that list. */
     let view = null;
-    function openJob(one, at) {
-      view = { kind: "job", file: one.file, at, back: view?.kind === "list" ? view : null };
+    function openView(next) {
+      view = { ...next, back: view?.kind === "list" ? view : null };
       draw(); land();
     }
-    function openList(agent) {
-      view = { kind: "list", agent, back: null };
-      draw(); land();
-    }
+    const openJob = (one) => openView({ kind: "job", file: one.file });
+    const openList = (agent) => openView({ kind: "list", agent });
 
     /** What a helper wrote and read so far: up to three files on the card, past three two and the press to them all; what it read, one press. */
     function lists(one) {
       const folds = one.files.length > 3;
+      const leadsTo = (act, kind, words) => h("button", { type: "button", class: "hc-quiet", "data-act": act, onclick: () => openView({ kind, file: one.file }) }, h("span", {}, words), turn());
       return [
-        one.files.length > 0 && h("ul", { class: "hc-files" }, (folds ? one.files.slice(0, 2) : one.files).map(row)),
-        folds && h("button", { type: "button", class: "hc-quiet", "data-act": "all", onclick: () => openJob(one, "files") }, h("span", {}, w().allFiles(one.files.length)), turn()),
-        one.reads.length > 0 && h("button", { type: "button", class: "hc-quiet", "data-act": "reads", onclick: () => openJob(one, "reads") }, h("span", {}, w().references(one.reads.length)), turn()),
+        one.files.length > 0 && filesOf(folds ? one.files.slice(0, 2) : one.files),
+        folds && leadsTo("all", "files", w().allFiles(one.files.length)),
+        one.reads.length > 0 && leadsTo("reads", "reads", w().references(one.reads.length)),
       ];
     }
 
+    const pageHeight = () => Math.ceil(document.documentElement.getBoundingClientRect().height);
     /**
-     * Back to where the seller came from, the keyboard on the press the seller came by and that press in view. The board scrolls outside
-     * the page's frame and sizes the frame to the page's height after this draw; where the height is not the view's, the press is brought
-     * into view again when the frame takes its new size. From a job opened from its helper's list, back to that list.
+     * What `find` finds, brought into view. The board scrolls outside the page's frame and sizes the frame to the page's height after a
+     * draw; where the page is not as high as `before` that draw, it is brought into view again when the frame takes its new size.
      */
+    function reveal(find, before) {
+      const show = () => find()?.scrollIntoView({ block: "nearest" });
+      show();
+      if (pageHeight() !== before) window.addEventListener("resize", show, { once: true });
+    }
+    /** The press each view is opened by, on the stretch it is of. */
+    const CAME_BY = { reads: '[data-act="reads"]', files: '[data-act="all"]', job: '[data-act="open"]' };
+    /** Back to where the seller came from, the keyboard on the press the seller came by and that press in view; from a stretch that ended meanwhile and left the card, on 工作记录. */
     function leave() {
       const was = view;
       view = was?.back ?? null;
-      const height = () => Math.ceil(document.documentElement.getBoundingClientRect().height);
-      const before = height();
+      const before = pageHeight();
       draw();
-      const host = was?.kind === "job" ? document.getElementById(was.file) : null;
-      const agent = was?.kind === "list" ? was.agent : cards.get(was?.file)?.agent;
-      const press = host ? host.querySelector(was.at === "reads" ? '[data-act="reads"]' : was.at === "files" ? '[data-act="all"]' : '[data-act="open"]') ?? host.querySelector("[data-act]")
-        : agent !== undefined ? document.getElementById(`helper-${agent}`)?.querySelector('[data-act="jobs"]') : null;
+      const host = was?.file === undefined ? null : document.getElementById(was.file), card = cardOf(was?.agent ?? cards.get(was?.file)?.agent);
+      const press = ofCard(host, CAME_BY[was?.kind] ?? "[data-act]")[0] ?? ofCard(host, "[data-act]")[0] ?? ofCard(card, '[data-act="jobs"]')[0] ?? ofCard(card, "[data-act]")[0];
       press?.focus({ preventScroll: true });
-      press?.scrollIntoView({ block: "nearest" });
-      if (height() !== before) window.addEventListener("resize", () => document.activeElement?.scrollIntoView({ block: "nearest" }), { once: true });
+      reveal(() => (press?.isConnected ? press : document.activeElement), before);
     }
     const leaveOnEscape = (event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); leave(); } };
 
-    /** One piece's whole lists, in its view: the files it wrote, then what it read, pages before files, each under its heading. */
-    function wholeLists(one) {
-      const pages = one.reads.filter(isPage), opened = one.reads.filter((read) => !isPage(read));
-      const part = (key, words, items) => items.length > 0 && h("section", { class: "hc-part", id: `part-${key}`, "aria-labelledby": `whole-${key}` },
-        h("h3", { id: `whole-${key}`, tabindex: "-1" }, words(items.length)), h("ul", { class: "hc-files" }, items.map(row)));
-      return [part("files", w().createdFiles, one.files), part("reads", w().references, [...pages, ...opened])];
+    /** Percent codes as the letters they stand for, where a reader sees every one of them; a % that is no code leaves the words as they are. */
+    function readable(words) {
+      try { const read = decodeURIComponent(words); return /\p{C}/u.test(read) ? words : read; } catch { return words; }
     }
-    /** The keyboard lands on the part the seller asked for, brought into view by the board's own scroll; else on the view's name at its top. */
-    function land() {
-      const at = view?.kind === "job" && (view.at === "reads" || view.at === "files") ? document.getElementById(`whole-${view.at}`) : null;
-      if (at) { at.focus({ preventScroll: true }); at.scrollIntoView({ block: "start" }); return; }
-      document.querySelector(".hc-back")?.scrollIntoView({ block: "start" });
-      document.getElementById("whole-name")?.focus({ preventScroll: true });
+    /** The pages by site, in the order it first read one: each address as the browser reads it, so the site named is the site a press opens, and the rest of it, which is all that tells two pages of one site apart. */
+    function sitesOf(pages) {
+      const bySite = new Map();
+      for (const { href, host, pathname, search, hash } of pages.map((one) => new URL(one))) {
+        const site = host.replace(/^www\./, ""), words = readable(`${pathname}${search}${hash}`.replace(/^\/+|\/+$/g, "")) || site;
+        bySite.set(site, [...(bySite.get(site) ?? []), { url: href, words }]);
+      }
+      return [...bySite];
     }
+    /** A page: the rest of its address on one line, cut at its end. It opens in a new tab of the browser, as a link in the chat does. */
+    const pageRow = ({ url, words }) => h("li", {}, h("a", { class: "hc-page", "data-act": "page", href: url, target: "_blank", rel: "noopener noreferrer", title: url },
+      h("span", { dir: "ltr" }, words), h("span", { class: "hc-out", "aria-hidden": "true" }, "↗"), h("span", { class: "unseen" }, w().newTab)));
+    /** A file it read, with the folder it stands in, which tells two of one name apart; the helpers' own folders say nothing to a seller. */
+    function readRow(path) {
+      const folder = path.split("/").slice(0, -1).join("/"), isShown = folder !== "" && !folder.startsWith("helpers/");
+      return h("li", {}, fileBox(path, isShown ? path : undefined), isShown && h("span", { class: "hc-folder", dir: "auto", "aria-hidden": "true" }, folder));
+    }
+    /** All it read, a group a site and the files after them, each group as `box` makes it. */
+    function readsOf(one, box) {
+      const files = one.reads.filter((read) => !isPage(read));
+      return [...sitesOf(one.reads.filter(isPage)).map(([site, pages]) => box(h("h4", { class: "hc-site", dir: "ltr" }, site), h("ul", { class: "hc-pages" }, pages.map(pageRow)))),
+        ...(files.length > 0 ? [box(h("ul", { class: "hc-files" }, files.map(readRow)))] : [])];
+    }
+    /** The view's top in sight, the keyboard on the words that say what was pressed. */
+    const nameIt = () => page.querySelector("#whole-name")?.focus({ preventScroll: true });
+    function land() { page.querySelector(".hc-back")?.scrollIntoView({ block: "start" }); nameIt(); }
 
     /** The name fields open while the page draws again: each is put back as it stands, so its words, its caret and the keyboard stay. */
     let fields = new Map();
-    function nameField(one) {
-      const kept = fields.get(one.file);
+    function nameField(one, n) {
+      const key = lineKey(one, n), title = one.pieces[n];
+      const kept = fields.get(key);
       if (kept !== undefined) return kept;
-      const input = h("input", { type: "text", class: "entry-field", dir: "auto", "aria-label": w().name, autocomplete: "off", value: one.name, "data-act": "name-field",
+      const back = () => ofCard(document.getElementById(one.file), `[data-act="name"][data-line="${n}"]`)[0]?.focus({ preventScroll: true });
+      const input = h("input", { type: "text", class: "entry-field", dir: "auto", "aria-label": w().name, autocomplete: "off", value: title, "data-act": "name-field", "data-line": String(n), "data-key": key,
         onkeydown: (event) => {
           if (event.isComposing || input.readOnly) return;
-          if (event.key === "Enter") { event.preventDefault(); input.dataset.settled = "1"; rename(one, input.value, input).then(() => focusOn(one, '[data-act="name"]')); }
-          if (event.key === "Escape") { event.preventDefault(); input.dataset.settled = "1"; naming.delete(one.file); draw(); focusOn(one, '[data-act="name"]'); }
+          if (event.key === "Enter") { event.preventDefault(); input.dataset.settled = "1"; rename(one, n, input.value, input).then(back); }
+          if (event.key === "Escape") { event.preventDefault(); input.dataset.settled = "1"; naming.delete(key); draw(); back(); }
         },
         // Leaving the field keeps the new name, as the signed page does, and the seller's move lands: the keyboard goes on to where Tab
         // sent it, and a press that took the keyboard out does what was pressed, on the control drawn in its place. The page's own redraw
         // while a name is typed is no leaving.
         onblur: (event) => {
           if (input.dataset.settled || drawing) return;
-          const to = event.relatedTarget, act = to?.dataset?.act, host = to?.closest?.(".hc-card, .hc-helper, .hc-all")?.id;
-          const press = pressed;
+          const to = remembered(event.relatedTarget), press = pressed;
           pressed = null;
           input.dataset.settled = "1";
-          rename(one, input.value, input);
-          if (press) { const now = document.getElementById(press.host)?.querySelectorAll(`[data-act="${press.act}"]`)[press.n]; now?.focus({ preventScroll: true }); now?.click(); }
-          else if (act && host) document.getElementById(host)?.querySelector(`[data-act="${act}"]`)?.focus({ preventScroll: true });
+          rename(one, n, input.value, input);
+          const now = drawnAgain(press ?? to);
+          now?.focus({ preventScroll: true });
+          if (press) now?.click();
         } });
       return input;
     }
-    /** A piece's name: a press that turns it into its field, where the seller renames it (sheet 9). In its view it heads the view. */
-    function nameOf(one, mode) {
-      if (naming.has(one.file)) return nameField(one);
-      const inView = mode === "view";
-      return h(inView ? "h2" : mode === "open" ? "h4" : "h3", { class: "hc-name", id: inView ? "whole-name" : `${one.file}-name`, tabindex: inView ? "-1" : undefined, dir: "auto" },
-        h("button", { type: "button", "data-act": "name", title: w().rename, "aria-label": w().named(w().rename, one.name), onclick: () => { naming.add(one.file); draw(); const input = document.getElementById(one.file)?.querySelector('[data-act="name-field"]'); input?.focus(); input?.select(); } }, one.name));
-    }
 
-    /** What the seller can do with a piece: write to it through cx while it works, is paused or ended with something to go on from; pause it
-     *  at work and let a paused one go on; stop one at work after a question; remove one that is no longer at work. */
-    function actsOf(one, says) {
-      const hears = one.state === "working" || one.state === "paused" || one.state === "done" || one.state === "failed";
-      const mark = (act, words, paths, onclick) => h("button", { type: "button", class: "hc-mark", "data-act": act, "aria-label": w().named(words, one.name), title: words, onclick }, icon(...paths));
+    /** A stretch's pieces, a line each: a press that turns it into its field, where the seller renames it (sheet 9). In the opened view the keyboard lands on the first. */
+    const lineId = (one, n, tag) => (tag === "h3" && n === 0 ? "whole-name" : `${one.file}-name-${n}`);
+    const lineIds = (one, tag) => one.pieces.map((_, n) => lineId(one, n, tag)).join(" ");
+    function lineOf(one, n, tag) {
+      const key = lineKey(one, n), title = one.pieces[n];
+      if (naming.has(key)) return nameField(one, n);
+      return h(tag, { class: "hc-name", id: lineId(one, n, tag), tabindex: tag === "h3" && n === 0 ? "-1" : undefined, dir: "auto" },
+        h("button", { type: "button", "data-act": "name", "data-line": String(n), title: w().rename, "aria-label": w().named(w().rename, title),
+          onclick: () => { naming.add(key); draw(); const input = page.querySelector(`[data-act="name-field"][data-key="${CSS.escape(key)}"]`); input?.focus(); input?.select(); } }, title));
+    }
+    const linesOf = (one, tag) => h("div", { class: "hc-lines" }, one.pieces.map((_, n) => lineOf(one, n, tag)));
+
+    // ---- The helper's own keys, in its head ----
+    const PATHS = { tell: ["M5 6h14v10h-7.5L7.5 19.5V16H5z"], pause: ["M9 5.5v13", "M15 5.5v13"], resume: ["M8 5.5v13l10.5-6.5z"], stop: ["M6.5 6.5h11v11h-11z"], more: ["M12 6v.01M12 12v.01M12 18v.01"] };
+    /**
+     * 发消息, through cx: a helper at work reads the words where it is, one at rest, paused or stopped goes on from them. One that waits for
+     * cx's answer has 停止 alone, as signed (「fe——B」), since words that reach it then are that answer; a box already open stays.
+     */
+    const hears = (now) => now?.state !== "waiting";
+    function tellKey(helper) {
+      const { agent } = helper, says = saying.has(agent) && !asking.has(agent);
+      return h("button", { type: "button", class: "hc-mark", "data-act": "tell", "aria-label": w().say(nameOf_(helper)), title: w().tell, "aria-expanded": String(says), onclick: () => {
+        notes.delete(agent);
+        asking.delete(agent);
+        if (says) { saying.delete(agent); draw(); focusCard(agent, '[data-act="tell"]'); } else { saying.add(agent); draw(); boxEnd(agent); }
+      } }, icon(...PATHS.tell));
+    }
+    /** 暂停 or 继续, and 停止, while it has a stretch at work; 停止 asks nothing, since the helper takes the next words after it. */
+    function workKeys(helper, one) {
+      const { agent } = helper;
+      const on = (act) => () => focusCard(agent, `[data-act="${act}"]`);
+      const mark = (act, words, onclick) => h("button", { type: "button", class: "hc-mark", "data-act": act, "aria-label": w().named(words, nameOf_(helper)), title: words, onclick }, icon(...PATHS[act]));
       return [
-        hears && h("button", { type: "button", class: "hc-mark", "data-act": "tell", "aria-label": w().say(one.name), title: w().tell, "aria-expanded": String(says),
-          onclick: () => { notes.delete(one.file); if (saying.has(one.file)) { saying.delete(one.file); draw(); focusOn(one, '[data-act="tell"]'); } else { saying.add(one.file); draw(); boxEnd(one); } } }, icon("M5 6h14v10h-7.5L7.5 19.5V16H5z")),
-        one.state === "working" && mark("pause", w().pause, ["M9 5.5v13", "M15 5.5v13"], () => { pressOn(one, "pause", undefined, () => focusOn(one, '[data-act="resume"]'), () => focusOn(one, '[data-act="pause"]')); say(w().paused); }),
-        one.state === "paused" && mark("resume", w().resume, ["M8 5.5v13l10.5-6.5z"], () => { pressOn(one, "resume", undefined, () => focusOn(one, '[data-act="pause"]'), () => focusOn(one, '[data-act="resume"]')); }),
-        atWork(one) && mark("stop", w().stop, ["M6.5 6.5h11v11h-11z"], () => { asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); }),
+        one.state === "working" && mark("pause", w().pause, () => { pressOn(one, "pause", undefined, on("resume"), on("pause")); say(w().paused); }),
+        one.state === "paused" && mark("resume", w().resume, () => { pressOn(one, "resume", undefined, on("pause"), on("resume")); }),
+        mark("stop", w().stop, () => { pressOn(one, "stop", undefined, on("tell"), on("stop")); say(w().stopped(clock(Date.now()))); }),
       ];
     }
-    /** A piece removed: the keyboard on what now stands in its place, or, from its view, back where the seller came from. */
-    // Pressed in the opened job alone (its × moved there with its word, ruled 2026-12-10: on the list, what its remove would remove was unclear): back to the list it
-    // was opened from, the keyboard on the row that now stands in its place, else the one before; from the card, or with none left, on the
-    // card's folded line, else the card's first key.
+    /**
+     * ⋮, as main's (`moreMenu` in src/web/plugins-row.ts, `menu` in src/web/forms.ts): the arrows open it, Escape and Tab close it, a press
+     * outside or the window left too. Its one row removes the helper, after a question; while pi has that, the key shows the ring, says what
+     * it waits for and opens nothing. A plugin's helper has no ⋮, since it goes with its plugin.
+     */
+    function moreKey(helper) {
+      const { agent } = helper, open = menuFor === agent, waits = removing.has(agent);
+      const title = waits ? w().removing(nameOf_(helper)) : w().options;
+      const show = () => { if (waits) return; menuFor = agent; draw(); focusCard(agent, '[data-act="remove-helper"]'); };
+      return h("div", { class: "hc-more" },
+        h("button", { type: "button", class: "hc-mark", "data-act": "options", title, ...(waits ? { "aria-label": title, "aria-disabled": "true", "aria-busy": "true" } : { "aria-label": w().named(title, nameOf_(helper)), "aria-haspopup": "menu", "aria-expanded": String(open) }),
+          onclick: () => { if (menuFor === agent) shutMenu(true); else show(); },
+          onkeydown: (event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); show(); } } }, waits ? rows.ring() : icon(...PATHS.more)),
+        open && h("div", { class: "hc-menu", role: "menu", "aria-label": w().options, onkeydown: (event) => {
+          if (["Escape", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) event.preventDefault();
+          // From the key, so Tab goes on from it, as main's.
+          if (event.key === "Escape" || event.key === "Tab") shutMenu(true);
+        } }, h("button", { type: "button", role: "menuitem", tabindex: "-1", "data-act": "remove-helper", onclick: () => ask(helper) }, w().removeHelper)));
+    }
+    /** The menu shut where it stands: nothing is drawn again, so a press outside that shuts it still lands on what it pressed. */
+    function shutMenu(back) {
+      const key = ofCard(cardOf(menuFor), '[data-act="options"]')[0];
+      menuFor = undefined;
+      page.querySelector(".hc-menu")?.remove();
+      key?.setAttribute("aria-expanded", "false");
+      if (back) key?.focus({ preventScroll: true });
+    }
+    window.addEventListener("pointerdown", (event) => { if (menuFor !== undefined && event.target.closest?.(".hc-more") === null) shutMenu(false); }, true);
+    // The keyboard is not taken back to ⋮, which would take it from where it went.
+    window.addEventListener("blur", () => { if (menuFor !== undefined) shutMenu(false); });
+
+    /** The question before a helper is removed, as 定时任务's before its ×: the keyboard on 取消, Escape back to the key. */
+    function ask(helper) {
+      const { agent } = helper;
+      menuFor = undefined;
+      saying.delete(agent);
+      notes.delete(agent);
+      asking.add(agent);
+      draw();
+      focusCard(agent, '[data-act="keep"]');
+    }
+    function removalAsk(helper) {
+      const { agent } = helper, id = `ask-${agent}`;
+      const keep = () => { asking.delete(agent); draw(); focusCard(agent, '[data-act="options"]'); };
+      const theirs = [...cards.values()].filter((one) => one.agent === agent), older = unreadOf(agent) > 0;
+      // It names what this helper has. Its tasks are those cx-schedule's part has drawn; its older stretches, not read, may have written files.
+      const has = { rules: helper.rules.length > 0, tasks: hasRow(placed.get(agent)?.tasks), talk: theirs.length > 0 || older, past: hasPast(agent, theirs), files: theirs.some((one) => one.files.length > 0) || older };
+      return h("div", { class: "hc-ask", role: "group", "aria-labelledby": id, onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); keep(); } } },
+        h("p", { id, dir: "auto" }, w().removeAsk(nameOf_(helper), has)), h("div", {},
+          h("button", { type: "button", "data-act": "keep", onclick: keep }, w().cancel),
+          h("button", { type: "button", "data-act": "remove-yes", onclick: () => { void removeHelper(helper); } }, w().del)));
+    }
+    /**
+     * A helper removed, by the package's own command (`remove-helper.ts`): the card stays, the ring in ⋮'s place, while the package stops
+     * what is at work, ten seconds at most. Answered, it leaves with what the seller had open on it; refused, it stays, with main's line.
+     */
+    async function removeHelper(helper) {
+      const { agent, file } = helper;
+      asking.delete(agent);
+      removing.add(agent);
+      pressedAgain(file);
+      draw();
+      focusCard(agent, '[data-act="options"]');
+      try { await board.command("cx-subagents", `remove ${agent}`); } catch {
+        removing.delete(agent);
+        refusedOn(file);
+        return;
+      }
+      removing.delete(agent);
+      gone.set(agent, reads);
+      for (const open of [saying, notes, rulesOpen, boxes]) open.delete(agent);
+      draw();
+      say(w().removedHelper);
+    }
+
+    /** How a stretch stands or how it ended, and how long while it is at work. */
+    function stateLine(one, tag, id) {
+      const age = atWork(one) ? h("span", { class: "hc-age", "data-age": one.file, "aria-label": w().ran(span(ran(one))) }, span(ran(one))) : null;
+      return h(tag, { class: "hc-now", id }, startedMark(one), h("span", { class: "hc-line" }, nowLine(one)), age);
+    }
+    /** The head: at rest it has no line for how it stands, and no room kept for one. */
+    function headOf(helper, jobs, now) {
+      return h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" },
+        h("div", { class: "hc-top" }, h("h3", { class: "hc-name", id: `${cardId(helper.agent)}-name`, dir: "auto" }, nameOf_(helper)),
+          h("div", { class: "hc-acts" }, hears(now) ? tellKey(helper) : h("span", { class: "hc-room" }), helper.by === undefined && helper.file !== undefined && moreKey(helper))),
+        now !== undefined && h("div", { class: "hc-state" }, stateLine(now, "p"), h("div", { class: "hc-acts" }, workKeys(helper, now)))));
+    }
+    /** What the head's keys open, right under it: the question, the line of a press refused, the message box, 「已交给 cx」. */
+    function underHead(helper, now) {
+      const { agent, file } = helper, asks = asking.has(agent), says = saying.has(agent) && !asks;
+      return [asks && removalAsk(helper), now !== undefined && badLine(now.file), file !== undefined && badLine(file), says && sayBox(helper), notes.has(agent) && !says && !asks && h("p", { class: "hc-note" }, w().sent)];
+    }
+
+    /**
+     * A stretch taken off the list, pressed in its own view alone (on the list, what the × removes was unclear, ruled 2026-12-10): back to
+     * the list it was opened from, the keyboard on the row now in its place, else the one before; else on the card.
+     */
     function removeJob(one) {
       const before = view;
-      const back = view?.kind === "job" && view.file === one.file ? view.back ?? null : view;
-      const listed = back?.kind === "list" ? pastOf(one.agent) : [];
-      const at = listed.findIndex((each) => each.file === one.file);
-      view = back;
+      const listed = view?.back?.kind === "list" ? pastOf(one.agent) : [], at = listed.findIndex((each) => each.file === one.file);
+      view = view?.back ?? null;
       // Refused, the job comes back where it was pressed, the keyboard on its remove key, the line under it; unless the seller moved on.
       // The press's own draw may close a list it emptied: the view as it stands then is the one the seller has not left.
       let left;
       void pressOn(one, "remove", () => { if (view === left) view = before; }, () => {
         left = view;
-        const rows = [...page.querySelectorAll(".hc-all .hc-run")];
-        const next = rows[Math.min(Math.max(at, 0), rows.length - 1)]?.querySelector('[data-act="open"]');
-        const card = document.getElementById(`helper-${one.agent}`);
-        const to = next ?? card?.querySelector('[data-act="jobs"]') ?? card?.querySelector("[data-act]") ?? page.querySelector('[data-act="back"], .hc-helper [data-act], .board-empty') ?? undefined;
+        const listedNow = [...page.querySelectorAll(".hc-all .hc-run")];
+        const next = listedNow[Math.min(Math.max(at, 0), listedNow.length - 1)]?.querySelector('[data-act="open"]');
+        const to = next ?? ofCard(cardOf(one.agent), '[data-act="jobs"]')[0] ?? ofCard(cardOf(one.agent), "[data-act]")[0] ?? page.querySelector('[data-act="back"], .hc-helper [data-act], .board-empty') ?? undefined;
         to?.focus({ preventScroll: true });
         return to;
-      }, () => landStopped(one));
+      }, () => { const to = page.querySelector('.hc-unlist [data-act="remove"]'); to?.focus({ preventScroll: true }); return to; });
       say(w().unlisted);
     }
-    /** A helper's finished jobs, newest first, as its list draws them. */
+    /** A helper's finished stretches, newest first, as its list draws them. */
     const pastOf = (agent) => [...cards.values()].filter((one) => one.agent === agent && !atWork(one)).sort((a, b) => b.at - a.at || (a.file < b.file ? 1 : -1));
+    /** Whether a helper has a stretch behind it, however that ended, read by now or only named by the tab's list. */
+    const hasPast = (agent, jobs) => jobs.some((one) => !atWork(one)) || unreadOf(agent) > 0;
 
-    /**
-     * One piece of work, drawn three ways. `open`: at work on its helper's card, as sheet 9 drew a card at work, the helper's face
-     * standing for it. `row`: a line on its
-     * helper's card or list, its name over how it stands, the two one press into its view. `view`: in a view of its own.
-     */
-    function job(one, mode) {
-      const hears = one.state === "working" || one.state === "paused" || one.state === "done" || one.state === "failed";
-      const asks = asking.has(one.file) && atWork(one);
-      const says = saying.has(one.file) && hears && !asks;
-      const age = atWork(one) ? h("span", { class: "hc-age", "data-age": one.file, "aria-label": w().ran(span(ran(one))) }, span(ran(one))) : null;
-      const now = h(mode === "row" ? "span" : "p", { class: "hc-now", id: mode === "row" ? `${one.file}-now` : undefined }, startedMark(one), h("span", { class: "hc-line" }, nowLine(one)), age);
-      const acts = h("div", { class: "hc-acts" }, actsOf(one, says));
-      const ask = asks && h("div", { class: "hc-ask", role: "group", "aria-label": w().stopAsk(one.name), onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } } },
-        h("p", {}, w().stopAsk(one.name)), h("div", {},
-          h("button", { type: "button", "data-act": "keep", onclick: () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); } }, w().cancel),
-          h("button", { type: "button", "data-act": "stop-yes", onclick: () => { asking.delete(one.file); saying.delete(one.file); notes.delete(one.file); pressOn(one, "stop", undefined, () => landStopped(one), () => focusOn(one, '[data-act="stop"]')); say(w().stopped(clock(Date.now()))); } }, w().stop)));
-      const note = notes.has(one.file) && !says && h("p", { class: "hc-note" }, w().sent);
-      const bad = badLine(one);
-      const box = says && sayBox(one);
-      // Work given to a helper at work goes into the same stretch: its name stands under the first piece's.
-      const more = one.pieces.length > 1 && h("span", { class: "hc-part", id: `${one.file}-more` }, one.pieces.slice(1).map((name) => h("span", { class: "hc-run-name", dir: "auto", title: name }, name)));
-      const label = naming.has(one.file) ? { "aria-label": one.name } : { "aria-labelledby": mode === "view" ? "whole-name" : `${one.file}-name` };
-      if (mode === "row") {
-        return h("li", { class: "hc-card hc-run", id: one.file, "data-state": one.state },
-          h("div", { class: "hc-top" }, h("button", { type: "button", class: "hc-open", "data-act": "open", "aria-labelledby": `${one.file}-name ${one.file}-more`, "aria-describedby": `${one.file}-now`, onclick: () => openJob(one) }, h("span", { class: "hc-run-name", id: `${one.file}-name`, dir: "auto", title: one.name }, one.name), more, now), acts),
-          ask, bad, box, note);
-      }
-      const top = h("div", { class: "hc-top" }, nameOf(one, mode), acts);
-      if (mode === "view") return h("article", { class: "hc-card hc-whole", id: one.file, "data-state": one.state, ...label }, h("div", { class: "hc-head" }, face({ face: helperOf(one).face, state: one.state }), h("div", { class: "hc-id" }, top, more, now)), ask, bad, stepsOf(one), wholeLists(one), box, note);
-      return h("section", { class: "hc-card hc-job", id: one.file, "data-state": one.state, ...label }, top, more, now, ask, bad, stepsOf(one), lists(one), box, note);
-    }
-    /** The line under a job whose last press did not go through, in the task rows' form (`.tk-bad`): an alert once, then drawn plain. */
-    function badLine(one) {
-      const said = jobFailed.get(one.file);
+    const labelOf = (one, tag) => (one.pieces.some((_, n) => naming.has(lineKey(one, n))) ? { "aria-label": namesOf(one) } : { "aria-labelledby": lineIds(one, tag) });
+    /** The stretch at work, on its helper's card: its pieces, then the steps, what it left running, the files and the references of the whole of it. */
+    const stretch = (one, commands) => h("section", { class: "hc-card hc-job", id: one.file, "data-state": one.state, ...labelOf(one, "h4") }, linesOf(one, "h4"), stepsOf(one), commands, lists(one));
+    /** A finished stretch in its helper's list: its pieces over the line that says how it ended, the whole of it one press into its view. */
+    const rowOf = (one) => h("li", { class: "hc-card hc-run", id: one.file, "data-state": one.state },
+      h("button", { type: "button", class: "hc-open", "data-act": "open", "aria-labelledby": lineIds(one, "span"), "aria-describedby": `${one.file}-now`, onclick: () => openJob(one) },
+        one.pieces.map((title, n) => h("span", { class: "hc-run-name", id: lineId(one, n, "span"), dir: "auto", title }, title)), stateLine(one, "span", `${one.file}-now`)));
+    /** A stretch in a view of its own: its work as the card draws it, every file of it, and once it is over the × that takes it off the list; the files stay. */
+    const workOf = (one) => h("article", { class: "entry hc-card", id: one.file, "data-state": one.state, ...labelOf(one, "h3") },
+      h("div", { class: "hc-job" }, linesOf(one, "h3"), badLine(one.file), stepsOf(one), one.files.length > 0 && filesOf(one.files)),
+      !atWork(one) && h("div", { class: "hc-unlist" }, h("button", { type: "button", class: "hc-quiet", "data-act": "remove", "aria-label": w().named(w().unlist, namesOf(one)),
+        onclick: () => removeJob(one) }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11"), h("span", {}, w().unlist))));
+    /** The line of a press that did not go through, in the task rows' form (`.tk-bad`): an alert once, then drawn plain. */
+    function badLine(file) {
+      const said = jobFailed.get(file);
       if (said === undefined) return null;
-      jobFailed.set(one.file, true);
+      jobFailed.set(file, true);
       return h("p", { class: "tk-bad", role: said ? undefined : "alert" }, rows.words().notDone);
     }
 
-    // ---- 「定时任务」 on a helper's card ----
+    // ---- 定时任务 and 后台命令 on a helper's card ----
     /**
-     * The tasks a helper runs: the 后台任务 page's row (`task-row.js`, cx-schedule's, taken in whole above), fitted to a card, for each copy
-     * cx Helpers keeps of a task card that names a helper as its `runner` (`task-<id>.md`). A copy is drawn here alone; its keys call the
-     * scheduler's `/cron run|enable|disable|delete <id>`, and the copy follows the card cx-schedule's watch of the scheduler's folder writes.
-     * With 定时任务 not installed there is no copy and no block.
+     * Both are cx-schedule's own parts, each drawing this helper's rows from its own tab with its own keys, under headings drawn as 指令's,
+     * where the board says this page reaches the tab: with cx-schedule not installed there is no block and no word about it. An element is
+     * made once a helper and put back at each draw, since it keeps its rows, its open question and its presses. With no row it stands
+     * alone and out of sight, where it goes on reading; its first row and its last draw the card again, whose heading comes and goes so.
      */
-    const tkTasks = new Map(), tkCalling = new Map(), tkAnswered = new Map();
-    /** Whether the board lets the page call a command; one that cannot leaves the rows without keys. */
-    let tkKeyed = typeof board?.command === "function";
-    const tkAsking = new Set(), tkOpen = new Set(), tkEvery = new Set(), tkGone = new Set();
-    const tkFocus = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
-    const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
-    const tkRefused = (error) => { if (error?.message === "unavailable") tkKeyed = false; };
-    /**
-     * A press: the scheduler's command at the press itself, since the board refuses a command a page makes later than a press; pi runs a
-     * row's commands in the order they come. A row takes each press as it comes and is drawn with each press out over its copy; answered,
-     * drawn as the next read finds it; refused, the press leaves the row at once, which is drawn as the last whole read had it, with main's
-     * line under it.
-     */
-    async function tkPress(one, press) {
-      if (!tkKeyed) return false;
-      const mine = { press, done: false };
-      tkCalling.set(one.file, [...(tkCalling.get(one.file) ?? []), mine]);
-      pressedAgain(tkFailed, one.file);
-      draw();
-      let granted = true;
-      try { await board.command("cron", `${VERBS[press]} ${one.id}`); } catch (error) { granted = false; tkRefused(error); }
-      if (!granted) {
-        // What the press said at once (▶'s 正在运行) did not happen: the line under the row says what did.
-        hush();
-        const left = (tkCalling.get(one.file) ?? []).filter((each) => each !== mine);
-        if (left.length === 0) tkCalling.delete(one.file); else tkCalling.set(one.file, left);
-        refusedOn(tkFailed, one.file);
-        return false;
-      }
-      if (granted && press === "delete") tkGone.add(one.file);
-      mine.done = true;
-      tkAnswered.set(one.file, reads);
-      await read();
-      return granted;
+    const placed = new Map();
+    const hasRow = (part) => part?.querySelector(".tk-row") != null;
+    function placedPart(agent, name) {
+      const part = h(name, { runner: agent, fit: "card" });
+      let had = false;
+      new MutationObserver(() => { if (hasRow(part) !== had) { had = !had; draw(); } }).observe(part, { childList: true, subtree: true });
+      part.none = () => ofCard(cardOf(agent), "[data-act]")[0];
+      return part;
     }
-    const rows = window.cxTaskRow({ h, icon, zh, state: { asking: tkAsking, open: tkOpen, every: tkEvery, calling: tkCalling, failed: tkFailed }, keyed: () => tkKeyed,
-      press: (one, press) => tkPress(one, press), draw: () => draw(), focusOn: tkFocus, say, page, context: () => board?.context,
-      fit: "card", prefix: "tk-", level: "h5", within: (one) => document.getElementById(`tasks-${one.runner}`)?.closest("section") ?? null,
-      none: (one) => document.getElementById(`helper-${one.runner}`)?.querySelector("[data-act]") ?? null });
-    /** A helper's 「定时任务」: the tasks whose `runner` is this helper, as the 后台任务 page lists them, under the card's own heading. */
-    const tasksOf = (agent) => [...tkTasks.values()].filter((one) => one.runner === agent && !tkGone.has(one.file));
-    function tkBlock(helper) {
-      const shown = tasksOf(helper.agent).map((one) => rows.shown(one));
-      if (shown.length === 0) return null;
-      const id = `tasks-${helper.agent}`;
+    function partBlock(helper, key) {
+      if (board?.context?.reaches?.includes("background-tasks") !== true) return null;
+      const { agent } = helper;
+      if (!placed.has(agent)) placed.set(agent, Object.fromEntries(Object.entries(PARTS).map(([each, name]) => [each, placedPart(agent, name)])));
+      const part = placed.get(agent)[key], id = `${key}-${agent}`;
+      if (!hasRow(part)) return h("div", { class: "unseen hc-bare" }, part);
       return h("section", { class: "hc-tasks", "aria-labelledby": id },
-        h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, rows.words().schedule)),
+        h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, key === "tasks" ? rows.words().schedule : w().commands)),
         // On another package's page the card says when its tasks run, in the words signed for it; the 帮手 page does not.
-        tab !== undefined && h("p", { class: "hc-note" }, w().tasksLine),
-        h("ul", { class: "bp-rows" }, rows.sorted(shown).map((one) => rows.row(one))));
+        key === "tasks" && tab !== undefined && h("p", { class: "hc-note" }, w().tasksLine), part);
     }
 
-
-    /**
-     * A helper's card: its face and name; its instruction; the scheduled tasks that name it (「定时任务」, drawn as the 后台任务 page draws
-     * them); the job it has at work, one; and the jobs it finished, one line that opens them as a list. The parts that change least stand
-     * first, so a job starting or ending moves nothing above it.
-     */
+    /** A helper's card, what is happening now first: the head, the stretch at work with the commands it left running, then what stays, and at the foot what it did before. */
     function helperCard({ helper, jobs }) {
-      const going = jobs.filter(atWork), past = jobs.filter((one) => !atWork(one));
-      const later = unreadOf(helper.agent), done = past.filter((one) => one.state === "done").length + later;
-      const id = `helper-${helper.agent}`;
-      return h("li", {}, h("article", { class: "entry hc-helper", id, "data-agent": helper.agent, "data-state": jobs.some((one) => one.state === "working") ? "working" : going.length > 0 ? "going" : "rest", "aria-labelledby": `${id}-name` },
-        h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" }, h("div", { class: "hc-top" }, h("h3", { class: "hc-name", id: `${id}-name`, dir: "auto" }, nameOf_(helper))))),
+      const now = jobs.find(atWork), id = cardId(helper.agent);
+      return h("li", {}, h("article", { class: "entry hc-helper", id, "data-agent": helper.agent, "data-state": now === undefined ? "rest" : now.state === "working" ? "working" : "going", "aria-labelledby": `${id}-name` },
+        headOf(helper, jobs, now),
+        underHead(helper, now),
+        now !== undefined ? h("div", { class: "hc-going" }, stretch(now, partBlock(helper, "commands"))) : partBlock(helper, "commands"),
+        partBlock(helper, "tasks"),
         rulesPart(helper),
-        tkBlock(helper),
-        going.length > 0 && h("div", { class: "hc-going" }, going.map((one) => job(one, "open"))),
-        past.length + later > 0 && h("div", { class: "hc-ended" }, h("button", { type: "button", class: "hc-quiet", "data-act": "jobs", onclick: () => openList(helper.agent) }, h("span", {}, w().ended(done, past.length + later - done)), turn()))));
+        footOf(helper, jobs)));
     }
+    const footOf = (helper, jobs) => hasPast(helper.agent, jobs) && h("div", { class: "hc-foot" }, h("button", { type: "button", class: "hc-quiet", "data-act": "jobs", onclick: () => openList(helper.agent) }, h("span", {}, w().past), turn()));
+
     /**
-     * 指令: a heading, the rules one a line, and one quote key for the whole, the quote titled by the helper. Up to three lines whole; past
-     * three the first two and one press (「查看其余 N 项」) that brings the rest in place, the keyboard on the first of them. With none,
-     * 「未设置指令」, which the key quotes. The words are quoted from the helper's own file, a card of this tab, titled by its name.
+     * 指令: a heading, one quote key for the whole, titled by the helper, and the rules one a line. Past three the first two and one press
+     * that brings the rest in place, the keyboard on the first of them, and 「收起」 that folds them again, the keyboard on that press.
      */
-    let landRule = null;
     function rulesPart(helper) {
-      // A helper whose file the tab lists but has not answered has instructions not yet known: none are drawn. One the tab holds no file
-      // for, as a job from before helpers had files, says 「未设置指令」, as a file that holds none does.
-      if (helper.file === undefined && (inTab === undefined || inTab.has(`agent-${helper.agent}.md`))) return null;
-      const all = helper.rules;
-      const folds = !rulesOpen.has(helper.agent) && all.length > 3;
-      const lines = (folds ? all.slice(0, 2) : all).map((words, n) => h("li", { class: "hc-rule", "data-rule": String(n), dir: "auto", ...(landRule === helper.agent && n === 2 ? { tabindex: "-1" } : {}) }, words));
-      const title = w().ruleTitle(nameOf_(helper));
-      const id = `rules-${helper.agent}`;
+      const { agent, file, rules: all } = helper;
+      // A helper whose file the tab lists but has not answered has instructions not yet known: none are drawn.
+      if (file === undefined && (inTab === undefined || inTab.has(`agent-${agent}.md`))) return null;
+      const long = all.length > 3, open = rulesOpen.has(agent), title = w().ruleTitle(nameOf_(helper)), id = `rules-${agent}`;
+      const fold = () => { if (open) rulesOpen.delete(agent); else rulesOpen.add(agent); const before = pageHeight(); draw(); const to = focusCard(agent, open ? '[data-act="rest"]' : '[data-rule="2"]'); if (open) reveal(() => to, before); };
       return h("section", { class: "hc-rules", "aria-labelledby": id },
         h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, w().rules),
           board?.context?.quote !== false && typeof board?.quote === "function" && h("button", { type: "button", class: "hc-mark", "data-act": "quote", "aria-label": w().named(w().quote, title), title: w().quote,
-            onclick: () => void Promise.resolve(board.quote({ text: all.length > 0 ? all.join("\n") : w().noRules, ...(helper.file !== undefined ? { card: helper.file, ...(tab === undefined ? {} : { tab }), title: nameOf_(helper) } : { title }) })).catch(() => {}) }, icon(...QUOTE))),
-        lines.length > 0 ? h("ul", { class: "hc-rules-list" }, lines, folds && h("li", {}, h("button", { type: "button", class: "hc-quiet", "data-act": "rest",
-          onclick: () => { rulesOpen.add(helper.agent); landRule = helper.agent; draw(); landRule = null; document.getElementById(id)?.closest(".hc-rules")?.querySelector('[data-rule="2"]')?.focus({ preventScroll: true }); } },
-          h("span", {}, w().more(all.length - 2)))))
-          : h("p", { class: "hc-rules-none" }, w().noRules));
+            onclick: () => void Promise.resolve(board.quote({ text: all.length > 0 ? all.join("\n") : w().noRules, ...(file !== undefined ? { card: file, ...(tab === undefined ? {} : { tab }), title: nameOf_(helper) } : { title }) })).catch(() => {}) }, icon(...QUOTE))),
+        all.length === 0 ? h("p", { class: "hc-note" }, w().noRules)
+          : h("ul", { class: "hc-rules-list" }, (long && !open ? all.slice(0, 2) : all).map((words, n) => h("li", { class: "hc-rule", "data-rule": String(n), dir: "auto", tabindex: n === 2 ? "-1" : undefined }, words)),
+            long && h("li", {}, h("button", { type: "button", class: "hc-quiet", "data-act": "rest", "aria-expanded": String(open), onclick: fold }, h("span", {}, open ? w().less : w().more(all.length - 2))))));
     }
 
+    // ---- The views, all by one hand ----
+    const pressedLine = (words) => h("h3", { class: "hc-now", id: "whole-name", tabindex: "-1" }, words);
     /**
-     * One helper's finished jobs, in a view of its own: the way back, the helper, then the card's folded line as the list's heading and a
-     * row a job, newest first, each opening that job. The one at work stands on the card.
+     * A view: the way back (the cards' page by its name; on another package's page, whose name this one does not know, the helper), the
+     * helper's head as its card has it, with what was pressed in the place of how it stands, then the boxes, in the cards' own columns.
      */
-    function listView({ helper, jobs }) {
-      const past = jobs.filter((one) => !atWork(one));
-      const later = unreadOf(helper.agent), done = past.filter((one) => one.state === "done").length + later;
-      return h("div", { class: "hc-all", id: `list-${helper.agent}`, onkeydown: leaveOnEscape },
-        h("div", { class: "hc-back" }, h("button", { type: "button", class: "hc-quiet", "data-act": "back", onclick: leave }, w().back(tab === undefined ? w().page : nameOf_(helper)))),
-        h("div", { class: "hc-head" }, helperFace(helper, jobs), h("div", { class: "hc-id" }, h("h2", { class: "hc-name", id: "whole-name", tabindex: "-1", dir: "auto" }, nameOf_(helper)))),
-        h("section", { "aria-labelledby": `ended-${helper.agent}` }, h("h3", { id: `ended-${helper.agent}` }, w().ended(done, past.length + later - done)), h("ul", { class: "hc-runs" }, past.map((one) => job(one, "row")))));
+    function viewOf({ id, helper, from = tab === undefined ? w().page : nameOf_(helper), state, isBusy = false, line }, boxes) {
+      return h("div", { class: "hc-all", id, "data-agent": helper.agent, "data-state": state, onkeydown: leaveOnEscape },
+        h("div", { class: "hc-back" }, h("button", { type: "button", class: "hc-quiet", "data-act": "back", onclick: leave }, w().back(from))),
+        h("div", { class: "hc-head" }, face({ face: helper.face, state: isBusy ? "working" : "done" }), h("div", { class: "hc-id" },
+          h("div", { class: "hc-top" }, h("h2", { class: "hc-name", dir: "auto" }, nameOf_(helper))), h("div", { class: "hc-state" }, line))),
+        inColumns("div", boxes));
     }
-    /** One job in a view of its own: the way back, then the job, whole. */
+    /** A helper's finished stretches, a row each, newest first, each opening that stretch. The one at work stands on the card. */
+    const listView = ({ helper, jobs }) => viewOf({ id: `list-${helper.agent}`, helper, isBusy: jobs.some((one) => one.state === "working"), line: pressedLine(w().past) },
+      [h("section", { class: "entry", "aria-labelledby": "whole-name" }, h("ul", { class: "hc-runs" }, pastOf(helper.agent).map(rowOf)))]);
+    /** What a stretch read, and nothing else of it: a card a site, a row a page. */
+    const readsView = (one) => viewOf({ id: `reads-${one.file}`, helper: helperOf(one), isBusy: one.state === "working", line: pressedLine(w().references(one.reads.length)) },
+      readsOf(one, (...parts) => h("section", { class: "entry hc-reads" }, parts)));
+    /** Every file a stretch wrote, where the card shows the first two. */
+    const filesView = (one) => viewOf({ id: `files-${one.file}`, helper: helperOf(one), isBusy: one.state === "working", line: pressedLine(w().createdFiles(one.files.length)) },
+      [h("section", { class: "entry", "aria-labelledby": "whole-name" }, filesOf(one.files))]);
+    /** One stretch whole: how it ended in the helper's head, its work, and what it read beside it. */
     function jobView(one) {
-      const from = view?.back?.kind === "list" || tab !== undefined ? nameOf_(helperOf(one)) : w().page;
-      return h("div", { class: "hc-all", id: `view-${one.file}`, "data-state": one.state, onkeydown: leaveOnEscape },
-        h("div", { class: "hc-back" }, h("button", { type: "button", class: "hc-quiet", "data-act": "back", onclick: leave }, w().back(from))), job(one, "view"),
-        // The × of each finished job, here with its word; the files it wrote stay.
-        !atWork(one) && h("div", { class: "hc-unlist" }, h("button", { type: "button", class: "hc-quiet", "data-act": "remove", "aria-label": w().named(w().unlist, one.name),
-          onclick: () => removeJob(one) }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11"), h("span", {}, w().unlist))));
+      const reads = one.reads.length > 0 && h("section", { class: "entry hc-part", id: "part-reads", "aria-labelledby": "whole-reads" },
+        h("h3", { id: "whole-reads" }, w().references(one.reads.length)), readsOf(one, (...parts) => h("div", { class: "hc-reads" }, parts)));
+      return viewOf({ id: `view-${one.file}`, helper: helperOf(one), from: view?.back?.kind === "list" ? w().past : undefined, state: one.state, isBusy: one.state === "working", line: stateLine(one, "p") },
+        [workOf(one), reads].filter(Boolean));
     }
 
-    /** The keyboard on a control of the job's: the control, where it stands. */
-    const focusOn = (one, selector) => { const to = document.getElementById(one.file)?.querySelector(selector) ?? undefined; to?.focus({ preventScroll: true }); return to; };
-    /** A job stopped leaves the card for the folded line: the keyboard goes there, or, in its view, to the view's removal. */
-    const landStopped = (one) => {
-      const to = (view?.kind === "job" && view.file === one.file ? page.querySelector('.hc-unlist [data-act="remove"]') : null)
-        ?? document.getElementById(`helper-${one.agent}`)?.querySelector('[data-act="jobs"]') ?? document.getElementById(one.file)?.querySelector("[data-act]") ?? undefined;
-      to?.focus({ preventScroll: true });
-      return to;
-    };
-
-    /**
-     * The helpers as the page draws them: each with its jobs, at work first and then newest first. A helper stands where it has a job or an
-     * instruction; a copy of a task stands on its helper's card alone, and stands no helper up.
-     */
+    /** The helpers as the page draws them, each from the time its file stands until it is removed, with its stretches, the one at work first and then newest first. */
     function groupsNow() {
       const byAgent = new Map();
       for (const one of cards.values()) { if (!byAgent.has(one.agent)) byAgent.set(one.agent, []); byAgent.get(one.agent).push(one); }
       for (const one of unread.values()) if (!byAgent.has(one.agent)) byAgent.set(one.agent, []);
       const out = [];
-      for (const agent of new Set([...helpers.keys(), ...byAgent.keys(), ...(only !== undefined && tasksOf(only).length > 0 ? [only] : [])])) {
+      for (const agent of new Set([...helpers.keys(), ...byAgent.keys()])) {
         const helper = helpers.get(agent) ?? helperOf({ agent, face: byAgent.get(agent)?.[0]?.face ?? 0 });
+        if ((only !== undefined && agent !== only) || gone.has(agent)) continue;
         const jobs = (byAgent.get(agent) ?? []).sort((a, b) => Number(atWork(b)) - Number(atWork(a)) || b.at - a.at || (a.file < b.file ? 1 : -1));
-        if (only !== undefined ? agent !== only : jobs.length === 0 && unreadOf(agent) === 0 && helper.rules.length === 0) continue;
         out.push({ helper, jobs });
       }
       // In the order the helpers came (the time their file says; else their earliest job): a card never changes its place as work comes
@@ -1712,64 +1791,210 @@
       return out.sort((a, b) => came(a) - came(b) || (a.helper.agent < b.helper.agent ? -1 : 1));
     }
 
-    /** The page drawn from the cards: a card a helper, one list in the order the helpers came, two or three columns where the page is wide. */
-    function cardsPage(groups) {
-      if (only !== undefined) return groups.length === 0 ? [] : h("ul", { class: "hc-list", "data-n": "1" }, groups.map(helperCard));
-      return groups.length === 0 ? h("p", { class: "board-empty", tabindex: "-1" }, w().empty) : h("ul", { class: "hc-list hc-helpers", "data-n": String(groups.length) }, groups.map(helperCard));
+    // ---- One more helper ----
+    /**
+     * A line at the end of the list, which opens where it stands into the card the new helper will have: its face, its name typed where the
+     * name will stand, 指令 under it in one box that grows, the presses under the card, where the line stood.
+     */
+    const ADD = "add-helper";
+    /** A key of an input method's composition; 229 is how a browser that has just ended one reports the key that ended it. */
+    const isComposing = (event) => event.isComposing || event.keyCode === 229;
+    /** Whether the line has been pressed, and whether the new helper's file is on its way to the tab. */
+    let isOpen = false, isAdding = false;
+    /** The card's fields and its key, made once and put back at each draw, so the words, the caret and the keyboard stay. */
+    let fresh;
+    const newCard = () => document.getElementById(ADD);
+    const addNow = (act) => ofCard(newCard(), `[data-act="${act}"]`)[0];
+
+    const addLine = () => h("li", { class: "hc-add", id: ADD }, h("button", { type: "button", class: "hc-add-line", "data-act": "open-add", onclick: openAdd },
+      h("span", { class: "hc-add-mark", "aria-hidden": "true" }, icon("M12 5v14", "M5 12h14")), h("span", {}, w().add)));
+    function openAdd() {
+      const before = pageHeight();
+      isOpen = true;
+      draw();
+      fresh.name.focus({ preventScroll: true });
+      reveal(newCard, before);
+    }
+    /** Put away with what was typed in it, the keyboard back on the line. */
+    function shutAdd() {
+      isOpen = false;
+      fresh = undefined;
+      pressedAgain(ADD);
+      draw();
+      addNow("open-add")?.focus({ preventScroll: true });
+    }
+    function newFields() {
+      const name = h("input", { type: "text", class: "entry-field", dir: "auto", autocomplete: "off", "data-act": "new-name" });
+      const rules = h("textarea", { class: "entry-field", dir: "auto", "aria-labelledby": `${ADD}-rules`, "data-act": "new-rules" });
+      const key = h("button", { type: "button", class: "primary", "data-act": "add", onclick: () => { void addHelper(); } });
+      const ready = () => { key.disabled = !isAdding && name.value.trim() === ""; };
+      name.addEventListener("input", ready);
+      // Enter in the name goes on to the box. In the box Enter is a new line, and with ⌘ or Ctrl it adds.
+      name.addEventListener("keydown", (event) => { if (event.key === "Enter" && !isComposing(event)) { event.preventDefault(); rules.focus(); } });
+      rules.addEventListener("keydown", (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !isComposing(event)) { event.preventDefault(); void addHelper(); } });
+      return { name, rules, key, ready };
+    }
+    /** The fields and the key in the page's language, as each draw finds them. */
+    function dressed() {
+      fresh ??= newFields();
+      const { name, rules, key, ready } = fresh;
+      for (const field of [name, rules]) field.readOnly = isAdding;
+      name.placeholder = w().name;
+      name.setAttribute("aria-label", w().name);
+      rules.placeholder = w().rulesHere;
+      key.replaceChildren(w().add, isAdding ? rows.ring() : "");
+      if (isAdding) key.setAttribute("aria-busy", "true"); else key.removeAttribute("aria-busy");
+      ready();
+      return fresh;
+    }
+    function addCard() {
+      const { name, rules, key } = dressed();
+      const puts = (event) => { if (event.key === "Escape" && !isComposing(event) && !isAdding) { event.preventDefault(); shutAdd(); } };
+      return h("li", { class: "hc-add", id: ADD, onkeydown: puts }, h("article", { class: "entry", "aria-label": w().add },
+        h("div", { class: "hc-head" }, face({ face: nextFace(), state: "new" }), h("div", { class: "hc-id" }, name)),
+        h("section", { class: "hc-rules" }, h("h4", { class: "hc-rules-name", id: `${ADD}-rules` }, w().rules), rules)),
+      badLine(ADD),
+      h("div", { class: "hc-add-keys" }, key, !isAdding && h("button", { type: "button", "data-act": "shut-add", onclick: shutAdd }, w().cancel)));
     }
 
-    let drawing = false;
-    function draw() {
-      drawing = true;
-      const focused = document.activeElement;
-      const host = focused?.closest?.(".hc-card, .hc-helper, .hc-all");
-      const held = host && page.contains(host) ? { file: host.id, part: focused.closest(".hc-part")?.id ?? "", act: focused.dataset.act, rule: focused.dataset.rule, task: focused.closest(".tk-row")?.id, key: focused.dataset.cxFile ?? focused.getAttribute("href") ?? focused.id } : undefined;
-      fields = new Map([...page.querySelectorAll('[data-act="name-field"]')].filter((input) => naming.has(input.closest(".hc-card")?.id)).map((input) => [input.closest(".hc-card").id, input]));
-      const caret = held?.act === "name-field" || held?.act === "say" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : undefined;
-      // With the last job removed the keyboard is on the empty line, which no card or view holds; the next draw (the board's
-      // answer, a moment later) puts it on the new line, so it stays where the seller is and the next Tab goes on from there.
-      const empty = !held && page.contains(focused) && focused?.classList?.contains("board-empty");
-      const groups = groupsNow();
-      if (view?.kind === "job" && !cards.has(view.file)) view = view.back ?? null;
-      if (view?.kind === "list" && !groups.some((group) => group.helper.agent === view.agent && (group.jobs.some((one) => !atWork(one)) || unreadOf(view.agent) > 0))) view = null;
-      page.replaceChildren(...[view?.kind === "job" ? jobView(cards.get(view.file)) : view?.kind === "list" ? listView(groups.find((group) => group.helper.agent === view.agent)) : cardsPage(groups)].flat());
-      if (held && !naming.has(held.file) && held.act !== "name-field" && held.act !== "say") (findHeld(held) ?? (view ? document.getElementById("whole-name") : null))?.focus({ preventScroll: true });
-      if (empty) (page.querySelector(".board-empty") ?? page.querySelector("[data-act]"))?.focus({ preventScroll: true });
-      for (const act of ["name-field", "say"]) if (held?.act === act && (act === "say" ? saying : naming).has(held.file)) { const input = document.getElementById(held.file)?.querySelector(`[data-act="${act}"]`); input?.focus({ preventScroll: true }); if (caret !== undefined) input?.setSelectionRange(caret[0], caret[1]); }
-      fields = new Map();
-      drawing = false;
-      watchEnd();
+    /** A name for the helper's file that no helper in the tab has: cx's own letters, which a name in Chinese has none of. */
+    function freeName() {
+      let n = 1;
+      while (helpers.has(`helper-${n}`) || inTab?.has(`agent-helper-${n}.md`)) n += 1;
+      return `helper-${n}`;
+    }
+    /** The face after the last one given, as the package gives them (`nextFace` in extensions/board-cards.ts). */
+    const nextFace = () => Math.max(-1, ...[...helpers.values(), ...cards.values()].map((one) => one.face)) + 1;
+    /**
+     * The new helper's file written, as the package writes one for a helper cx makes, never over one that stands: its facts, then its 指令.
+     * With words in 指令 its head says `press: "start"`, and the package hands it them as its first work. Its card stands in the place of
+     * the one typed in, the keyboard on 发消息. Refused, the words stay, with main's line under them.
+     */
+    async function addHelper() {
+      const { name, rules, key } = fresh, title = name.value.trim();
+      if (title === "" || isAdding) return;
+      const agent = freeName(), file = `agent-${agent}.md`, words = rules.value.trim();
+      const facts = { kind: "agent", agent, title, face: nextFace(), since: new Date().toISOString(), ...(words === "" ? {} : { press: "start" }) };
+      const text = `---\n${Object.entries(facts).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n${words === "" ? "" : `${words}\n`}`;
+      isAdding = true;
+      pressedAgain(ADD);
+      draw();
+      key.focus({ preventScroll: true });
+      const before = pageHeight();
+      let kept;
+      try { kept = await board.write(at(file), text, { at: 0 }); } catch {
+        isAdding = false;
+        refusedOn(ADD);
+        key.focus({ preventScroll: true });
+        reveal(newCard, before);
+        return;
+      }
+      isAdding = isOpen = false;
+      fresh = undefined;
+      helpers.set(agent, { ...readHelper(file, text), modified: kept?.modified });
+      draw();
+      focusCard(agent);
+      reveal(() => cardOf(agent), before);
+      say(w().added);
+    }
+
+    /** The page drawn from the cards: a card a helper, in the order they came, and after the last the line that adds one, but on the organization's board, where whose it would be has no answer; with no helper one sentence over that line. */
+    function cardsPage(groups) {
+      if (only !== undefined) return groups.length === 0 ? [] : h("ul", { class: "hc-list" }, groups.map(helperCard));
+      const last = board?.context?.board === "organization" ? [] : [isOpen ? addCard() : addLine()], cells = [...groups.map(helperCard), ...last];
+      const nobody = groups.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [];
+      return cells.length === 0 ? nobody : [...nobody, inColumns("ul", cells)];
     }
 
     /**
-     * The control the keyboard was on, drawn again: the same file or page by what it holds and the part of the list it is in, a file both
-     * written and read standing in each, else the same press. A file box that gave its place to the press to the whole list, as a fourth
-     * file comes, hands the keyboard to that press. A rule the keyboard was on, by its place.
+     * On a wide board the cards stand in columns, across in the order they came, each a list of its own that runs down by itself: a card's
+     * column is its place in the order, so none moves because another grew, and nothing is measured. The Inbox's widths (cx-board-tasks 0.5.4).
      */
-    function findHeld(held) {
-      const host = document.getElementById(held.file);
-      if (!host) return undefined;
-      if (held.rule !== undefined) return host.querySelector(`[data-rule="${held.rule}"]`) ?? undefined;
-      // A scheduled task's key, on the same task wherever its row stands.
-      if (held.task !== undefined && held.act) return document.getElementById(held.task)?.querySelector(`[data-act="${held.act}"]`) ?? undefined;
-      const same = [...host.querySelectorAll(held.act ? `[data-act="${held.act}"]` : "[id]")].find((one) => (one.dataset.cxFile ?? one.getAttribute("href") ?? one.id) === held.key && (one.closest(".hc-part")?.id ?? "") === held.part);
-      if (same) return same;
-      if (held.act === "file") return host.querySelector('[data-act="all"]') ?? undefined;
-      return held.act ? host.querySelector(`[data-act="${held.act}"]`) ?? undefined : undefined;
+    const WIDE = ["(min-width: 43.5rem)", "(min-width: 65rem)"].map((from) => matchMedia(from));
+    for (const one of WIDE) one.addEventListener("change", () => draw());
+    function inColumns(tag, cells) {
+      const many = Math.min(cells.length, 1 + (tab === undefined ? WIDE.filter((one) => one.matches).length : 0));
+      return h("div", { class: "hc-columns" }, Array.from({ length: many }, (_, at) => h(tag, { class: "hc-list" }, cells.filter((_, n) => n % many === at))));
+    }
+    let drawing = false;
+    /** The views of one stretch, by what was pressed. */
+    const OF_STRETCH = { reads: readsView, files: filesView, job: jobView };
+    const HOSTS = ".hc-card, .hc-helper, .hc-all, .hc-add";
+    /** The fields a seller writes in: drawn again, each keeps its words, its caret and the keyboard. */
+    const isTyped = (act) => ["name-field", "say", "new-name", "new-rules"].includes(act);
+    /** The helpers as last drawn, by name, in their order. */
+    let order = [];
+    function draw() {
+      drawing = true;
+      const focused = document.activeElement;
+      // A key of a part's own is not drawn again here: its node goes back with its part, and the keyboard with it.
+      const inPart = page.contains(focused) && focused.closest(PLACED) !== null;
+      const held = inPart ? undefined : remembered(focused);
+      fields = new Map([...page.querySelectorAll('[data-act="name-field"]')].filter((input) => naming.has(input.dataset.key)).map((input) => [input.dataset.key, input]));
+      const caret = isTyped(held?.act) ? [focused.selectionStart, focused.selectionEnd] : undefined;
+      // With the last helper removed the keyboard is on the empty line, which no card or view holds; the next draw (the board's
+      // answer, a moment later) puts it on the new line, so it stays where the seller is and the next Tab goes on from there.
+      const empty = !held && page.contains(focused) && focused?.classList?.contains("board-empty");
+      const groups = groupsNow(), stood = order, on = focused?.closest?.("[data-agent]")?.dataset.agent;
+      order = groups.map(({ helper }) => helper.agent);
+      if (view?.file !== undefined && (!cards.has(view.file) || gone.has(cards.get(view.file).agent))) view = view.back ?? null;
+      if (view?.kind === "list" && !groups.some((group) => group.helper.agent === view.agent && hasPast(view.agent, group.jobs))) view = null;
+      page.replaceChildren(...[view === null ? cardsPage(groups) : view.kind === "list" ? listView(groups.find((group) => group.helper.agent === view.agent)) : OF_STRETCH[view.kind](cards.get(view.file))].flat());
+      if (inPart && page.contains(focused)) focused.focus({ preventScroll: true });
+      const typing = isTyped(held?.act);
+      if (held && !typing) { const to = drawnAgain(held); if (to !== undefined) to.focus({ preventScroll: true }); else if (view) nameIt(); }
+      if (empty) (page.querySelector(".board-empty") ?? page.querySelector("[data-act]"))?.focus({ preventScroll: true });
+      if (typing) { const input = drawnAgain(held); input?.focus({ preventScroll: true }); if (caret !== undefined) input?.setSelectionRange?.(caret[0], caret[1]); }
+      fields = new Map();
+      drawing = false;
+      watchEnd();
+      if (on !== undefined && !order.includes(on)) handPlace(on, stood);
+      if (held !== undefined && view === null) queueMicrotask(() => handOn(held));
+    }
+    /** A helper gone with the keyboard on its card or in its list: the keyboard goes to the next card of those that stood under it, else the nearest above, else the empty line. */
+    function handPlace(agent, stood) {
+      if (!document.hasFocus()) return;
+      const at = stood.indexOf(agent);
+      const to = [...stood.slice(at + 1), ...stood.slice(0, at).reverse()].find((one) => order.includes(one));
+      (ofCard(cardOf(to), "[data-act]")[0] ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+    }
+    /** A key of the head that left by itself (the stretch ended, or waits for cx) hands the keyboard to its card's first key; a press has put it where it goes by then. */
+    function handOn(held) {
+      if (!document.hasFocus() || document.activeElement !== document.body) return;
+      const card = document.getElementById(held.host)?.closest(".hc-helper") ?? cardOf(cards.get(held.host)?.agent);
+      ofCard(card, "[data-act]")[0]?.focus({ preventScroll: true });
+    }
+
+    /** A control in the page by what finds it once the page is drawn again: the card or view it stands in, what it does, and which of several that do the same. One inside a part is itself. */
+    function remembered(one) {
+      if (!page.contains(one)) return undefined;
+      if (one.closest(PLACED) !== null) return { node: one };
+      const host = one.closest(HOSTS);
+      if (host === null || !page.contains(host)) return undefined;
+      const { act, rule, line } = one.dataset;
+      return { host: host.id, part: one.closest(".hc-part")?.id ?? "", act, rule, line, key: one.dataset.cxFile ?? one.getAttribute("href") ?? one.id };
+    }
+    /** That control drawn again. A file box that gave its place to the press to the whole list, as a fourth file comes, hands the keyboard to that press. */
+    function drawnAgain(held) {
+      if (held?.node !== undefined) return page.contains(held.node) ? held.node : undefined;
+      const host = held === undefined ? null : document.getElementById(held.host);
+      if (host === null) return undefined;
+      if (held.rule !== undefined) return ofCard(host, `[data-rule="${held.rule}"]`)[0];
+      if (held.line !== undefined) return ofCard(host, `[data-act="${held.act}"][data-line="${held.line}"]`)[0];
+      const same = ofCard(host, held.act ? `[data-act="${held.act}"]` : "[id]").find((one) => (one.dataset.cxFile ?? one.getAttribute("href") ?? one.id) === held.key && (one.closest(".hc-part")?.id ?? "") === held.part);
+      if (same !== undefined || !held.act) return same;
+      return ofCard(host, held.act === "file" ? '[data-act="all"]' : `[data-act="${held.act}"]`)[0];
     }
 
     // The control on a card a pointer is pressing, until its click or a key: what a name's field hands the press on to.
     let pressed = null;
     window.addEventListener("pointerdown", (event) => {
-      const to = event.target.closest?.("[data-act]"), host = to?.closest(".hc-card, .hc-helper, .hc-all");
-      pressed = to && host && to.dataset.act !== "name-field" ? { act: to.dataset.act, host: host.id, n: [...host.querySelectorAll(`[data-act="${to.dataset.act}"]`)].indexOf(to) } : null;
+      const to = event.target.closest?.("[data-act]");
+      pressed = to && to.dataset.act !== "name-field" ? remembered(to) ?? null : null;
     }, true);
     for (const kind of ["click", "keydown", "pointercancel"]) window.addEventListener(kind, () => { pressed = null; }, true);
 
-    /**
-     * Reads the tab: each job, helper or task copy whose file is new or changed is read again; a card the seller is naming keeps its field
-     * until it is left. A task row pressed is drawn pressed until the first read begun after its press was answered.
-     */
+    /** Reads the tab: each stretch or helper whose file is new or changed is read again. */
     let reading = Promise.resolve();
     /** The files the tab's last list named; none before a list has answered. */
     let inTab;
@@ -1777,25 +2002,19 @@
     let reads = 0;
     /**
      * A read that fails, its list or a file it needs, arms one timer if none is armed, and it reads again AGAIN_MS later; a whole read
-     * disarms it. Every ask (the opening, an answer, the board's word that the files changed) starts a read or waits on the next, so only a
-     * failed read leaves the page short. One list and a read of each file are each a job of their own on the computer, bounded at 10 s
-     * there: a few seconds apart, a computer that answers slowly is not asked faster than it answers.
+     * disarms it. Each read is a job of its own on the computer, bounded at 10 s there: a slow one is not asked faster than it answers.
      */
     const AGAIN_MS = 3000;
     let again = null;
     const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
     /**
-     * What is read, and when. At the open each helper's newest `AT_OPEN` runs, by their last write, are read: they hold the one at work, a
-     * paused one, and the newest finished. Its older runs are counted from the tab's list as finished, by the helper their file's name
-     * gives (`helperIn`), and read only when its folded line is pressed, `AT_OPEN` more each time the end of its list comes into view. A
-     * run whose file was named before the helper was in its name is read at the open, as every run was: their number is what stood when
-     * the name changed (0.18.0), and it only falls as the seller removes them. The board is asked at most `AT_ONCE` at a time.
+     * At the open each helper's newest `AT_OPEN` runs, by their last write, are read: they hold the one at work, a paused one, and the
+     * newest finished. Its older ones are known from the tab's list, by the helper their file's name gives (`helperIn`), and read `AT_OPEN`
+     * more each time the end of its opened list comes into view; one whose name gives none is read at the open. At most `AT_ONCE` at a time.
      */
     const AT_OPEN = 8, AT_ONCE = 8;
-    /** How many of each helper's newest runs are read: `AT_OPEN`, and more as its list is read on. */
-    const reach = new Map();
-    /** The runs the list names and the page has not read, by file, each with its helper: counted as finished until read. */
-    const unread = new Map();
+    /** How many of each helper's newest runs are read; and the runs the list names and the page has not read, by file, each with its helper: finished until read. */
+    const reach = new Map(), unread = new Map();
     const unreadOf = (agent) => { let n = 0; for (const one of unread.values()) if (one.agent === agent) n += 1; return n; };
     /** Each ask in its turn, at most `AT_ONCE` out at once, in the order given. */
     const inTurn = async (asks) => {
@@ -1835,27 +2054,15 @@
       unread.clear();
       for (const one of runs) if (!readNow.has(one.file)) unread.set(one.file, { agent: one.agent });
       const want = new Map([...own.filter((one) => HELPER_FILE.test(one.file)), ...toRead].map((one) => [one.file, one]));
-      // A task copy is drawn under its card's own name, `schedule-<id>.md`, as the 后台任务 page draws the card.
-      const copies = new Map(own.flatMap((one) => { const id = TASK_COPY.exec(one.file)?.[1]; return id === undefined ? [] : [[`schedule-${id}.md`, one]]; }));
       let changed = false;
       for (const file of [...cards.keys()]) if (!want.has(file)) { cards.delete(file); changed = true; }
       for (const [agent, one] of [...helpers]) if (!want.has(one.file)) { helpers.delete(agent); changed = true; }
-      for (const file of [...tkTasks.keys()]) if (!copies.has(file)) { tkTasks.delete(file); changed = true; }
-      for (const file of tkGone) if (!copies.has(file)) tkGone.delete(file);
+      // This list was asked after pi removed these, so what it names is there: a helper of the same name is another.
+      for (const [agent, before] of [...gone]) if (mine > before) { gone.delete(agent); changed = true; }
+      for (const agent of [...placed.keys()]) if (!helpers.has(agent) && !runs.some((one) => (one.agent ?? cards.get(one.file)?.agent) === agent)) placed.delete(agent);
       const counted = [...unread.keys()].join("\n");
       if (counted !== lastCounted) { lastCounted = counted; changed = true; }
       await inTurn([
-        ...[...copies].map(([file, listedOne]) => async () => {
-          const had = tkTasks.get(file);
-          if (had !== undefined && had.modified === listedOne.modified) return;
-          let raw;
-          try { raw = await board.read(at(listedOne.file)); } catch { missed = true; return; }
-          const one = rows.readTask(file, raw);
-          if (one === undefined || one.runner === undefined) return;
-          tkTasks.set(file, { ...one, modified: listedOne.modified });
-          if (had !== undefined) changedSince(tkFailed, file, mine);
-          changed = true;
-        }),
         ...[...want.values()].map((listedOne) => async () => {
           if (HELPER_FILE.test(listedOne.file)) {
             const had = [...helpers.values()].find((one) => one.file === listedOne.file);
@@ -1865,6 +2072,7 @@
             const one = readHelper(listedOne.file, raw);
             if (one === undefined) return;
             helpers.set(one.agent, { ...one, modified: listedOne.modified });
+            if (had !== undefined) changedSince(listedOne.file, mine);
             changed = true;
             return;
           }
@@ -1874,19 +2082,13 @@
           try { raw = await board.read(at(listedOne.file)); } catch { missed = true; return; }
           const one = readCard(listedOne.file, raw);
           if (one === undefined || one.press === "remove") { if (had !== undefined) { cards.delete(listedOne.file); changed = true; } return; }
-          if (had !== undefined && naming.has(listedOne.file)) one.name = had.name;
-          cards.set(listedOne.file, { ...one, modified: listedOne.modified });
-          if (had !== undefined) changedSince(jobFailed, listedOne.file, mine);
+          // A piece being named keeps the name its field was opened on; pieces that came meanwhile are drawn.
+          const pieces = one.pieces.map((each, n) => (had !== undefined && naming.has(`${listedOne.file}#${n}`) ? had.pieces[n] ?? each : each));
+          cards.set(listedOne.file, { ...one, pieces, modified: listedOne.modified });
+          if (had !== undefined) changedSince(listedOne.file, mine);
           changed = true;
         }),
       ]);
-      for (const [file, before] of [...tkAnswered]) {
-        if (mine <= before) continue;
-        tkAnswered.delete(file);
-        const left = (tkCalling.get(file) ?? []).filter((each) => !each.done);
-        if (left.length === 0) tkCalling.delete(file); else tkCalling.set(file, left);
-        changed = true;
-      }
       if (missed) arm(); else { clearTimeout(again); again = null; }
       if (changed || page.childElementCount === 0) draw();
       // A job a link asked for stays asked for through a read that missed it, and is read again with the next read.
@@ -1914,10 +2116,9 @@
       document.title = w().page;
     } else board.on("context", () => draw());
     read();
-    // How long each helper at work has run, and each task's run under way, kept up to the second.
+    // How long each helper at work has run, kept up to the second.
     setInterval(() => {
       for (const one of cards.values()) if (one.state === "working" || one.state === "waiting") for (const at of page.querySelectorAll(`[data-age="${CSS.escape(one.file)}"]`)) { const words = span(ran(one)); if (at.textContent !== words) { at.textContent = words; at.setAttribute("aria-label", w().ran(words)); } }
-      rows.tick(page);
     }, 1000);
     return true;
   };
