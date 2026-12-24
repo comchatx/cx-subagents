@@ -50,8 +50,8 @@ let said = [];
 let saidBefore = said;
 /** What goes with a piece that came due by itself, and with no other: a turn wants an end, so the model has a word for none. */
 const DUE = "If the work asks for an answer every time, give it. Otherwise, if this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
-/** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
-let lastWords = false;
+/** Whether it has given an answer: a message with words that ended its turn. A later turn with nothing to say, as a command's end brings, takes none back. */
+let answered = false;
 let lastStop;
 let lastError;
 let finished = false;
@@ -71,7 +71,7 @@ const finish = (failure) => {
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
     // A pause ends the helper's pi and its commands with it: the helper is told when it goes on.
     commandsCut: state === "paused" && commands > 0 ? commands : null,
-    silent: state === "done" && !lastWords && !(more && said.length > 0) ? true : null,
+    silent: state === "done" && !answered && !(more && said.length > 0) ? true : null,
     result: said.length > 0 ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
@@ -153,8 +153,9 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");
     if (lastStop === "error") said = saidBefore;
     saidBefore = said;
-    if (words !== "") said = more ? [...said, words] : [words];
-    lastWords = words !== "";
+    const answer = words !== "" && event.message.stopReason === "stop";
+    if (answer || (words !== "" && (more || !answered))) said = more ? [...said, words] : [words];
+    answered ||= answer;
     // An answer the model's most output cut off ended nothing: it counts as one that failed.
     const ranOut = event.message.stopReason === "length";
     lastStop = ranOut ? "error" : event.message.stopReason;

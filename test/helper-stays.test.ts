@@ -139,6 +139,21 @@ it.each([
   expect([status()["silent"], status()["result"] === undefined ? undefined : result()]).toEqual([silent, told]);
 }, 90_000);
 
+it.each([
+  ["an answer, then its own command's end", [bg("sleep 2"), say("The Buy Box was just lost."), say("NO_REPLY")], undefined, "The Buy Box was just lost."],
+  ["an answer, then a look at that command", [bg("sleep 2"), say("The Buy Box was just lost."), bash("Checking the log.", "true"), say("NO_REPLY")], undefined, "The Buy Box was just lost."],
+  ["a note on its way alone", [bash("Now recording the lines.", "true"), say("NO_REPLY")], true, "Now recording the lines."],
+  ["an answer, then another", [bg("sleep 2"), say("The Buy Box was just lost."), say("It is back.")], undefined, "It is back."],
+] as const)("tells what a due piece found where nothing more came after it: %s", async (_what, answers, silent, told) => {
+  const bodies = await model((_all, _last, n) => answers[n - 1] as Answer);
+  const done = start(asked("PIECE-A", { key: "task-1" }));
+  if (!done.ok) throw new Error(done.words);
+  run = done.run;
+  await ended();
+  expect(bodies).toHaveLength(answers.length);
+  expect([status()["state"], status()["silent"], result()]).toEqual(["done", silent, told]);
+}, 90_000);
+
 it("sends a piece the power cut before pi read it once more, and one pi had read not again", async () => {
   let cut = false;
   const bodies = await model((_all, _last, n) => (cut ? say("AFTER-CUT") : n === 1 ? bash("", "sleep 30") : say("no")));

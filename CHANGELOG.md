@@ -9,6 +9,7 @@
 - A new stretch of work starts with no steps of the last one on its card.
 - cx is told of a helper by the name on its card.
 - A scheduled task whose helper could not be started, for whatever reason, says so on its row, and cx is told why. Until now some failures were silent.
+- What a helper found reaches the chat also when something of its own ends after its answer. Until now a command it had left running could wake it once more, and its having nothing to add took the answer back.
 - A helper whose program dies as it is given work is written down as failed. Until now it could read as at work until something else looked.
 - Work cut by a stop of cx's computer reads 已中断 / Interrupted.
 
