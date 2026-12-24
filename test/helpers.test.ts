@@ -502,7 +502,14 @@ it("starts nothing where the model a helper's file names is gone, and says to cx
   one.bus.emit(DUE, { version: 1, key: "k1", name: "Guard", prompt: "helper: a\nCheck the price." });
   expect(one.sent.at(-1)!.content).toMatch(/^The scheduled task “Guard” \(id k1\) did not run: a was not started: .+ is handed this time's work with helper_start:\nCheck the price\.$/);
   expect(runs(rootOf(cwd))).toEqual([]);
-});
+  // The first work of a helper the seller added: told once, with its words, which stay in its file.
+  helperFile("c", "竞品", 'by: "seller"\nmodel: "openai/gpt-7"\npress: "start"\n', "每天看差评。\n");
+  const about = () => one.sent.filter((sent) => sent.content.startsWith("The first work of 竞品"));
+  await until(about, (list) => list.length > 0);
+  await new Promise((done) => setTimeout(done, 1_200));
+  expect(about().map((sent) => [sent.wakes, sent.content.includes("Nothing of openai can be used now."), sent.content.endsWith("The work it was given:\n每天看差评。")])).toEqual([[true, true, true]]);
+  expect(readFileSync(join(TAB_DIR(), "agent-c.md"), "utf8")).toMatch(/model: "openai\/gpt-7"\n---\n每天看差评。\n$/);
+}, 30_000);
 
 it.each([
   ["removed", [], true], ["switched off", [{ source: ROOT, extensions: [], skills: [], prompts: [], themes: [] }], true], ["updated", [ROOT], false],

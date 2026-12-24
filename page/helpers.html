@@ -914,7 +914,8 @@
   /* A mark to press: a glyph in a round, its word on hover and in its name, as the Inbox's cards have it. */
   .hc-acts { flex: none; display: flex; align-items: center; min-height: var(--row); margin-inline-end: calc(var(--space-2) * -1); }
   .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
-  .hc-mark:hover:not(:disabled), .hc-mark[aria-expanded="true"] { color: var(--ink); }
+  .hc-mark:hover:not(:disabled, [aria-disabled="true"]), .hc-mark[aria-expanded="true"] { color: var(--ink); }
+  .hc-mark[aria-disabled="true"] { opacity: 0.5; cursor: default; }
   .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
   /* 发消息's place while the helper waits for cx: ⋮ and the name stay where they were. */
   .hc-room { flex: none; width: var(--space-7); }
@@ -1582,10 +1583,11 @@
     function workKeys(helper, one) {
       const { agent } = helper;
       const on = (act) => () => focusCard(agent, `[data-act="${act}"]`);
-      const mark = (act, words, onclick) => h("button", { type: "button", class: "hc-mark", "data-act": act, "aria-label": w().named(words, nameOf_(helper)), title: words, onclick }, icon(...PATHS[act]));
+      const mark = (act, words, onclick, more = {}) => h("button", { type: "button", class: "hc-mark", "data-act": act, ...more, "aria-label": w().named(words, nameOf_(helper)), title: words, onclick }, icon(...PATHS[act]));
       return [
         one.state === "working" && mark("pause", w().pause, () => { pressOn(one, "pause", undefined, on("resume"), on("pause")); say(w().paused); }),
-        one.state === "paused" && mark("resume", w().resume, () => { pressOn(one, "resume", undefined, on("pause"), on("resume")); }),
+        // Until the package has written the pause, a press to go on would take its place in the file and be lost: the key waits, the keyboard on it.
+        one.state === "paused" && mark("resume", w().resume, () => { if (cards.get(one.file)?.press !== "pause") pressOn(one, "resume", undefined, on("pause"), on("resume")); }, one.press === "pause" ? { "aria-disabled": "true", "aria-busy": "true" } : {}),
         mark("stop", w().stop, () => { pressOn(one, "stop", undefined, on("tell"), on("stop")); say(w().stopped(clock(Date.now()))); }),
       ];
     }

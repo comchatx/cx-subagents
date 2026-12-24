@@ -43,7 +43,7 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 **Work**
 
 - A helper's word on how it goes (`progress_update`) wakes nobody and is handed over once; lost with pi, it is not told again.
-- A helper is stopped at a reload only where the seller's list held this package as the session started and holds it no more; one still at work ten seconds later goes on uncounted.
+- A helper is stopped at a reload only where the seller's list held this package as the session started and holds it no more; one still at work ten seconds later is no longer counted, its task's row says stopped, and it may work on to its end.
 - A `/command` sent to a helper at work is refused by pi, and the run ends `failed`.
 - An answer of cx's that lands as a pause does may not reach the helper, which reads that its question was withdrawn.
 - A pause or a stop pressed between a run's claim and its runner's first write is lost; the seller presses again.

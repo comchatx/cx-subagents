@@ -193,10 +193,11 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       tell(join(dir, `open-${now.open.since}`), OPEN, `${notice(now.agent ?? GENERAL)} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }
   });
-  /** The words a seller gave a helper they added are its first work. Refused, which nothing about a new helper brings but a full disk, they stand in its 指令 and it rests. */
+  /** The words a seller gave a helper they added are its first work. Refused, they stand in its 指令 and it rests, and cx is told with them, as at any start refused. */
   const added = (cwd: string, person: string): void => {
     for (const { agent, words, letGo } of toStart(join(person, TAB))) {
-      if (words !== "") begin({ cwd, agent, task: words, rules: true, owner: owner(), cli: options.cli, mind: mindOf(pi, last) });
+      const done = words === "" ? undefined : begin({ cwd, agent, task: words, rules: true, owner: owner(), cli: options.cli, mind: mindOf(pi, last) });
+      if (done?.ok === false) tell(`added ${agent}`, "cx-subagents-job", `The first work of ${notice(agent)} did not start. ${done.words}\nThe work it was given:\n${words}`, {}, "followUp");
       try { letGo(); } catch { /* handed over again at the next look */ }
     }
   };

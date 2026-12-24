@@ -535,9 +535,16 @@ it("offers in a helper's head what its state takes, on the whole helper, and wri
   expect([line(), focused(p)]).toEqual(["已暂停", "resume"]);
   await settle();
   expect(p.store.get(file)!.text).toMatch(/\nrun: "a-subagent-1\.md"\npress: "pause"\n---\n/);
+  // Until the pause is confirmed a press to go on would be lost, so the key waits and writes nothing.
+  const written = p.store.get(file)!.text, go = '#helper-a [data-act="resume"]';
+  expect(at(p, go).getAttribute("aria-disabled")).toBe("true");
+  press(p, go);
+  await settle();
+  expect([line(), focused(p), p.store.get(file)!.text]).toEqual(["已暂停", "resume", written]);
   // The package does it and writes the card paused, without the press; the go-on is written the same way.
   await p.change(card(file, { agent: "a", name: "竞品对比", state: "paused", at: T0 + 5 }));
-  press(p, '#helper-a [data-act="resume"]');
+  expect([at(p, go).getAttribute("aria-disabled"), focused(p)]).toEqual([null, "resume"]);
+  press(p, go);
   expect([line(), focused(p)]).toEqual(["正在处理", "pause"]);
   await settle();
   expect([pressIn(p, file), p.store.get(file)!.text.match(/^press: /gm)?.length]).toEqual(['"resume"', 1]);
@@ -622,6 +629,7 @@ it("draws the steps at once as a press leaves them, and in the board's language"
   expect(stepsOn(p.document, "a-subagent-1.md").map(([state, words]) => [state, words])).toEqual([["done", "读取评论 (Done)"], ["now", "对比价格 (In progress)"], ["todo", "写报告 (Not started)"]]);
   (p.document.querySelector('[data-act="pause"]') as unknown as Press).click();
   expect(stepsOn(p.document, "a-subagent-1.md")[1]![0]).toBe("held");
+  await settle();
   await p.change(card("a-subagent-1.md", { state: "paused", steps: STEPS, files: ["reports/a.md"] }));
   (p.document.querySelector('[data-act="resume"]') as unknown as Press).click();
   expect(stepsOn(p.document, "a-subagent-1.md")[1]![0]).toBe("now");

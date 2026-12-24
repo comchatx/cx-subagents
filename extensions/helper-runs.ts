@@ -139,7 +139,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
     resume: async (run, words) => {
       if (cwd === undefined) return false;
       const done = message(cwd, run, words, false, mindOf(pi, session));
-      if (!done.ok && done.noModel === true) pi.sendMessage({ customType: "cx-helper-again", content: `The seller let a paused helper go on. ${done.words}`, display: false }, { triggerTurn: true, deliverAs: "followUp" });
+      if (!done.ok && done.noModel === true) pi.sendMessage({ customType: "cx-helper-again", content: `The seller let a paused helper go on. ${done.words} It is 已暂停 still, so helper_message is what starts it again.`, display: false }, { triggerTurn: true, deliverAs: "followUp" });
       return done.ok;
     },
   };
