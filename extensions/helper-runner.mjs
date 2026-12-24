@@ -30,6 +30,8 @@ const args = [job.cli, "--mode", "rpc", ...job.args, "--session-dir", sessionDir
 const child = spawn(job.node, args, { cwd: job.cwd, env: { ...process.env, PI_SUBAGENT_CHILD: "1", CX_HELPER_RUN: dir }, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
 child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
+// A write to a pi that has shut its pipe fails here, after the call: unheard, it would end this runner and leave the run at work for good.
+child.stdin.on("error", () => undefined);
 const send = (command) => { try { child.stdin.write(`${JSON.stringify(command)}\n`); } catch { /* the child is gone; its exit ends the run */ } };
 
 /** pi at work, from its `agent_start` to its `agent_settled`: between two attempts and while it compacts it still takes a steer. */
@@ -106,7 +108,7 @@ const drain = () => {
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
-    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE])].join("\n\n"));
+    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"));
   }
 };
 const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };

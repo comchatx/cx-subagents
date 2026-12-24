@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -29,17 +29,11 @@ export function pluginOf(tab: string, agent: string): string | undefined {
 export const HELPER_NAME = "cx-subagents:helper-name:v1";
 export type HelperTitle = { readonly zh: string; readonly en: string };
 
-/** The general helper's name in each language, as the 帮手 page says it where its file gives none of its own. */
-export const GENERAL_TITLE = Object.freeze({ zh: "通用帮手", en: "General-purpose helper" });
+/** A helper's facts as other packages are told them: the title the 帮手 page shows it by, in each language, its face, and whether it is paused. */
+export type HelperFacts = { readonly title: { readonly zh: string; readonly en: string }; readonly face: number; readonly paused?: true };
 
-/** A helper's facts as other packages are told them: the title the 帮手 page shows it by, in each language, and its face. */
-export type HelperFacts = { readonly title: { readonly zh: string; readonly en: string }; readonly face: number };
-
-/**
- * A helper file's facts, as the 帮手 page reads its title: a title in both languages, one for both, else the general helper's words for
- * the general helper, else the helper's agent name. None where the file gives no face.
- */
-export function factsOf(agent: string, raw: string, general: string): HelperFacts | undefined {
+/** A helper file's facts, as the 帮手 page reads its title: a title in both languages, one for both, else the helper's agent name. None where the file gives no face. */
+export function factsOf(agent: string, raw: string): HelperFacts | undefined {
   const face = faceOf(raw);
   if (face === undefined || face < 0) return undefined;
   const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? "";
@@ -48,12 +42,12 @@ export function factsOf(agent: string, raw: string, general: string): HelperFact
   const said = typeof title === "object" && title !== null ? title as Record<string, unknown> : {};
   const zh = typeof said["zh"] === "string" && said["zh"] !== "" ? said["zh"] : undefined, en = typeof said["en"] === "string" && said["en"] !== "" ? said["en"] : undefined;
   if (zh !== undefined || en !== undefined) return { title: { zh: zh ?? en!, en: en ?? zh! }, face };
-  if (typeof title === "string" && title !== "" && !(agent === general && title === general)) return { title: { zh: title, en: title }, face };
-  return { title: agent === general ? GENERAL_TITLE : { zh: agent, en: agent }, face };
+  const one = typeof title === "string" && title !== "" ? title : agent;
+  return { title: { zh: one, en: one }, face };
 }
 
 /** Each helper file's facts in the tab, by the helper's name. */
-export function helpersIn(tab: string, general: string): Map<string, HelperFacts> {
+export function helpersIn(tab: string): Map<string, HelperFacts> {
   const found = new Map<string, HelperFacts>();
   let names: string[];
   try { names = readdirSync(tab); } catch { return found; }
@@ -62,7 +56,7 @@ export function helpersIn(tab: string, general: string): Map<string, HelperFacts
     if (agent === undefined) continue;
     let raw: string;
     try { raw = readFileSync(join(tab, name), "utf8"); } catch { continue; }
-    const facts = factsOf(agent, raw, general);
+    const facts = factsOf(agent, raw);
     if (facts !== undefined) found.set(agent, facts);
   }
   return found;
@@ -109,36 +103,25 @@ export function helperFaces(tab: string): number[] {
   return names.filter((name) => HELPER_FILE.test(name)).flatMap((name) => { try { return faceOf(readFileSync(join(tab, name), "utf8")) ?? []; } catch { return []; } });
 }
 
-/**
- * cx-schedule's reader of its own task cards (`readCard`, `extensions/board-cards.ts`), where 定时任务 is installed: the task a card names
- * and who runs it. Without it there is no task to copy.
- */
-export type TaskReader = (file: string, body: string) => { readonly id: string; readonly runner: string } | undefined;
+/** cx-schedule's own tab, where its task cards are. */
 export const SCHEDULE_TAB = "background-tasks";
-const COPY = /^task-([A-Za-z0-9_-]{1,80})\.md$/;
+
+/** A helper as cx reads it: the name its tools take, and beside it the name the seller reads on its card, where that is another. */
+export const called = (agent: string, title: string | undefined): string => (title === undefined || title === agent ? agent : `${agent} (${title})`);
 
 /**
- * The tasks a helper runs, copied into the tab: each card of the 后台任务 tab whose `runner` is a helper, byte for byte, as
- * `task-<id>.md`, for the 帮手 page alone to draw in its helper's 定时任务 (a page reads no other tab's file unpressed). The card stays the
- * record: nothing writes a copy but this, and a press goes to `/cron` and cx-schedule's sync, never to a copy. A copy whose card went,
- * or names no helper now, is removed; without the reader every copy is.
+ * The helpers whose file says `press: "start"`: one the seller added on the page, with the words typed as its 指令. Each comes with those
+ * words and with `letGo`, which writes the file again without that line, so they are handed over once.
  */
-export function copyTasks(person: string, tab: string, read: TaskReader | undefined): void {
-  const wanted = new Map<string, string>();
-  let names: string[] = [];
-  if (read !== undefined) try { names = readdirSync(join(person, SCHEDULE_TAB)); } catch { names = []; }
-  for (const name of names) {
-    let body: string;
-    try { body = readFileSync(join(person, SCHEDULE_TAB, name), "utf8"); } catch { continue; }
-    const task = read?.(name, body);
-    if (task !== undefined && task.runner !== "cx" && COPY.test(`task-${task.id}.md`)) wanted.set(`task-${task.id}.md`, body);
-  }
-  let have: string[];
-  try { have = readdirSync(tab).filter((name) => COPY.test(name)); } catch { have = []; }
-  for (const name of have) if (!wanted.has(name)) try { unlinkSync(join(tab, name)); } catch { /* gone already */ }
-  for (const [name, body] of wanted) {
-    let now: string | undefined;
-    try { now = readFileSync(join(tab, name), "utf8"); } catch { now = undefined; }
-    if (now !== body) writeWhole(tab, name, body);
-  }
+export function toStart(tab: string): { readonly agent: string; readonly words: string; readonly letGo: () => void }[] {
+  let names: string[];
+  try { names = readdirSync(tab); } catch { return []; }
+  return names.flatMap((name) => {
+    const agent = HELPER_FILE.exec(name)?.[1];
+    let raw: string;
+    try { raw = agent === undefined ? "" : readFileSync(join(tab, name), "utf8"); } catch { return []; }
+    const parts = /^(---\r?\n[\s\S]*?)^press: "start"\r?\n([\s\S]*?^---\r?\n)([\s\S]*)$/m.exec(raw);
+    if (agent === undefined || parts === null || /^---\r?$/m.test(parts[1]!.slice(3))) return [];
+    return [{ agent, words: parts[3]!.trim(), letGo: () => { writeWhole(tab, name, `${parts[1]}${parts[2]}${parts[3]}`); } }];
+  });
 }

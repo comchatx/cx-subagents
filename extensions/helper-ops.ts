@@ -15,7 +15,7 @@ const IN_HELPER = fileURLToPath(new URL("./in-helper.ts", import.meta.url));
  */
 export const PAGE_STATE: Readonly<Record<string, string>> = {
   queued: "正在处理", working: "正在处理", asking: "等待 cx 回答", paused: "已暂停", done: "已完成", stopped: "已停止",
-  failed: "失败", timeout: "达到时间上限，已停止", off: "cx 的电脑关机，已中断",
+  failed: "失败", timeout: "达到时间上限，已停止", off: "已中断",
 };
 
 export const unknownHelper = (agent: string, names: readonly string[]): string =>
@@ -30,6 +30,12 @@ export const unknownRun = (run: string): string => `No helper is named ${run}, o
 const readsIt = (agent: string): string => `${agent} is at work and reads your words after its current step. Its end wakes you.`;
 export const stoppedRun = (agent: string): string => `${agent} was stopped (已停止), and what it was on does not go on. It takes new work with helper_start.`;
 
+/**
+ * What goes with the words a seller gave for a helper's 指令, from the page's card or through cx: a helper asked for it once, here, keeps
+ * its file tidy; left to itself it does not.
+ */
+export const tidy = (agent: string): string => `(The seller gave these words for 「指令」, your own file \`helpers/agent-${agent}.md\` on their board. Rewrite that file so that it holds only what of them is for later work, if anything, with every number, limit, name and marketplace as given, and do now what they ask for now.)`;
+
 /** What a start or a message did. */
 export type Done = { readonly ok: true; readonly run: string; readonly words: string; readonly made?: boolean } | { readonly ok: false; readonly words: string; readonly gone?: Gone; readonly paused?: boolean };
 
@@ -41,6 +47,8 @@ export type Asked = {
   readonly owner: string;
   readonly title?: string | undefined;
   readonly key?: string | undefined;
+  /** Whether the words are for its 指令; a helper cx makes is always asked. */
+  readonly rules?: boolean | undefined;
   /** Whether a name no helper has makes one: cx's own call does, a scheduled task's does not. */
   readonly makes?: boolean | undefined;
   /** cx's own session, for a helper that starts from cx's conversation. */
@@ -64,7 +72,7 @@ export function helperNames(cwd: string, owner: string, brought: Iterable<string
   try { kept = readdirSync(helperDir(rootOf(cwd), "")); } catch { kept = []; }
   const own = kept.flatMap((key) => { const name = key.slice(0, -owner.length - 1); return !name.includes("@") && helperKey(name, owner) === key ? [name] : []; });
   const on = new Set(brought), tab = join(person ?? "", TAB);
-  return [...new Set([...on, ...[...own, ...helpersIn(tab, "").keys()].filter((name) => on.has(name) || pluginOf(tab, name) === undefined)])].sort();
+  return [...new Set([...on, ...[...own, ...helpersIn(tab).keys()].filter((name) => on.has(name) || pluginOf(tab, name) === undefined)])].sort();
 }
 /** The run a pause holds a helper in: the helper is one conversation, so new work would wake what was paused. */
 export const pausedRun = (root: string, key: string): string | undefined => runs(root).find((run) => readJob(runDir(root, run))?.helper === key && readStatus(runDir(root, run))?.state === "paused");
@@ -118,7 +126,7 @@ export function start(asked: Asked): Done {
     "-e", IN_HELPER, ...agent.only.flatMap((path) => ["-e", path]),
   ];
   const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
-    (dir: string) => put(dir, { kind: "piece", text: asked.task, title: asked.title, key: asked.key }));
+    (dir: string) => put(dir, { kind: "piece", text: asked.task, title: asked.title, key: asked.key, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
   const run = place(root, mine);
   return { ok: true, run, made, words: run === mine
     ? `${agent.name} has started, 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
@@ -129,7 +137,7 @@ export function start(asked: Asked): Done {
  * Words to a run: cx's answer to the question it waits on; while its helper works, read after the tool it is in; once it has paused or
  * ended, the run goes on with them. A stopped run does not go on.
  */
-export function message(cwd: string, run: string, text: string): Done {
+export function message(cwd: string, run: string, text: string, rules = false): Done {
   const root = rootOf(cwd);
   const dir = runDir(root, run);
   const status = readStatus(dir);
@@ -144,11 +152,12 @@ export function message(cwd: string, run: string, text: string): Done {
   const agent = String(status.agent);
   const key = job.helper;
   if (key === undefined && (status.state !== "working" || cut(status, bootId()))) return { ok: false, words: `What ${agent} did before the last update does not go on. It takes new work with helper_start.` };
-  if (key === undefined) { put(dir, { kind: "message", text }); return { ok: true, run, words: readsIt(agent) }; }
+  const words = { kind: "message", text, ...(rules ? { note: tidy(agent) } : {}) };
+  if (key === undefined) { put(dir, words); return { ok: true, run, words: readsIt(agent) }; }
   clearStale(root, key);
   const at = holder(root, key);
   if (at !== undefined) {
-    put(runDir(root, at), { kind: "message", text });
+    put(runDir(root, at), words);
     const now = carry(root, at) ?? at;
     return { ok: true, run: now, words: readsIt(agent) };
   }
@@ -164,7 +173,7 @@ export function message(cwd: string, run: string, text: string): Done {
   for (const one of items(join(dir, "inbox"))) if (one.kind === "pause" || one.kind === "stop") rmSync(join(dir, "inbox", one.name), { force: true });
   // A pause ends pi with what waited behind its tool.
   if (status.state === "paused") giveBack(dir, job);
-  put(dir, { kind: "message", text });
+  put(dir, words);
   writeStatus(dir, { state: "queued", askedAt: Date.now(), endedAt: null, error: null });
   const now = place(root, run);
   if (now !== run) writeStatus(dir, { ...status });

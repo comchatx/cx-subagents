@@ -4,12 +4,12 @@ import { basename, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, onTestFinished } from "vitest";
-import { DUE, DUE_STATE, RUN, RUN_STATE } from "../extensions/one-job.js";
-import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
+import { DUE_STATE, RUN_STATE } from "../extensions/one-job.js";
+import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardText, LISTS_MAX_BYTES, oldSteps, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
 import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
 import { helperNames, start } from "../extensions/helper-ops.js";
-import { helperRuns, QUESTION } from "../extensions/helper-runs.js";
+import { helperRuns } from "../extensions/helper-runs.js";
 import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";
 
 const scratches: string[] = [];
@@ -383,39 +383,26 @@ it("tells each helper's title and face at the session's start, with no task, and
   // One message a helper, in the order the folder lists them.
   expect([...told].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual([
     { version: 1, agent: "buy-box", helper: { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 } },
-    { version: 1, agent: "helper", helper: { title: { zh: "通用帮手", en: "General-purpose helper" }, face: 0 } },
+    { version: 1, agent: "helper", helper: { title: { zh: "helper", en: "helper" }, face: 0 } },
   ]);
   writeFileSync(join(s.tab, "agent-buy-box.md"), file("Featured offer"));
   await eventually(() => told.length, (n) => n === 3);
   expect(told[2]).toEqual({ version: 1, agent: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4 } });
+  // A helper paused is said to be, and said again once it is not.
+  const card = join(s.tab, "20261214-080000-buy-box-subagent-r1.md");
+  const run = (state: string) => `---\nkind: "helper"\nagent: "buy-box"\ntitle: "x"\nface: 4\nstate: "${state}"\nat: "2026-12-14T08:00:00.000Z"\nrun: "r1"\n---\n\nx\n`;
+  writeFileSync(card, run("paused"));
+  await eventually(() => told.length, (n) => n === 4);
+  expect(told[3]).toEqual({ version: 1, agent: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4, paused: true } });
+  writeFileSync(card, run("done"));
+  await eventually(() => told.length, (n) => n === 5);
+  expect(told[4]).toEqual(told[2]);
   // A file the helpers' tab gains that changes no helper tells nothing.
   writeFileSync(join(s.tab, "notes.md"), "# mine\n");
   await new Promise((done) => setTimeout(done, 300));
-  expect(told).toHaveLength(3);
+  expect(told).toHaveLength(5);
   // cx-schedule's own channel hears the same facts, under the helper that runs its task.
   expect(toldSchedule).toEqual(told.map((one) => { const { agent, ...rest } = one as { agent: string }; return { ...rest, by: agent }; }));
-});
-
-it("copies a task a helper runs at the next job asked for and at the end of cx's turn, where the 后台任务 tab came after the session's start", async () => {
-  const s = session();
-  s.start();
-  const tasks = join(s.person, "background-tasks");
-  const card = (id: string) => `---\nkind: "task"\ntype: "schedule"\nid: "${id}"\nname: "${id}"\nrunner: "buy-box"\n---\n`;
-  const copied = () => (existsSync(s.tab) ? readdirSync(s.tab).filter((one) => one.startsWith("task-")).sort() : []);
-  // cx-schedule's reader is read once the session starts; the tab is made after it, as when a seller's first task is made.
-  await new Promise((done) => setTimeout(done, 500));
-  mkdirSync(tasks, { recursive: true });
-  writeFileSync(join(tasks, "schedule-t1.md"), card("t1"));
-  await new Promise((done) => setTimeout(done, 300));
-  expect(copied()).toEqual([]);
-  s.bus.emit(RUN, { version: 1, agent: "buy-box", task: "Check.", key: "t1" });
-  expect(copied()).toEqual(["task-t1.md"]);
-  writeFileSync(join(tasks, "schedule-t2.md"), card("t2"));
-  s.fire("agent_end", { type: "agent_end" });
-  expect(copied()).toEqual(["task-t1.md", "task-t2.md"]);
-  writeFileSync(join(tasks, "schedule-t3.md"), card("t3"));
-  s.bus.emit(DUE, { version: 1, key: "t3", prompt: "helper: buy-box\nCheck." });
-  expect(copied()).toEqual(["task-t1.md", "task-t2.md", "task-t3.md"]);
 });
 
 it("tells cx the run of the card a seller's message was written on, read from the board's own mark, where two cards bear one name", () => {
@@ -469,11 +456,10 @@ it("draws a card from any source of runs: its start, its tools' calls, a press a
     onStarted: (listener) => { start = listener; },
     onEnded: (listener) => { end = listener; },
     follow: (_run, _dir, listener) => { heard = listener; },
-    folder: () => ({ cut: false, workflow: false }),
+    folder: () => ({ cut: false }),
     pause: async (run) => { pressed.push(`pause ${run}`); return true; },
     stop: async () => false,
     resume: async () => false,
-    asking: () => undefined,
   };
   const before = process.env["CX_PERSON_FACTS"];
   delete process.env["CX_PERSON_FACTS"];
@@ -481,7 +467,7 @@ it("draws a card from any source of runs: its start, its tools' calls, a press a
   boardCards(pi, { now: () => T0, runs });
   for (const handler of handlers.get("session_start") ?? []) handler({ type: "session_start" }, { cwd });
 
-  start!({ run: "r1", at: T0, dir: join(cwd, "r1"), agent: "helper", workflow: false, task: "Three titles\nWrite three titles." });
+  start!({ run: "r1", at: T0, dir: join(cwd, "r1"), agent: "helper", task: "Three titles\nWrite three titles." });
   const name = readdirSync(tab).find((one) => one.endsWith("-subagent-r1.md"))!;
   const card = () => readCard(name, readFileSync(join(tab, name), "utf8"))!;
   expect(card()).toMatchObject({ agent: "helper", name: "Three titles", state: "working", run: "r1", dir: join(cwd, "r1") });
@@ -506,14 +492,14 @@ it("loads as pi loads it: the default export takes pi's events, and draws nothin
   const seen: string[] = [];
   const pi = { on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI;
   boardCardsDefault(pi);
-  expect(seen.sort()).toEqual([RUN, DUE, HELPER_NAME, "agent_end", "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
+  expect(seen.sort()).toEqual([HELPER_NAME, "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
   seen.length = 0;
   process.env["PI_SUBAGENT_CHILD"] = "1";
   try { boardCardsDefault(pi); } finally { delete process.env["PI_SUBAGENT_CHILD"]; }
   expect(seen).toEqual([]);
 });
 
-const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "update", params: {}, tasks, nextId: tasks.length + 1, ...more } });
+const todo = (tasks: unknown[], more: Record<string, unknown> = {}) => ({ content: [{ type: "text", text: "ok" }], details: { action: "clear", params: {}, tasks, nextId: tasks.length + 1, ...more } });
 
 it("puts the report a finished run made first among its files, each once", () => {
   const report = "/tenant/.pi/cx-helpers/runs/run-1/result.md";
@@ -552,16 +538,25 @@ it("puts a helper's steps on its card as each `todo` call ends well, and keeps t
   expect(cardText({ file: "x.md", name: "x", face: 0, state: "working", at: T0, run: "x", task: "t", steps: [] })).not.toMatch(/^steps:/m);
 });
 
-it("tells cx which card a helper's question comes from, once a message, so the conversation reads the same each time", () => {
+it("begins a new stretch's steps with none of the last one's, though the helper's list holds them still, but for one it takes up again", () => {
+  const list = (action: string, params: Record<string, unknown>, subjects: readonly string[]) => todo(subjects.map((subject, n) => ({ id: n + 1, subject, status: "pending" })), { action, params });
+  const read = (...calls: ReturnType<typeof todo>[]) => { const old = oldSteps(); return calls.map((call) => stepsOf(call, old(call))?.map((one) => one.words)).at(-1); };
+  const before = ["Old A", "Old B"], both = list("create", { tasks: [{}, {}] }, [...before, "New C", "New D"]);
+  expect(read(both)).toEqual(["New C", "New D"]);
+  expect(read(list("create", {}, [...before, "New C"]), list("create", {}, [...before, "New C", "New D"]))).toEqual(["New C", "New D"]);
+  expect(read(list("list", {}, before), both)).toEqual(["New C", "New D"]);
+  expect(read(both, list("update", { id: 2 }, [...before, "New C", "New D"]))).toEqual(["Old B", "New C", "New D"]);
+  // A refused first call says nothing of what was there; a cleared list counts from 1 again.
+  expect(read(todo([], { error: "bad", action: "create" }), both)).toEqual(["New C", "New D"]);
+  expect(read(list("list", {}, before), todo([]), list("create", {}, ["New"]))).toEqual(["New"]);
+});
+
+it("takes the copies of tasks an earlier version wrote out of the tab as a session starts, and nothing else", () => {
   const s = session();
+  mkdirSync(s.tab, { recursive: true });
+  for (const name of ["task-t1.md", "task-notes.txt", "notes.md"]) writeFileSync(join(s.tab, name), "x");
   s.start();
-  s.run("run-1", { task: "Rivals\nCompare." });
-  const asked = { role: "custom", customType: QUESTION, timestamp: 5, content: "Helper run run-1 (helper) asks you: with shipping?", details: { run: "run-1" } };
-  const read = () => String(s.context([asked])[0]!["content"]).split("\n\n").at(-1);
-  expect(read()).toBe("(On the seller's board this helper is the card “Rivals”.)");
-  const file = join(s.tab, FILE);
-  writeFileSync(file, readFileSync(file, "utf8").replace(/^title: .*$/m, `title: ${JSON.stringify("Renamed")}`));
-  expect(read()).toBe("(On the seller's board this helper is the card “Rivals”.)");
+  expect(readdirSync(s.tab).sort()).toEqual(["notes.md", "task-notes.txt"]);
 });
 
 it("tells cx which helper a message written on a helper's own card means", () => {

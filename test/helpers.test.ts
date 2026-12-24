@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { alive, helperDir, helperKey, pieces, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
 import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
 import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
-import { standing, start } from "../extensions/helper-ops.js";
+import { standing, start, tidy } from "../extensions/helper-ops.js";
 import { SCHEDULE_READER } from "../extensions/board-cards.js";
 import { removeHelper } from "../extensions/remove-helper.js";
 import { DUE, DUE_STATE, notStarted, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
@@ -55,6 +55,9 @@ function cx() {
   const widget: (string[] | undefined)[] = [];
   const bus = new EventEmitter();
   const commands: string[] = [];
+  /** cx's conversation as pi holds it, for the seller's last message. */
+  const branch: unknown[] = [];
+  const says = (text: string): void => { branch.push({ type: "message", message: { role: "user", content: [{ type: "text", text }] } }); };
   /** `reading`: the conversation holds each message as it is sent; else it waits in pi's line. */
   const line = { reading: true };
   const pi = {
@@ -69,13 +72,13 @@ function cx() {
     getThinkingLevel: () => "low",
     events: { on: (channel: string, handler: (data: unknown) => void) => { bus.on(channel, handler); return () => bus.off(channel, handler); }, emit: (channel: string, data: unknown) => bus.emit(channel, data) },
   } as unknown as ExtensionAPI;
-  const ctx = { cwd, ui: { setWidget: (key: string, lines: string[] | undefined) => { if (key === WIDGET) widget.push(lines); } }, model: { provider: "google", id: "gemini-3.6-flash" }, sessionManager: { getSessionFile: () => join(cwd, "cx.jsonl") } };
+  const ctx = { cwd, ui: { setWidget: (key: string, lines: string[] | undefined) => { if (key === WIDGET) widget.push(lines); } }, model: { provider: "google", id: "gemini-3.6-flash" }, sessionManager: { getSessionFile: () => join(cwd, "cx.jsonl"), getBranch: () => branch } };
   helpers(pi, { cli: FAKE });
   const fire = (name: string, event: Record<string, unknown> = {}) => { for (const handler of handlers.get(name) ?? []) handler({ type: name, ...event }, ctx); };
   fire("session_start");
   ends.push(() => fire("session_shutdown"));
   const call = async (name: string, params: Record<string, unknown>) => (await tools.get(name)!.execute("c1", params, undefined, undefined, ctx));
-  return { pi, commands, tools, sent, widget, bus, call, ctx, line, fire };
+  return { pi, says, commands, tools, sent, widget, bus, call, ctx, line, fire };
 }
 
 async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15_000): Promise<T> {
@@ -220,7 +223,7 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   writeStatus(dir, { state: "failed", error: "429 quota" });
   expect(endWords({ state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("helper ended: 失败.\n429 quota");
   // A question of a run the computer's stop cut comes with that end, one that was answered or a note of progress does not.
-  const cut = "helper ended: cx 的电脑关机，已中断.";
+  const cut = "helper ended: 已中断.";
   mkdirSync(join(dir, "asks"));
   const ask = (n: number, one: object): void => { writeFileSync(join(dir, "asks", `${n}.json`), JSON.stringify({ at: Date.now(), ...one })); };
   writeStatus(dir, { state: "off", error: null });
@@ -254,8 +257,8 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   // cx is told the cut once, in the words helper_status gives for it.
   const told = await until(() => one.sent.filter((sent) => sent.customType === END && sent.details?.["run"] === cutRun), (list) => list.length === 1);
   expect(told[0]).toMatchObject({ display: true, as: "steer", details: { run: cutRun, state: "off" } });
-  expect(told[0]!.content).toBe(`helper ended: cx 的电脑关机，已中断.`);
-  expect(standing(runDir(rootOf(cwd), cutRun))).toBe("cx 的电脑关机，已中断");
+  expect(told[0]!.content).toBe(`helper ended: 已中断.`);
+  expect(standing(runDir(rootOf(cwd), cutRun))).toBe("已中断");
   const nextRun = readdirSync(join(rootOf(cwd), "runs")).find((run) => run !== cutRun)!;
   await ended(nextRun);
   expect(pieces(runDir(rootOf(cwd), nextRun)).map((each) => each.key)).toEqual(["k2"]);
@@ -269,6 +272,51 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   expect(answer.content[0]!.text).toMatch(/reads your words after its current step|goes on with your words/);
   expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
+
+const TAB_DIR = (): string => join(cwd, "board", "acct_1", "helpers");
+const helperFile = (agent: string, title: string, more = "", rules = ""): void => { mkdirSync(TAB_DIR(), { recursive: true }); writeFileSync(join(TAB_DIR(), `agent-${agent}.md`), `---\nkind: "agent"\nagent: "${agent}"\ntitle: ${JSON.stringify(title)}\nface: 0\n${more}---\n${rules}`); };
+/** The words each helper's pi was given, in order. */
+const prompts = (): string[] => (existsSync(join(cwd, "fake.log")) ? readFileSync(join(cwd, "fake.log"), "utf8").trim().split("\n") : []).flatMap((line) => { const { command } = JSON.parse(line) as { command?: { type: string; message: string } }; return command?.type === "prompt" ? [command.message] : []; });
+
+it("gives a helper the seller added on the page the words of its 指令 as its first work, once, asking it to tidy its file; one added with none rests", async () => {
+  process.env["FAKE_PI_LOG"] = join(cwd, "fake.log");
+  const one = cx();
+  helperFile("resting", "Resting");
+  helperFile("helper-1", "竞品", 'press: "start"\n', "只看有变化的。\n每天一次。\n");
+  await until(prompts, (all) => all.length === 1);
+  expect(prompts()[0]).toMatch(/UTC\.\n\n只看有变化的。\n每天一次。\n\n\(The seller gave these words for 「指令」/);
+  expect(prompts()[0]!.endsWith(tidy("helper-1"))).toBe(true);
+  expect(readFileSync(join(TAB_DIR(), "agent-helper-1.md"), "utf8")).not.toContain("press:");
+  const [told] = await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1);
+  // cx is told of it by the name on its card.
+  expect(told!.content).toMatch(/^helper-1 \(竞品\) ended: 已完成\./);
+  await new Promise((done) => setTimeout(done, 1_200));
+  expect(prompts()).toHaveLength(1);
+}, 30_000);
+
+it("asks for the tidying where cx makes a helper or hands on words the seller wrote on a 指令, and nowhere else", async () => {
+  process.env["FAKE_PI_LOG"] = join(cwd, "fake.log");
+  const one = cx(), asked = () => prompts().map((words) => words.includes("The seller gave these words for 「指令」"));
+  await ended(String((await one.call("helper_start", { agent: "de-ads", task: "Watch the German ads." })).details["run"]));
+  await ended(String((await one.call("helper_start", { agent: "de-ads", task: "And this week?" })).details["run"]));
+  one.says('<quote board="helpers" card="agent-de-ads.md" from="帮手 · de-ads">底价 19.99 不能动。</quote>\n\n底价改成 18.99。');
+  await ended(String((await one.call("helper_message", { agent: "de-ads", message: "The floor is 18.99 now." })).details["run"]));
+  await ended(String((await one.call("helper_start", { agent: "de-ads", task: "The floor is 18.99 now." })).details["run"]));
+  one.says("How are the ads?");
+  await ended(String((await one.call("helper_start", { agent: "de-ads", task: "How are the ads?" })).details["run"]));
+  expect(asked()).toEqual([true, false, true, true, false]);
+}, 60_000);
+
+it("says a hand-over that threw is not started, on the task's row and to cx, with why", async () => {
+  const one = cx(), states: string[] = [];
+  one.bus.on(DUE_STATE, (said: { state?: string }) => { if (said.state !== undefined) states.push(said.state); });
+  mkdirSync(rootOf(cwd), { recursive: true });
+  // The helpers' folder cannot be made, as on a full disk.
+  writeFileSync(join(rootOf(cwd), "helpers"), "");
+  one.bus.emit(DUE, { version: 1, key: "k1", name: "Guard", prompt: "helper: helper\nCheck." });
+  expect(states).toEqual(["not-started"]);
+  expect(one.sent.at(-1)!.content).toMatch(/^The scheduled task “Guard” \(id k1\) named the helper helper, which was not started: E[A-Z]+/);
+});
 
 it("gives cx no turn for due scheduled work that ended with nothing to say, and one for news, a failure, and work of cx's own", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ on: "QUIET", say: "" }, { on: "NEWS", say: "Price lost." }, { on: "BREAKS", error: "No answer." }]);

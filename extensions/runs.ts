@@ -16,12 +16,8 @@ export type RunStarted = {
   /** When the run started, where its folder says; else the card takes the time it heard the start. */
   readonly at?: number | undefined;
   readonly dir?: string | undefined;
-  /** The helper the run names; a workflow's own run names none of its own. */
+  /** The helper the run names. */
   readonly agent?: string | undefined;
-  /** A workflow's own run: a call that starts helpers, and no helper. */
-  readonly workflow: boolean;
-  /** The run of the workflow this run is a step of. */
-  readonly stepOf?: string | undefined;
   /** The run this one continues, on that run's card. */
   readonly continues?: string | undefined;
   /** What was asked, "" where it is not known; and the title another package gave the job. */
@@ -49,12 +45,11 @@ export type Folder = {
   readonly ended?: { readonly state: EndState; readonly at?: number | undefined } | undefined;
   /** The run was at work under a boot of the computer that is not this one. */
   readonly cut: boolean;
-  readonly workflow: boolean;
 };
 
 /**
  * Runs as the card sees them, whoever runs them: their starts and ends, each run's tool calls while it works, what its folder says,
- * the seller's presses on it, and the question a run asks cx.
+ * and the seller's presses on it.
  */
 export interface Runs {
   onStarted(listener: (run: RunStarted) => void): void;
@@ -68,6 +63,4 @@ export interface Runs {
   pause(run: string): Promise<boolean>;
   stop(run: string): Promise<boolean>;
   resume(run: string, message: string): Promise<boolean>;
-  /** The run a message in cx's conversation is the question of, if it is one. */
-  asking(message: Record<string, unknown>): string | undefined;
 }

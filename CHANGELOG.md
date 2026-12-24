@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.0
+
+- The Helpers page is new. You can add a helper yourself, with a name and, if you like, Instructions: it starts at once on what you write. What a helper is doing stands first on its card, then the tasks it runs, its Instructions and its past work. References, files and past work each open by themselves. A wide board shows the cards in two or three columns.
+- Message, Pause and Stop stand beside a helper's name and act on the whole helper. Stop asks no question, since the helper takes new words after it. A helper you or cx added can be removed from ⋮, after one question.
+- A helper tidies the words you give it for its Instructions: what is for later work stays, and what was for now is done.
+- A helper's scheduled tasks and the commands it left running are drawn by cx-schedule itself, so they follow it at once. While a helper is paused its tasks show no next run. This needs cx-schedule 0.15.0.
+- A new stretch of work starts with no steps of the last one on its card.
+- cx is told of a helper by the name on its card.
+- A scheduled task whose helper could not be started, for whatever reason, says so on its row, and cx is told why. Until now some failures were silent.
+- A helper whose program dies as it is given work is written down as failed. Until now it could read as at work until something else looked.
+- Work cut by a stop of cx's computer reads 已中断 / Interrupted.
+
 ## 0.22.4
 
 - What a helper returned or asked while cx was at work reaches cx also when the seller presses Stop, takes back a waiting message or switches the computer off meanwhile. Until now it was lost, and a helper that had asked went on waiting for an answer to a question cx never read. After a Stop cx stays at rest and reads it with the seller's next message. A question nobody had answered when the computer went off comes with the word that the work was cut, as one that no longer waits.
