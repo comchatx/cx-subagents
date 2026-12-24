@@ -1,7 +1,14 @@
 # Changelog
 
-## Next
+## 0.24.0
 
+- Press a helper's face to choose its model and thinking level. Without a choice it uses the same as cx. This needs a board that lends cx's card; on an older one the face stays a picture.
+- A helper that is given more words after a pause or an end goes on with the model and level that hold then. Until now it kept those of its first start.
+- A helper whose chosen model is no longer offered is not started. cx is told which models are offered now, moves the helper to the current one of the same series and says so.
+- Removing cx Helpers, or switching it off, stops the helpers at work. Until now they worked on, and cx's computer stayed on. An update stops nothing.
+- cx reads that you let a paused helper go on, and which helpers you added yourself.
+- A press on Continue is taken once. Now and then the helper was told twice to go on.
+- A helper whose question cx left unanswered is counted as waiting, no longer as working.
 - A helper's word on how its work goes no longer wakes cx: cx reads it at its next turn. Its end, a failure and a question wake cx as before.
 
 ## 0.23.0

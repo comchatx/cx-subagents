@@ -69,6 +69,8 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
       return box;
     },
   };
+  // cx's card for a model and a level, on a board that lends it.
+  if (who["modelCard"] !== undefined) cxBoard["modelCard"] = who["modelCard"];
   cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); await refuse.gate; if (refuse.command !== undefined) throw new Error(refuse.command); return "handled"; };
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
@@ -967,4 +969,57 @@ it("stands the cards in one, two or three columns by the board's width, across i
   expect(columns()).toEqual(["a c add-helper", "b d"]);
   p.widen(1040);
   expect(columns()).toEqual(["a d", "b add-helper", "c"]);
+});
+
+it("opens cx's card at a helper's face and keeps what is chosen as two lines of its file, none where it goes with cx", async () => {
+  const facts: Record<string, unknown>[] = [];
+  let shut: (chosen?: Record<string, unknown>) => void = () => {};
+  const modelCard = (given: Record<string, unknown>) => { facts.push(given); return new Promise((done) => { shut = done; }); };
+  const p = page([card("a-subagent-1.md", { agent: "buy-box" })], "en", true, { modelCard }, Object.fromEntries([helperFile("buy-box", "Guard", 0, T0, ["List only what changed."])]));
+  await settle();
+  const face = '#helper-buy-box [data-act="face"]', file = () => p.store.get("agent-buy-box.md")!.text, before = file();
+  expect([at(p, face).getAttribute("aria-label"), at(p, face).getAttribute("aria-expanded")]).toEqual(["Guard: Model and thinking level", "false"]);
+  press(p, face);
+  expect(at(p, face).getAttribute("aria-expanded")).toBe("true");
+  expect(facts[0]).toMatchObject({ name: "Guard", line: "Working on it", figure: "analysing" });
+  expect(facts[0]).not.toHaveProperty("model");
+  shut({ model: "balance/qwen/qwen-4", thinking: "high" });
+  await settle();
+  expect(file()).toBe(before.replace("\n---\n", '\nmodel: "balance/qwen/qwen-4"\nthinking: "high"\n---\n'));
+  expect([at(p, face).getAttribute("aria-expanded"), p.document.activeElement?.getAttribute("data-act")]).toEqual(["false", "face"]);
+  // What stands chosen is handed on; put away unchanged, nothing is written; the same as cx again, both lines go.
+  press(p, face);
+  expect(facts[1]).toMatchObject({ model: "balance/qwen/qwen-4", thinking: "high" });
+  const writes = p.asked.filter((one) => one.startsWith("write")).length;
+  shut();
+  await settle();
+  expect(p.asked.filter((one) => one.startsWith("write"))).toHaveLength(writes);
+  press(p, face);
+  shut({});
+  await settle();
+  expect(file()).toBe(before);
+  // A write refused leaves the file and says so on the card.
+  p.refuse.write = true;
+  press(p, face);
+  shut({ thinking: "low" });
+  await settle();
+  expect([file(), p.document.querySelector("#helper-buy-box .tk-bad") !== null]).toEqual([before, true]);
+});
+
+it("writes what was chosen at the new helper's face into its file, and takes no press at a face where the board lends no card or is the organization's", async () => {
+  const p = page([], "zh", true, { modelCard: async () => ({ model: "google/gemini-3.6-pro" }) });
+  await settle();
+  press(p, '[data-act="open-add"]');
+  press(p, '#add-helper [data-act="face"]');
+  await settle();
+  typed(p, "评论");
+  press(p, '[data-act="add"]');
+  await settle();
+  expect([...p.store.values()].map((one) => one.text).join("")).toMatch(/by: "seller"\nmodel: "google\/gemini-3.6-pro"\n---\n$/);
+  const files = Object.fromEntries([helperFile("buy-box", "守护", 0, T0)]);
+  for (const who of [{}, { modelCard: async () => ({}), board: "organization" }]) {
+    const other = page([card("a-subagent-1.md", { agent: "buy-box" })], "zh", true, who, files);
+    await settle();
+    expect([other.document.querySelector("#helper-buy-box .hc-face") !== null, other.document.querySelector('[data-act="face"]')]).toEqual([true, null]);
+  }
 });

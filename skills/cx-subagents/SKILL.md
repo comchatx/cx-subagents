@@ -31,7 +31,7 @@ The 帮手 tab says it in these words, and so does `helper_status`:
 ## A helper's own file
 
 - Each helper has one file on the 帮手 tab, `agent-<name>.md`, `<name>` being the helper's name.
-- This package writes its head: `kind: "agent"`, `agent`, `title` (the name the card shows, in one or both languages), `face`, `since`, and `plugin` where a plugin brought the helper.
+- This package writes its head: `kind: "agent"`, `agent`, `title` (the name the card shows, in one or both languages), `face`, `since`, `plugin` where a plugin brought the helper, and `by: "seller"` where the seller added it. `model` (`provider/id`) and `thinking` stand there where the helper is not to go with cx's own.
 - Under the head are the seller's 指令 for the helper, which it keeps itself: from the seller's words, as cx hands them on or the add card does, it writes what holds for later, and goes by it in every piece of work. They hold no leave, no condition and no step the seller did not give. A helper made for a job done once needs none.
 - A helper the seller adds on the tab starts at once on the words they typed as its 指令.
 

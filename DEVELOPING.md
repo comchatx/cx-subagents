@@ -35,12 +35,15 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
   - restyles no `.hc-*` or `.tk-*` class;
   - uses no id `said` or `whole-name`, and none that begins `helper-`, `rules-`, `list-`, `reads-`, `files-`, `view-`, `part-`, `whole-`, `tasks-`, `commands-` or `schedule-`.
 - **Tasks and commands on a card** are cx-schedule's own parts, `<cx-schedule-tasks>` and `<cx-schedule-commands>`, placed where the page reaches the tab `background-tasks`. They need cx-schedule 0.15.0: an earlier one draws a paused helper's next run, and commands that have ended.
-- **The steward** counts helpers by the widget `subagent-async`, in the shape pi-subagents gave it.
+- **The steward** counts helpers by the widget `subagent-async`, in the shape pi-subagents gave it. A helper is `queued` there while its question waits for the seller's next message, cx having come to rest without an answer.
+- **cx's card at a face** is the board's `cxBoard.modelCard`, which answers `{ model?, thinking? }`. An answer lets one write to another tab through, which the page uses for the helper's file.
 
 ## Known, and left so
 
 **Work**
 
+- A helper's word on how it goes (`progress_update`) wakes nobody and is handed over once; lost with pi, it is not told again.
+- A helper is stopped at a reload only where the seller's list held this package as the session started and holds it no more; one still at work ten seconds later goes on uncounted.
 - A `/command` sent to a helper at work is refused by pi, and the run ends `failed`.
 - An answer of cx's that lands as a pause does may not reach the helper, which reads that its question was withdrawn.
 - A pause or a stop pressed between a run's claim and its runner's first write is lost; the seller presses again.
