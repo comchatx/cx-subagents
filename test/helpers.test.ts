@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, helperDir, helperKey, pieces, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
+import { alive, helperDir, helperKey, pieces, readStatus, rootOf, runDir, runs, writeStatus } from "../extensions/helper-line.js";
 import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
 import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
 import { standing, start, tidy } from "../extensions/helper-ops.js";
@@ -13,6 +13,7 @@ import { SCHEDULE_READER } from "../extensions/board-cards.js";
 import { removeHelper } from "../extensions/remove-helper.js";
 import { DUE, DUE_STATE, notStarted, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
 
+const ROOT = resolve(import.meta.dirname, "..");
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
 const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR", "CX_PERSON_FACTS", "PI_SUBAGENT_CHILD"] as const;
 const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -78,8 +79,9 @@ function cx() {
   const fire = (name: string, event: Record<string, unknown> = {}) => { for (const handler of handlers.get(name) ?? []) handler({ type: name, ...event }, ctx); };
   fire("session_start");
   ends.push(() => fire("session_shutdown"));
+  const leave = async (reason: string): Promise<void> => { for (const handler of handlers.get("session_shutdown") ?? []) await handler({ type: "session_shutdown", reason }, ctx); };
   const call = async (name: string, params: Record<string, unknown>) => (await tools.get(name)!.execute("c1", params, undefined, undefined, ctx));
-  return { pi, says, commands, tools, sent, widget, bus, call, ctx, line, fire };
+  return { pi, says, commands, tools, sent, widget, bus, call, ctx, line, fire, leave };
 }
 
 async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15_000): Promise<T> {
@@ -303,14 +305,14 @@ it("gives a helper the seller added on the page the words of its 指令 as its f
   process.env["FAKE_PI_LOG"] = join(cwd, "fake.log");
   const one = cx();
   helperFile("resting", "Resting");
-  helperFile("helper-1", "竞品", 'press: "start"\n', "只看有变化的。\n每天一次。\n");
+  helperFile("helper-1", "竞品", 'by: "seller"\npress: "start"\n', "只看有变化的。\n每天一次。\n");
   await until(prompts, (all) => all.length === 1);
   expect(prompts()[0]).toMatch(/UTC\.\n\n只看有变化的。\n每天一次。\n\n\(The seller gave these words for 「指令」/);
   expect(prompts()[0]!.endsWith(tidy("helper-1"))).toBe(true);
   expect(readFileSync(join(TAB_DIR(), "agent-helper-1.md"), "utf8")).not.toContain("press:");
   const [told] = await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1);
-  // cx is told of it by the name on its card.
-  expect(told!.content).toMatch(/^helper-1 \(竞品\) ended: 已完成\./);
+  // cx is told of it by the name on its card, the one its tools take, and who added it.
+  expect(told!.content).toMatch(/^竞品 \(its name for your tools: helper-1; added by the seller\) ended: 已完成\./);
   await new Promise((done) => setTimeout(done, 1_200));
   expect(prompts()).toHaveLength(1);
 }, 30_000);
@@ -429,6 +431,30 @@ it("hands over once more what cx had not read as it came to rest: for the seller
   one.fire("agent_settled", { aborted: false });
   expect(how()).toEqual([]);
 });
+
+it.each([
+  ["removed", [], true], ["switched off", [{ source: ROOT, extensions: [], skills: [], prompts: [], themes: [] }], true], ["updated", [ROOT], false],
+] as const)("at a reload with the plugin %s, its helpers at work are stopped and counted no more, or go on", async (_what, packages, gone) => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }]);
+  const list = (all: readonly unknown[]): void => writeFileSync(join(cwd, "agent", "settings.json"), JSON.stringify({ packages: all }));
+  list([ROOT]);
+  const one = cx(), states: unknown[] = [];
+  one.bus.on(DUE_STATE, (said: { key?: string; state?: string }) => states.push([said.key, said.state]));
+  one.bus.emit(DUE, { version: 1, key: "k1", name: "Guard", prompt: "helper: helper\nCheck." });
+  const run = await until(() => runs(rootOf(cwd))[0], (id) => id !== undefined && status(id)["state"] === "working");
+  await until(() => one.widget.at(-1), (lines) => lines !== undefined);
+  const card = "20261201-000000-helper-subagent-a.md";
+  mkdirSync(TAB_DIR(), { recursive: true });
+  writeFileSync(join(TAB_DIR(), card), `---\nkind: "helper"\nagent: "helper"\ntitle: "x"\nface: 0\nstate: "working"\nat: "2026-12-01T00:00:00.000Z"\nrun: "${run!}"\ndir: ${JSON.stringify(runDir(rootOf(cwd), run!))}\n---\n\nx\n`);
+  list(packages);
+  await one.leave("reload");
+  expect(status(run!)["state"]).toBe(gone ? "stopped" : "working");
+  expect(one.widget.at(-1) === undefined).toBe(gone);
+  expect(readFileSync(join(TAB_DIR(), card), "utf8")).toContain(gone ? 'state: "stopped"' : 'state: "working"');
+  expect(states.at(-1)).toEqual(["k1", gone ? "stopped" : "running"]);
+  // Nothing is told to a cx that is loading anew.
+  expect(one.sent).toEqual([]);
+}, 30_000);
 
 it("starts no helper of a removed plugin's, by the mark in its own file once the plugin's files are gone, and lists it no more", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ say: "checked" }]);

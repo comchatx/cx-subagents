@@ -830,14 +830,14 @@ it("adds a helper from its last line: a file no helper has the name of, the next
   const added = (title: string) => [...p.store].map(([file, one]) => [file, one.text] as const).find(([, text]) => text.includes(`title: "${title}"`))!;
   const [file, text] = added("评论"), name = /^agent-(helper-[a-z0-9]+)\.md$/.exec(file)![1]!;
   expect(p.asked).toContain(`write ${file} at 0`);
-  expect(text.replace(name, "NAME")).toMatch(/^---\nkind: "agent"\nagent: "NAME"\ntitle: "评论"\nface: 7\nsince: "[^"]+"\npress: "start"\n---\n每天看差评。\n只列新的。\n$/);
+  expect(text.replace(name, "NAME")).toMatch(/^---\nkind: "agent"\nagent: "NAME"\ntitle: "评论"\nface: 7\nsince: "[^"]+"\nby: "seller"\npress: "start"\n---\n每天看差评。\n只列新的。\n$/);
   expect([helperCards(p.document).at(-1), p.document.activeElement?.closest(".hc-helper")?.id, await said(p)]).toEqual([["评论", null, [], null], `helper-${name}`, "已添加帮手"]);
   // With nothing typed in 指令 there is no press, and nothing starts.
   press(p, '[data-act="open-add"]');
   typed(p, "广告");
   key(p, add(p).querySelector('[data-act="new-rules"]') as never, "Enter", { ctrlKey: true });
   await settle();
-  expect(added("广告")[1]).toMatch(/face: 8\nsince: "[^"]+"\n---\n$/);
+  expect(added("广告")[1]).toMatch(/face: 8\nsince: "[^"]+"\nby: "seller"\n---\n$/);
 });
 
 it("gives a new helper a name no helper before it had, so a deleted one's task on the organization's board reaches nobody", async () => {

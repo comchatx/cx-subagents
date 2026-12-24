@@ -109,6 +109,15 @@ export const SCHEDULE_TAB = "background-tasks";
 /** A helper as cx reads it: the name its tools take, and beside it the name the seller reads on its card, where that is another. */
 export const called = (agent: string, title: string | undefined): string => (title === undefined || title === agent ? agent : `${agent} (${title})`);
 
+/** A helper as a notice to cx names it: the name on its card, which the seller knows it by, then the one cx's tools take, and who added it where that was the seller. */
+export function noticed(tab: string, agent: string): string {
+  const title = helpersIn(tab).get(agent)?.title.zh ?? agent;
+  let head = "";
+  try { head = readFileSync(join(tab, `agent-${agent}.md`), "utf8").split(/^---\r?$/m)[1] ?? ""; } catch { /* no file: cx gave it a name alone */ }
+  const beside = [...(title === agent ? [] : [`its name for your tools: ${agent}`]), ...(/^by: "seller"\r?$/m.test(head) ? ["added by the seller"] : [])];
+  return beside.length === 0 ? title : `${title} (${beside.join("; ")})`;
+}
+
 /**
  * The helpers whose file says `press: "start"`: one the seller added on the page, with the words typed as its 指令. Each comes with those
  * words and with `letGo`, which writes the file again without that line, so they are handed over once.

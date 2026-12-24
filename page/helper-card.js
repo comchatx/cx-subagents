@@ -1027,7 +1027,7 @@
       const { name, rules, key } = fresh, title = name.value.trim();
       if (title === "" || isAdding) return;
       const agent = freshName(), file = `agent-${agent}.md`, words = rules.value.trim();
-      const facts = { kind: "agent", agent, title, face: nextFace(), since: new Date().toISOString(), ...(words === "" ? {} : { press: "start" }) };
+      const facts = { kind: "agent", agent, title, face: nextFace(), since: new Date().toISOString(), by: "seller", ...(words === "" ? {} : { press: "start" }) };
       const text = `---\n${Object.entries(facts).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n${words === "" ? "" : `${words}\n`}`;
       isAdding = true;
       pressedAgain(ADD);

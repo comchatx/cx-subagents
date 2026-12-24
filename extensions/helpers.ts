@@ -2,13 +2,14 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { isAbsolute, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { firstLine, newHelper, personDir, TAB } from "./board-cards.js";
-import { called, helpersIn, toStart } from "./helper-files.js";
+import { endUnheard, firstLine, newHelper, personDir, TAB } from "./board-cards.js";
+import { called, helpersIn, noticed, toStart } from "./helper-files.js";
 import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
 import { helperNames, message, openAsk, pause, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
-import { ownerOf, QUESTION } from "./helper-runs.js";
-import { removeHelper } from "./remove-helper.js";
+import { folderOf, ownerOf, QUESTION } from "./helper-runs.js";
+import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
+import { selfListed } from "./agents.js";
 import { watchRuns, type Status } from "./run-watch.js";
 
 /** The process a helper's own pi runs in, as the runner marks it: nothing of this package's runs there but what the helper loads itself. */
@@ -101,6 +102,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const owner = (): string => (cwd === undefined ? "" : ownerOf(cwd));
   /** A helper as cx is told of it, with the name on its card: the seller knows it by no other. */
   const shown = (agent: string): string => { const person = cwd === undefined ? undefined : personDir(cwd); return called(agent, person === undefined ? undefined : helpersIn(join(person, TAB)).get(agent)?.title.zh); };
+  /** The same helper in a notice, which may be the first cx hears of it. */
+  const notice = (agent: string): string => { const person = cwd === undefined ? undefined : personDir(cwd); return person === undefined ? agent : noticed(join(person, TAB), agent); };
   /** A start that throws, on a full disk say, is one that did not start, so whoever asked for it is told. */
   const begin = (asked: Asked): Done => { try { return start(asked); } catch (error) { return { ok: false, words: error instanceof Error ? error.message : String(error) }; } };
   const atWork = new Set<string>();
@@ -146,7 +149,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       const shape = ask["reason"] === "interview_request"
         ? `\nIt asks for a structured answer: reply with JSON, optionally in a \`\`\`json fence, matching this interview.${ask["interview"] === undefined ? "" : `\n${JSON.stringify(ask["interview"], null, 2)}`}`
         : "";
-      tell(mark, QUESTION, `${shown(agent)} ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message.` : ""}`, { run, reason: ask["reason"] });
+      tell(mark, QUESTION, `${notice(agent)} ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message.` : ""}`, { run, reason: ask["reason"] });
     }
   };
 
@@ -167,9 +170,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
     const quiet = now.silent === true && items(join(dir, "pieces")).every((one: { key?: unknown }) => typeof one.key === "string");
-    if (told !== undefined && !quiet) tell(join(dir, told), END, endWords(now, dir, shown(now.agent ?? GENERAL)), { run, state });
+    if (told !== undefined && !quiet) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
     if (now.open?.since !== undefined) {
-      tell(join(dir, `open-${now.open.since}`), OPEN, `${shown(now.agent ?? GENERAL)} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
+      tell(join(dir, `open-${now.open.since}`), OPEN, `${notice(now.agent ?? GENERAL)} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }
   });
   /** The words a seller gave a helper they added are its first work. Refused, which nothing about a new helper brings but a full disk, they stand in its 指令 and it rests. */
@@ -194,7 +197,20 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   // A run a stop of the computer cut is marked off before anything reads it, so every reader takes it as ended.
   pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd), ownerOf(ctx.cwd)); watcher.look(); });
   pi.on("model_select", (_event, ctx) => { seen(ctx); });
-  pi.on("session_shutdown", () => { watcher.stop(); clearInterval(questions); });
+  /** Whether the seller's list held this package as the session started: one pi loads from no list is never taken for removed. */
+  let listed = false;
+  pi.on("session_start", (_event, ctx) => { listed = selfListed(ctx.cwd); });
+  pi.on("session_shutdown", async ({ reason }) => {
+    watcher.stop();
+    clearInterval(questions);
+    // Removed or switched off, nobody would be left to stop the helpers, hear their ends or take back the count, which keeps the computer on. An update keeps the package on the list.
+    if (reason !== "reload" || !listed || cwd === undefined || selfListed(cwd)) return;
+    for (const run of await stopAll(cwd)) for (const key of keysOf(runDir(rootOf(cwd), run)).keys()) report(key, String(readStatus(runDir(rootOf(cwd), run))?.agent), "stopped", Date.now());
+    const person = personDir(cwd);
+    if (person !== undefined) endUnheard(person, { folder: folderOf });
+    atWork.clear();
+    count();
+  });
 
   const asked = (ctx: ExtensionContext, agent: string, task: string, fork: boolean): Asked => ({
     cwd: ctx.cwd, agent, task, owner: ownerOf(ctx.cwd), cli: options.cli, makes: true,
