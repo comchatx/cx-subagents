@@ -107,6 +107,22 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   /** A start that throws, on a full disk say, is one that did not start, so whoever asked for it is told. */
   const begin = (asked: Asked): Done => { try { return start(asked); } catch (error) { return { ok: false, words: error instanceof Error ? error.message : String(error) }; } };
   const atWork = new Set<string>();
+  /** Whether cx's turn is over and nothing handed to it starts another. */
+  let atRest = true;
+  let counted = "";
+  /** Whether a run's question waits for the seller's next message: cx was handed it and came to rest without an answer. */
+  const waits = (run: string): boolean => {
+    if (!atRest || cwd === undefined) return false;
+    const dir = runDir(rootOf(cwd), run), ask = openAsk(dir), mark = join(dir, "asks", `${ask?.n}.told`);
+    return ask !== undefined && (handed.has(mark) || existsSync(mark));
+  };
+  /** The steward's count, said where it changed: a helper that waits so is `queued`, any other at work. */
+  const count = (): void => {
+    const line = widgetLine([...atWork].map((run) => (waits(run) ? "queued" : "running")));
+    if (counted === String(line)) return;
+    counted = String(line);
+    ui?.setWidget(WIDGET, line);
+  };
   const keyed = new Map<string, string>();
 
   /** What pi was handed and the conversation does not hold yet, by its marker's path or, with no run of its own, a word; `again`, handed over twice. */
@@ -114,7 +130,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const tell = (mark: string, customType: string, content: string, details: Record<string, unknown>, deliverAs: "steer" | "followUp" = "steer"): void => {
     if (handed.has(mark) || existsSync(mark)) return;
     const wakes = details["reason"] !== "progress_update";
-    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: wakes, deliverAs: how }); };
+    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: wakes, deliverAs: how }); if (wakes && how !== "nextTurn") atRest = false; };
     // A helper's word on how it goes starts no turn. pi names no such message back, so it is told as it is handed over, once: lost there, it is not told again.
     if (!wakes) { if (once(mark)) send(deliverAs); return; }
     handed.set(mark, { send, again: false });
@@ -125,15 +141,17 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (typeof mark === "string" && handed.delete(mark) && isAbsolute(mark)) once(mark);
   });
   // A Stop and a message taken back empty pi's line, these with it, and name none. After a Stop cx stays at rest: they wait for the seller's next message.
+  pi.on("agent_start", () => { atRest = false; count(); });
   pi.on("agent_settled", ({ aborted }) => {
+    atRest = true;
     for (const one of handed.values()) if (!one.again) { one.again = true; one.send(aborted ? "nextTurn" : "steer"); }
+    count();
   });
   const report = (key: string, agent: string, state: RunState["state"], at: number, started?: number): void => {
     const said = { version: 1, key, agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState;
     pi.events.emit(RUN_STATE, said);
     pi.events.emit(DUE_STATE, { ...said, by: agent });
   };
-  const count = (): void => { ui?.setWidget(WIDGET, widgetLine([...atWork].map(() => "running"))); };
 
   /** Each question a run asks, told once. */
   const asks = (run: string, dir: string, agent: string): void => {
@@ -191,6 +209,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       const dir = runDir(root, run);
       if (existsSync(join(dir, "asks"))) asks(run, dir, String(readJob(dir)?.agent ?? GENERAL));
     }
+    // An answer changes no run's status, so the watcher does not hear it.
+    count();
   }, 1_000);
   questions.unref();
 

@@ -240,6 +240,46 @@ it("a helper's word on how it goes wakes nobody and stands once, before the end,
   expect(one.sent.map((sent) => [sent.content.split("\n")[1], sent.wakes])).toEqual([["Half way", false], ["With shipping?", true], ["What it returned:", true]]);
 }, 30_000);
 
+it("counts a helper as waiting only while cx is at rest and has left its question unanswered", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }]);
+  const one = cx();
+  const run = String((await one.call("helper_start", { agent: "helper", task: "Titles" })).details["run"]), asks = join(runDir(rootOf(cwd), run), "asks");
+  const now = (state: "running" | "queued") => until(() => String(one.widget.at(-1)), (line) => line === String(widgetLine([state])));
+  await until(() => status(run)["state"], (state) => state === "working");
+  await now("running");
+  // The question wakes cx, so no message of the seller's is needed yet.
+  mkdirSync(asks, { recursive: true });
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  await until(() => one.sent, (list) => list.length === 1);
+  one.fire("agent_start");
+  expect(String(one.widget.at(-1))).toBe(String(widgetLine(["running"])));
+  // cx ends its turn without an answer, or the seller stops it.
+  one.fire("agent_settled", { aborted: false });
+  await now("queued");
+  one.fire("agent_start");
+  await now("running");
+  one.fire("agent_settled", { aborted: true });
+  await now("queued");
+  writeFileSync(join(asks, "1.answer.json"), JSON.stringify({ text: "Yes", at: Date.now() }));
+  await now("running");
+}, 30_000);
+
+it("keeps a helper counted at work where its question, not read before the turn ended, starts cx's next turn", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 60_000 }], say: "late" }]);
+  const one = cx();
+  one.line.reading = false;
+  const run = String((await one.call("helper_start", { agent: "helper", task: "Titles" })).details["run"]), asks = join(runDir(rootOf(cwd), run), "asks");
+  await until(() => one.widget.at(-1), (lines) => lines !== undefined);
+  await until(() => status(run)["state"], (state) => state === "working");
+  mkdirSync(asks, { recursive: true });
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  await until(() => one.sent, (list) => list.length === 1);
+  one.fire("agent_settled", { aborted: false });
+  expect(one.sent).toHaveLength(2);
+  await new Promise((done) => setTimeout(done, 1_200));
+  expect(one.widget.map(String)).not.toContain(String(widgetLine(["queued"])));
+}, 30_000);
+
 it("tells an end as the page says it, its error where it failed, and cuts a long result", () => {
   const dir = runDir(rootOf(cwd), "r1");
   mkdirSync(dir, { recursive: true });
@@ -442,7 +482,7 @@ it.each([
   one.bus.on(DUE_STATE, (said: { key?: string; state?: string }) => states.push([said.key, said.state]));
   one.bus.emit(DUE, { version: 1, key: "k1", name: "Guard", prompt: "helper: helper\nCheck." });
   const run = await until(() => runs(rootOf(cwd))[0], (id) => id !== undefined && status(id)["state"] === "working");
-  await until(() => one.widget.at(-1), (lines) => lines !== undefined);
+  await until(() => states.at(-1), (said) => said !== undefined);
   const card = "20261201-000000-helper-subagent-a.md";
   mkdirSync(TAB_DIR(), { recursive: true });
   writeFileSync(join(TAB_DIR(), card), `---\nkind: "helper"\nagent: "helper"\ntitle: "x"\nface: 0\nstate: "working"\nat: "2026-12-01T00:00:00.000Z"\nrun: "${run!}"\ndir: ${JSON.stringify(runDir(rootOf(cwd), run!))}\n---\n\nx\n`);
