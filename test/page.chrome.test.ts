@@ -105,14 +105,14 @@ it.skipIf(at === undefined)("keeps a name being typed through another card's fil
     await settle();
     expect(await seen()).toEqual({ focus: "c-subagent-3.md name", field: null, names: ["Price check", "Review summary", "Rival comparison"], writes: [] });
 
-    // Tab out of a name keeps it, as the signed page does, and the keyboard goes on to the next control, the next card's message press.
+    // Tab out of a name keeps it, as the signed page does, and the keyboard goes on to the next control, the next card's first: one that waits for cx takes no message, so its Stop.
     await pressName("c-subagent-3.md");
     await type("Tabbed");
     await browser.key("Tab");
     await settle();
     const tabbed = await seen();
     expect([tabbed.focus, tabbed.field, tabbed.names, tabbed.writes.map((one) => [one.file, title(one.text)])]).toEqual([
-      "helper-b tell", null, ["Tabbed", "Review summary", "Rival comparison"], [["c-subagent-3.md", '"Tabbed"']],
+      "helper-b stop", null, ["Tabbed", "Review summary", "Rival comparison"], [["c-subagent-3.md", '"Tabbed"']],
     ]);
 
     // A press on another name keeps the one being typed and opens the one pressed.

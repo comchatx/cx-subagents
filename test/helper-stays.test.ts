@@ -180,7 +180,11 @@ it("starts at the next session work whose record was made as the power went, and
 it("goes on at once with work that reached a stretch as it ended", async () => {
   const bodies = await model((_all, _last, n) => say(`ANSWER-${n}`));
   const first = begin("FIRST-WORK");
+  await until(() => typeof status()["pid"] === "number");
+  const runner = status()["pid"];
   await ended();
+  // The runner looks once more for late work after its end is written, and would be a third.
+  await until(() => !alive(runner));
   // As a start does that saw the helper at work a moment before it ended.
   put(runDir(root(), first), { kind: "piece", text: "LATE-WORK" });
   // Of two that send it on, one gets it: the other, whose move does not go through, starts no run with nothing in it.
