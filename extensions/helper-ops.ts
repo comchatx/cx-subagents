@@ -46,7 +46,6 @@ export const goneHelper = (agent: string, gone: Gone): string => gone.off
   : `${agent} came with ${gone.name}, which is no longer installed or is switched off.`;
 export const unknownRun = (run: string): string => `No helper is named ${run}, or it has had no work yet.`;
 const readsIt = (agent: string, before = ""): string => `${agent} is at work and reads your words after its current step.${before} Its end wakes you.`;
-export const stoppedRun = (agent: string): string => `${agent} was stopped (已停止), and what it was on does not go on. It takes new work with helper_start.`;
 
 /**
  * What goes with the words a seller gave for a helper's 指令, from the page's card or through cx: a helper asked for it once, here, keeps
@@ -176,9 +175,10 @@ export function start(asked: Asked): Done {
 }
 
 /**
- * Words to a run: cx's answer to the question it waits on; while its helper works, read after the tool it is in; once it has paused or
- * ended, the run goes on with them. A stopped run does not go on.
+ * Words to a run: cx's answer to the question it waits on; while its helper works, read after the tool it is in; once it has paused, or
+ * the computer stopped under it, the run goes on with them. Once it is over they start its helper's next run, in the same conversation.
  */
+const OVER: ReadonlySet<string> = new Set(["done", "failed", "stopped"]);
 export function message(cwd: string, run: string, text: string, rules = false, cx?: Mind): Done {
   const root = rootOf(cwd);
   const dir = runDir(root, run);
@@ -190,7 +190,6 @@ export function message(cwd: string, run: string, text: string, rules = false, c
     writeWhole(join(dir, "asks", `${ask.n}.answer.json`), JSON.stringify({ text, at: Date.now() }));
     return { ok: true, run, words: `Your answer reached ${status.agent}, which goes on.` };
   }
-  if (status.state === "stopped") return { ok: false, words: stoppedRun(String(status.agent)) };
   const agent = String(status.agent);
   const key = job.helper;
   if (key === undefined && (status.state !== "working" || cut(status, bootId()))) return { ok: false, words: `What ${agent} did before the last update does not go on. It takes new work with helper_start.` };
@@ -215,6 +214,11 @@ export function message(cwd: string, run: string, text: string, rules = false, c
   const mind = cx === undefined ? undefined : mindArgs(cwd, agent, cx);
   if (mind !== undefined && "refused" in mind) return mind.refused;
   const args = mind === undefined ? job.args : [...mind.args, ...job.args.slice(job.args.indexOf("--append-system-prompt"))];
+  // Read again: it may have ended since, and one at work that holds no helper is writing its end.
+  if (["working", ...OVER].includes(String(readStatus(dir)?.state))) {
+    const next = make(root, { ...job, args, fork: undefined, task: text, title: undefined }, String(status.owner ?? ""), (own: string) => put(own, { ...words, kind: "piece" })), now = place(root, next);
+    return { ok: true, run: now, words: now === next ? `${agent} has started on your words as a new job, 正在处理. Its end wakes you.` : readsIt(agent) };
+  }
   writeWhole(join(dir, "job.json"), JSON.stringify({ ...job, args, fork: undefined }));
   // A pause or stop pressed twice was for the stretch that ended, and would end this one as it begins.
   for (const one of items(join(dir, "inbox"))) if (one.kind === "pause" || one.kind === "stop") rmSync(join(dir, "inbox", one.name), { force: true });

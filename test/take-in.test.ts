@@ -142,8 +142,10 @@ it("on pi, takes in a board of the old layout at the reload after an update: the
   box.send({ type: "prompt", message: "/test-reload" });
   const tab = join(person, TAB);
   const until = Date.now() + 30_000;
-  while (existsSync(join(person, OLD_TAB)) && Date.now() < until) await new Promise((done) => setTimeout(done, 100));
-  const cards = readdirSync(tab).filter((name) => !name.startsWith(".")).sort().map((name) => readCard(name, readFileSync(join(tab, name), "utf8")));
+  const read = () => (existsSync(tab) ? readdirSync(tab) : []).filter((name) => !name.startsWith(".")).sort().map((name) => readCard(name, readFileSync(join(tab, name), "utf8")));
+  // The cards' paths are written after the old folder is gone.
+  while ((existsSync(join(person, OLD_TAB)) || read().some((one) => one?.files?.some((path) => path.startsWith(`${OLD_TAB}/`)))) && Date.now() < until) await new Promise((done) => setTimeout(done, 100));
+  const cards = read();
   expect([existsSync(join(person, OLD_TAB)), existsSync(join(tenant, OLD_TAB)), readFileSync(join(tenant, TAB, PERSON, "20261103-091500", "rivals.md"), "utf8")]).toEqual([false, false, "R"]);
   expect(cards.map((one) => [one?.name, one?.state, one?.files])).toEqual([["Rivals", "done", [`${TAB}/${PERSON}/20261103-091500/rivals.md`]], ["Titles", "failed", undefined]]);
 }, 60_000);

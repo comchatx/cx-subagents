@@ -83,12 +83,11 @@ it.each([
   expect(status()["result"] === undefined ? undefined : result()).toBe(kept);
 }, 90_000);
 
-it("does not name an earlier start's result as that of a job that went on and said nothing", async () => {
+it("names no result for a job that said nothing, where the one before it had one", async () => {
   await job([say("First answer."), say("")]);
   await ended();
   expect(status()["result"]).toBe("result.md");
-  message(cwd, run, "Go on.");
-  await until(() => status()["endedAt"] === undefined);
+  run = (message(cwd, run, "Go on.") as { run: string }).run;
   await ended();
   expect(status()).toMatchObject({ state: "done" });
   expect(status()).not.toHaveProperty("result");

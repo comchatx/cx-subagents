@@ -46,12 +46,15 @@ export function watchRuns(root: () => string | undefined, owner: () => string, c
   const over = new Set<string>();
   let watcher: FSWatcher | undefined;
   let watched: string | undefined;
+  /** Whether these runs were looked at before: one first seen later was made since, and its start is handed on even where it has ended. */
+  let known = false;
   const look = (whole = false): void => {
     const at = root();
     if (at === undefined) return;
     if (watched !== at) {
       watcher?.close();
       watched = at;
+      known = false;
       try { mkdirSync(join(at, "runs"), { recursive: true }); watcher = watch(join(at, "runs"), () => look()); watcher.on("error", () => { watcher?.close(); watcher = undefined; }); } catch { watcher = undefined; }
     }
     const changed: { readonly run: string; readonly dir: string; readonly now: Status; readonly before: Status | undefined }[] = [];
@@ -64,10 +67,11 @@ export function watchRuns(root: () => string | undefined, owner: () => string, c
       if (now === undefined || (now.owner ?? "") !== owner()) continue;
       const said = JSON.stringify(now);
       if (seen.get(run) === said) continue;
-      changed.push({ run, dir, now, before: last.get(run) });
+      changed.push({ run, dir, now, before: last.get(run) ?? (known ? { state: "queued" } : undefined) });
       seen.set(run, said);
       last.set(run, now);
     }
+    known = true;
     // Runs that ended since the last look are handed on in the order they ended, so cx is told their ends in that order.
     for (const one of changed.sort((a, b) => (a.now.endedAt ?? 0) - (b.now.endedAt ?? 0))) change(one.run, one.dir, one.now, one.before);
   };

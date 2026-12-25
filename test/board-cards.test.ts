@@ -762,6 +762,26 @@ it("puts a job that started and ended between two looks on a card named by its t
   expect(s.card(file!)).toMatchObject({ run: "run-q", name: "Quick look at the US titles", state: "done" });
 });
 
+it("puts a job no look saw before its end on one card, failed, and draws none for one that ended before the session", () => {
+  const s = session();
+  const ended = (run: string, task: string): void => {
+    const dir = folderOf(s.root, run);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "job.json"), JSON.stringify({ run, agent: "helper", task }));
+    writeStatus(dir, { run, agent: "helper", owner: basename(s.person), state: "failed", startedAt: T0 + 100, firstAt: T0 + 100, endedAt: T0 + 900 });
+  };
+  ended("run-old", "An old one");
+  s.start();
+  s.look();
+  expect(s.files()).toEqual([]);
+  ended("run-new", "Shorter, please");
+  s.look();
+  s.look();
+  const [file, ...more] = s.files();
+  expect(more).toEqual([]);
+  expect(s.card(file!)).toMatchObject({ run: "run-new", name: "Shorter, please", state: "failed" });
+});
+
 it("puts no card on the board for a job that waited and was ended before it started", () => {
   const s = session();
   s.start();

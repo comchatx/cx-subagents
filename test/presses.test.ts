@@ -113,7 +113,7 @@ it("stops a helper at the card's press, takes a remove press off a card at work,
   expect(cards(tab)).toEqual([]);
 }, 180_000);
 
-it("goes on on a finished helper's card when cx sends it more words, and tells cx whose a helper's question is and which card a seller's message means", async () => {
+it("writes a job of its own, with its own title and clock, when cx sends a finished helper more words, and tells cx whose a helper's question is and which card a seller's message means", async () => {
   let resumed = false;
   let asked = false;
   const { box, model, tab } = await boxWith((body, last) => {
@@ -139,9 +139,11 @@ it("goes on on a finished helper's card when cx sends it more words, and tells c
   const [first] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 90_000);
   await box.until(said("PARENT-ALL-DONE"), 60_000);
   // The card follows the run by its own watch, up to a second after cx is told.
-  const [last, ...more] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 10_000);
-  expect(more).toEqual([]);
-  expect(last).toMatchObject({ file: first!.file, run: first!.run, name: first!.name, face: 0, state: "done" });
+  const both = await eventually(() => cards(tab), (list) => list.length === 2 && list.every((one) => one.state === "done"), 10_000);
+  const more = both.find((one) => one.run !== first!.run)!;
+  expect(both.find((one) => one.run === first!.run)).toEqual(first);
+  expect(more).toMatchObject({ agent: first!.agent, name: "MORE-WORK: the German store too", face: 0, state: "done" });
+  expect(more.at!).toBeGreaterThanOrEqual(first!.ended!);
   expect(model.asked.some((one) => one.role === "helper-more")).toBe(true);
   expect(model.asked.find((one) => one.role === "parent-asked")!.last).toContain("helper asks you, and is 等待 cx 回答:\nWhich store?");
   // As the board sends a page's message: the words, then its own mark naming the tab and the card written on.
