@@ -181,6 +181,25 @@ it("reads each helper's newest eight runs at the open, knows the older by the li
   expect(reads()).toHaveLength(21);
 });
 
+it("with cx's computer off asks for its list at most twice, and reads by itself once the board says the computer is on", async () => {
+  const later: (() => void)[] = [], real = globalThis.setTimeout;
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((done: () => void, ms?: number) => { if (ms === 3000) { later.push(done); return later.length; } return real(done, ms); }) as never);
+  try {
+    const p = page([card(runFile(T0, "buy-box", "g0"), { agent: "buy-box", name: "check", state: "done", at: T0, ended: T0 + 60_000, took: 60 })]);
+    await settle();
+    const board = (p.window as unknown as { cxBoard: { list(given?: unknown): Promise<unknown> } }).cxBoard, list = board.list.bind(board);
+    let asked = 0, why: string | undefined = "box_not_running";
+    board.list = async (given) => { asked += 1; if (why !== undefined) throw new Error(why); return list(given); };
+    /** A minute by the clock, from the board's word that files changed. */
+    const minute = async (): Promise<number> => { asked = 0; await p.hear("files"); for (let n = 0; n < 20; n++) { for (const again of later.splice(0)) again(); await settle(); } return asked; };
+    expect(await minute()).toBe(2);
+    why = "board_unreadable";
+    expect(await minute()).toBe(21);
+    why = undefined;
+    expect(await minute()).toBe(1);
+  } finally { spy.mockRestore(); }
+});
+
 it("keeps a job a board link asked for through a refused read, reads it again with the next read, and opens it", async () => {
   const hour = 3_600_000;
   const p = page(Array.from({ length: 12 }, (_, n) => card(runFile(T0 + n * hour, "buy-box", `g${n}`), { agent: "buy-box", name: `check ${n}`, state: "done", at: T0 + n * hour, ended: T0 + n * hour + 60_000, took: 60 })));

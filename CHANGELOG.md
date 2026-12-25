@@ -15,6 +15,7 @@
 - A press on Continue is taken once. Now and then the helper was told twice to go on.
 - A helper whose question cx left unanswered is counted as waiting, no longer as working.
 - A helper's word on how its work goes no longer wakes cx: cx reads it at its next turn. Its end, a failure and a question wake cx as before.
+- With cx's computer off the page no longer asks for its cards every three seconds; it reads them again once the computer comes on.
 
 ## 0.23.0
 
