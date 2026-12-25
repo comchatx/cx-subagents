@@ -21,11 +21,16 @@ export const PAGE_STATE: Readonly<Record<string, string>> = {
 
 export const unknownHelper = (agent: string, names: readonly string[]): string =>
   `No helper is named ${agent}. The helpers here: ${names.length === 0 ? "none" : names.join(", ")}.`;
-/** The helper cx means, by its name for the tools or by the one on its card, where one helper alone has that. */
-export function meant(cwd: string, said: string): { readonly agent: string; readonly title: string } {
-  const name = said.trim(), all = helpersIn(join(personDir(cwd) ?? "", TAB)), same = [...all].filter(([, one]) => one.title.zh === name || one.title.en === name);
-  const agent = !all.has(name) && same.length === 1 ? same[0]![0] : name;
-  return { agent, title: all.get(agent)?.title.zh ?? agent };
+/**
+ * The helper cx means. A name for the tools is one helper's alone, so it goes before a card's; where another card shows it too, the answer says so.
+ * A card's name stands for its helper where one card has it; where several do, cx is given their names for the tools and nothing is done.
+ */
+export function meant(cwd: string, owner: string, said: string): { readonly agent: string; readonly title: string } {
+  const name = said.trim(), all = helpersIn(join(personDir(cwd) ?? "", TAB)), known = all.has(name) || helperNames(cwd, owner).includes(name);
+  const same = [...all].flatMap(([agent, one]) => (agent !== name && (one.title.zh === name || one.title.en === name) ? [agent] : []));
+  if (!known && same.length > 1) throw new Error(`${same.length} helpers are shown as ${name}, and nothing was done. Their names for your tools: ${same.join(", ")}.`);
+  const agent = known ? name : same[0] ?? name, title = all.get(agent)?.title.zh ?? agent;
+  return { agent, title: known && same.length > 0 ? `${title} (its name for your tools: ${agent}; also shown as ${name}: ${same.join(", ")})` : title };
 }
 /** Said of a run at work that holds nothing but the words the seller added its helper with. */
 export function settingUp(dir: string): string {

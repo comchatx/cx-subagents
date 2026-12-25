@@ -371,10 +371,24 @@ it("says that a helper just added reads its instructions and has no other work, 
   expect(await said("helper_start", { agent: "标题帮手", task: "Write B0A's title." })).toBe(`标题帮手 is at work and reads this after its current step. ${before} Its end wakes you.`);
   expect(await said("helper_status", { agent: "helper-1" })).toBe("标题帮手 (its name for your tools: helper-1): 正在处理.");
   expect(await said("helper_message", { agent: "helper-1", message: "In German." })).toBe("标题帮手 is at work and reads your words after its current step. Its end wakes you.");
-  // Two helpers of one name: neither is meant by it.
-  helperFile("helper-2", "标题帮手");
-  expect(await said("helper_stop", { agent: "标题帮手" })).toContain("so nothing was stopped");
   expect(await said("helper_stop", { agent: "helper-1" })).toBe("标题帮手 stops at its next step (已停止).");
+}, 30_000);
+
+it("does nothing by a name two cards show, and tells of the other card where the name is a helper's own for the tools", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 4_000 }], say: "Done." }]);
+  const one = cx(), said = async (tool: string, params: Record<string, unknown>) => (await one.call(tool, params)).content[0]!.text;
+  helperFile("helper-1", "Scout"); helperFile("helper-2", "Scout");
+  const cards = readdirSync(TAB_DIR());
+  for (const [tool, more] of [["helper_start", { task: "Look." }], ["helper_message", { message: "Look." }], ["helper_pause", {}], ["helper_stop", {}], ["helper_status", {}]] as const) {
+    await expect(said(tool, { agent: "Scout", ...more }), tool).rejects.toThrow("2 helpers are shown as Scout, and nothing was done. Their names for your tools: helper-1, helper-2.");
+  }
+  expect([runs(rootOf(cwd)), readdirSync(TAB_DIR())]).toEqual([[], cards]);
+  // helper-1 is one helper's name for the tools and another's on its card.
+  helperFile("helper-3", "helper-1");
+  const both = "Scout (its name for your tools: helper-1; also shown as helper-1: helper-3)";
+  expect(await said("helper_start", { agent: "helper-1", task: "Look." })).toBe(`${both} has started, 正在处理. Its end wakes you.`);
+  expect(await said("helper_stop", { agent: "helper-1" })).toBe(`${both} stops at its next step (已停止).`);
+  expect(runs(rootOf(cwd)).map((run) => readStatus(runDir(rootOf(cwd), run))!.agent)).toEqual(["helper-1"]);
 }, 30_000);
 
 it("asks for the tidying where cx makes a helper or hands on words the seller wrote on a 指令, and nowhere else", async () => {

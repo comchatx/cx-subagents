@@ -260,7 +260,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     }),
     async execute(_id, params, _signal, _update, ctx) {
       seen(ctx);
-      const { agent, title } = meant(ctx.cwd, params.agent);
+      const { agent, title } = meant(ctx.cwd, ownerOf(ctx.cwd), params.agent);
       const done = begin({ ...asked(ctx, agent, params.task, params.fork === true), rules: onRules(ctx, agent) });
       const person = personDir(ctx.cwd);
       if (done.ok && done.made === true && person !== undefined) newHelper(person, agent, params.title?.replace(/\s+/g, " ").trim() || undefined);
@@ -282,7 +282,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     parameters: Type.Object({ agent: Type.String(), message: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
       seen(ctx);
-      const { agent, title } = meant(ctx.cwd, params.agent), done = message(ctx.cwd, latest(ctx.cwd, agent), params.message, onRules(ctx, agent), mindOf(pi, ctx));
+      const { agent, title } = meant(ctx.cwd, ownerOf(ctx.cwd), params.agent), done = message(ctx.cwd, latest(ctx.cwd, agent), params.message, onRules(ctx, agent), mindOf(pi, ctx));
       watcher.look();
       return reply(done.words.replace(agent, () => title), done.ok ? { run: done.run } : { refused: true });
     },
@@ -293,7 +293,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     description: "Pauses a helper at its next step; it keeps what it did and goes on with helper_message.",
     parameters: Type.Object({ agent: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
-      const { agent, title } = meant(ctx.cwd, params.agent), run = latest(ctx.cwd, agent);
+      const { agent, title } = meant(ctx.cwd, ownerOf(ctx.cwd), params.agent), run = latest(ctx.cwd, agent);
       return reply(pause(ctx.cwd, run) ? `${title} pauses at its next step (已暂停).` : `${title} is ${standing(runDir(rootOf(ctx.cwd), run)) ?? "not known"}, so nothing was paused.`);
     },
   });
@@ -303,7 +303,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     description: "Stops what a helper is on for good (已停止), with every piece of work in it; the helper stays and takes new work.",
     parameters: Type.Object({ agent: Type.String() }),
     async execute(_id, params, _signal, _update, ctx) {
-      const { agent, title } = meant(ctx.cwd, params.agent), run = latest(ctx.cwd, agent);
+      const { agent, title } = meant(ctx.cwd, ownerOf(ctx.cwd), params.agent), run = latest(ctx.cwd, agent);
       return reply(stop(ctx.cwd, run) ? `${title} stops at its next step (已停止).` : `${title} is ${standing(runDir(rootOf(ctx.cwd), run)) ?? "not known"}, so nothing was stopped.`);
     },
   });
@@ -314,7 +314,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
     async execute(_id, params, _signal, _update, ctx) {
       const root = rootOf(ctx.cwd);
-      const one = params.agent === undefined ? undefined : meant(ctx.cwd, params.agent).agent;
+      const one = params.agent === undefined ? undefined : meant(ctx.cwd, ownerOf(ctx.cwd), params.agent).agent;
       if (one !== undefined && one !== "") {
         const dir = runDir(root, latest(ctx.cwd, one));
         const said = standing(dir);
