@@ -277,9 +277,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   pi.registerTool({
     name: "helper_message",
     label: "Message a helper",
-    description: "Words to a helper: your answer to its question, words it reads after its current step while it works, or its work going on with them once it has paused or ended.",
+    description: "Words to a helper: your answer to its question, words it reads after its current step while it works, what lets a paused one go on, or, once its last job is over, a new piece of work.",
     promptGuidelines: MESSAGE_GUIDE,
-    parameters: Type.Object({ agent: Type.String(), message: Type.String() }),
+    parameters: Type.Object({ agent: Type.String(), message: Type.String({ description: "The words. For a new piece of work, the first line names it, and the work follows." }) }),
     async execute(_id, params, _signal, _update, ctx) {
       seen(ctx);
       const { agent, title } = meant(ctx.cwd, ownerOf(ctx.cwd), params.agent), done = message(ctx.cwd, latest(ctx.cwd, agent), params.message, onRules(ctx, agent), mindOf(pi, ctx));
