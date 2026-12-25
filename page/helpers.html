@@ -1078,7 +1078,7 @@
           const all = [gone.slice(0, -1).join("、"), gone.at(-1)].filter(Boolean).join("和");
           return `删除“${name}”？${all === "" ? "" : `其${all}会一并删除${has.files ? "，文件会保留" : ""}。`}此操作无法撤销。`;
         },
-        tell: "发消息", say: (name) => `给“${name}”发消息`, sayHere: "给帮手发消息", sent: "已交给 cx", give: "交给 cx",
+        tell: "发消息", say: (name) => `给“${name}”发消息`, sent: "已交给 cx", give: "交给 cx",
         step: { done: "已完成", now: "进行中", todo: "未开始", held: "已暂停", cut: "未完成" },
         empty: "cx 会在需要时添加帮手。",
         page: "帮手",
@@ -1110,7 +1110,7 @@
           const all = [gone.slice(0, -1).join(", "), gone.at(-1)].filter(Boolean).join(" and ");
           return `Delete “${name}”? ${all === "" ? "" : `Its ${all} will be deleted. ${has.files ? "Its files stay. " : ""}`}This can't be undone.`;
         },
-        tell: "Message", say: (name) => `Message “${name}”`, sayHere: "Message the helper", sent: "Sent to cx", give: "Send to cx",
+        tell: "Message", say: (name) => `Message “${name}”`, sent: "Sent to cx", give: "Send to cx",
         step: { done: "Done", now: "In progress", todo: "Not started", held: "Paused", cut: "Not finished" },
         empty: "cx adds helpers when needed.",
         page: "Helpers",
@@ -1411,7 +1411,7 @@
       const { agent } = helper;
       let box = boxes.get(agent);
       if (box === undefined) {
-        box = board.box({ placeholder: w().sayHere, control: { name: { zh: WORDS.zh.give, en: WORDS.en.give } }, send: async (words) => {
+        box = board.box({ control: { name: { zh: WORDS.zh.give, en: WORDS.en.give } }, send: async (words) => {
           const text = words.trim();
           if (text === "") return;
           // Where the board could not send now it puts the words in the chat's box instead (`drafted`): the card then says nothing went.
@@ -1428,7 +1428,6 @@
       }
       const field = box.querySelector("textarea, input");
       field?.setAttribute("aria-label", w().say(nameOf_(helper)));
-      field?.setAttribute("placeholder", w().sayHere);
       field?.setAttribute("data-act", "say");
       return box;
     }
