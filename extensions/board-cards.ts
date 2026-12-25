@@ -5,11 +5,13 @@ import { discover } from "./agents.js";
 import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, noticed, type HelperTitle } from "./helper-files.js";
 import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.js";
-import { rootOf } from "./helper-line.js";
-import { helperRuns } from "./helper-runs.js";
+import { helperDir, helperKey, rootOf } from "./helper-line.js";
+import { helperRuns, ownerOf } from "./helper-runs.js";
 import type { Runs, ToolEvent } from "./runs.js";
 import { takeIn } from "./take-in.js";
 
+/** Asked with `{ id, is }`, whose the conversation `id` is: where it is a helper's of this person, `is` is called at once with the helper's name, title and face. */
+export const WHOSE = "cx-sources:whose-conversation:v1";
 /** What a paused helper is told when the seller lets it go on: the run goes on from its session with these words. */
 export const CONTINUE_PAUSED = "Go on with your task from where you paused.";
 
@@ -529,6 +531,14 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     names.set(agent, { zh, en });
     const person = personDir(cwd);
     if (person !== undefined) nameHelper(person, agent, { zh, en });
+  });
+
+  pi.events.on(WHOSE, (data) => {
+    const { id, is } = data as { readonly id: string; readonly is: (helper: object) => void }, person = personDir(cwd);
+    if (person === undefined) return;
+    for (const [agent, { title, face }] of helpersIn(tabDir(person))) {
+      try { if (readFileSync(join(helperDir(rootOf(cwd), helperKey(agent, ownerOf(cwd))), "id"), "utf8").trim() === id) return is({ agent, title, face }); } catch { /* it has done no work yet */ }
+    }
   });
 
   pi.on("session_start", (_event, ctx) => {
