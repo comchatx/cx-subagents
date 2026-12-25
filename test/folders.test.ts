@@ -78,14 +78,12 @@ it("gives a new helper a folder of its own under the person's, which its files l
   // The seller's plugin, installed in the tree, loads in the helper started from the tree.
   expect(helper.system).toContain("SELLER-SKILL-91c");
   expect(helper.tools).toContain("seller_lookup");
-  // The same helper told more goes on on its card and finds what its first run left in its folder.
+  // The same helper told more finds in its folder what its first job left, and that job's card stays as it was.
   await box.until(said("PARENT-AGAIN-NOTED"), 120_000);
   const again = model.asked.filter((one) => one.role === "helper-again");
   expect(again.length).toBeGreaterThanOrEqual(2);
   expect(again.at(-1)!.last).toContain("FIRST-RUN-DRAFT");
-  const [only, ...more] = cards(tab);
-  expect(more).toEqual([]);
-  expect(only!.file).toBe(first!.file);
+  expect(await eventually(() => cards(tab), (list) => list.length === 2, 10_000)).toContainEqual(first);
   expect(readdirSync(join(tenant, FOLDERS, PERSON))).toEqual([folder.split("/").at(-1)]);
 }, 240_000);
 

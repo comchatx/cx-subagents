@@ -97,7 +97,7 @@ it("writes one card a run: two helpers, two files, two faces, each ended on its 
   expect(ended.map((one) => one.file).sort()).toEqual(started.map((one) => one.file).sort());
 }, 180_000);
 
-it("goes on on the same card when cx sends a run that ended more words, its face and its first start kept", async () => {
+it("writes a new job, with its own title and result, when cx sends a run that ended more words, its helper's face kept", async () => {
   const { box, tab } = await boxWith((body, last) => {
     if (firstUser(body).includes("AGAIN-TASK")) {
       if (last.includes("ALSO-UK")) return { role: "helper", answer: { parts: [{ text: "UK-DONE" }] } };
@@ -110,11 +110,11 @@ it("goes on on the same card when cx sends a run that ended more words, its face
   });
   box.prompt("Check the US store.");
   await box.until(said("PARENT-BOTH"), 120_000);
-  const [card, ...more] = await eventually(() => cards(tab), (list) => list[0]?.state === "done", 10_000);
-  expect(more).toEqual([]);
-  expect(readdirSync(join(box.home, "tenant", ".pi", "cx-helpers", "runs"))).toEqual([card!.run]);
-  expect(card).toMatchObject({ face: 0, name: "AGAIN-TASK: the US store", state: "done" });
-  expect(readFileSync(join(box.home, "tenant", card!.files![0]!), "utf8")).toContain("UK-DONE");
+  const both = await eventually(() => cards(tab), (list) => list.length === 2 && list.every((one) => one.state === "done"), 10_000);
+  const us = both.find((one) => one.name === "AGAIN-TASK: the US store")!, uk = both.find((one) => one !== us)!;
+  expect(readdirSync(join(box.home, "tenant", ".pi", "cx-helpers", "runs")).sort()).toEqual([us.run, uk.run].sort());
+  expect(uk).toMatchObject({ agent: us.agent, face: 0, name: "ALSO-UK: now the UK store.", state: "done" });
+  expect([us, uk].map((one) => readFileSync(join(box.home, "tenant", one.files![0]!), "utf8").trim())).toEqual(["US-DONE", "UK-DONE"]);
 }, 180_000);
 
 it("says the helper waits for cx's answer while it asks cx, and at work again once cx answers it", async () => {
