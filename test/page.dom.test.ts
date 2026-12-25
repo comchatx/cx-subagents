@@ -47,7 +47,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
     // The board's two answers: sent, or put in the chat's box where it could not send now.
     send: async (text: string, options?: { card?: string }) => { asked.push(`send ${options?.card} ${text}`); return refuse.send ? "drafted" : "sent"; },
     // The chat's message box as the board hands it: a field and its control; Enter sends the field's words, emptied once they went.
-    box: ({ placeholder, send, control }: { placeholder: string; send: (text: string) => Promise<unknown>; control?: { name?: unknown } }) => {
+    box: ({ placeholder = "", send, control }: { placeholder?: string; send: (text: string) => Promise<unknown>; control?: { name?: unknown } }) => {
       const box = window.document.createElement("div");
       box.className = "cx-box";
       const field = window.document.createElement("textarea");
@@ -601,7 +601,7 @@ it("writes to a helper in the board's own message box, sends the words to cx wit
   expect([tell().getAttribute("aria-label"), tell().getAttribute("title"), tell().getAttribute("aria-expanded")]).toEqual(["给“helper”发消息", "发消息", "false"]);
   tell().click();
   const field = p.document.querySelector(".hc-helper .cx-box textarea") as unknown as Field;
-  expect([field.getAttribute("aria-label"), field.getAttribute("placeholder"), (p.document.activeElement as unknown) === field, tell().getAttribute("aria-expanded")]).toEqual(["给“helper”发消息", "给帮手发消息", true, "true"]);
+  expect([field.getAttribute("aria-label"), field.getAttribute("placeholder"), (p.document.activeElement as unknown) === field, tell().getAttribute("aria-expanded")]).toEqual(["给“helper”发消息", "", true, "true"]);
   field.value = "加上德国站";
   // Escape closes the box and keeps the words; the box comes back with them.
   field.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -725,13 +725,13 @@ it("keeps the words typed in a card's box when the board's language changes, the
   p.document.documentElement.dataset["locale"] = "en";
   await p.hear("context");
   const after = open();
-  expect([after === first, seen(after)]).toEqual([true, ["Message the helper", "Send to cx", "加上德国站"]]);
+  expect([after === first, seen(after)]).toEqual([true, ["", "Send to cx", "加上德国站"]]);
   after.querySelector("textarea")!.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Enter" }));
   await settle();
   expect(p.asked.filter((one) => one.startsWith("send"))).toEqual(["send a-subagent-1.md **@helper** 加上德国站"]);
   p.document.documentElement.dataset["locale"] = "zh";
   await p.hear("context");
-  expect(seen(open())).toEqual(["给帮手发消息", "交给 cx", ""]);
+  expect(seen(open())).toEqual(["", "交给 cx", ""]);
 });
 
 // Who shares the board, as the platform tells a page (`cxBoard.context`): an organisation of three.

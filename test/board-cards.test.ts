@@ -5,9 +5,9 @@ import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, onTestFinished } from "vitest";
 import { DUE_STATE, RUN_STATE } from "../extensions/one-job.js";
-import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardsIn, cardText, LISTS_MAX_BYTES, oldSteps, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, withArrival, withReport, type Card } from "../extensions/board-cards.js";
+import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardsIn, cardText, LISTS_MAX_BYTES, oldSteps, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, WHOSE, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
-import { put, readStatus, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
+import { claim, put, readStatus, release, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
 import { helperNames, start } from "../extensions/helper-ops.js";
 import { helperRuns } from "../extensions/helper-runs.js";
 import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";
@@ -66,15 +66,17 @@ function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) =
     runs.look();
     return { dir, event: (line: Record<string, unknown>) => appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(line)}\n`) };
   };
-  /** A run's end, as the runner writes it. */
+  const HOLD = `helper@${owner}`;
+  /** A run's end, as the runner writes it: its helper let go first. */
   const end = (id: string, state: string, at: number = clock.at, result?: string) => {
     const dir = folderOf(root, id);
+    release(root, HOLD, id);
     if (result !== undefined) writeFileSync(join(dir, "result.md"), result);
     writeStatus(dir, { state, endedAt: at, pid: null, ...(result === undefined ? {} : { result: "result.md" }) });
     runs.look();
   };
-  /** The same run going on, from its session, at `at`. */
-  const again = (id: string, at: number) => { writeStatus(folderOf(root, id), { state: "working", startedAt: at, endedAt: null, pid: process.pid }); runs.look(); };
+  /** The same run going on, from its session, at `at`: it holds its helper before its runner starts. */
+  const again = (id: string, at: number) => { claim(root, HOLD, id); writeStatus(folderOf(root, id), { state: "working", startedAt: at, endedAt: null, pid: process.pid }); runs.look(); };
   return {
     cwd, clock, person, tab, root, bus, fire, run, end, again, look: () => runs.look(),
     start: () => fire("session_start", { type: "session_start", reason: "startup" }),
@@ -502,7 +504,7 @@ it("loads as pi loads it: the default export takes pi's events, and draws nothin
   const seen: string[] = [];
   const pi = { on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI;
   boardCardsDefault(pi);
-  expect(seen.sort()).toEqual([HELPER_NAME, "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
+  expect(seen.sort()).toEqual([HELPER_NAME, WHOSE, "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
   seen.length = 0;
   process.env["PI_SUBAGENT_CHILD"] = "1";
   try { boardCardsDefault(pi); } finally { delete process.env["PI_SUBAGENT_CHILD"]; }
@@ -599,6 +601,20 @@ it("marks a helper's file with the plugin that brings it as work of its starts, 
   s.start();
   s.run("run-3", { agent: "guard" });
   expect(pluginOf(s.tab, "guard")).toBe("cx-guard");
+});
+
+it("says whose a conversation is: a helper's of this person, by its name, title and face, and nobody's else", () => {
+  const s = session();
+  s.bus.emit(HELPER_NAME, { agent: "guard", title: { zh: "守护", en: "Guard" } });
+  s.start();
+  for (const [key, id] of [["guard@acct_1", "talk-1"], ["guard@acct_2", "talk-2"]] as const) {
+    mkdirSync(join(s.root, "helpers", key), { recursive: true });
+    writeFileSync(join(s.root, "helpers", key, "id"), id);
+  }
+  const whose = (id: string): unknown => { let one: unknown; s.bus.emit(WHOSE, { id, is: (helper: unknown) => { one = helper; } }); return one; };
+  expect(whose("talk-1")).toEqual({ agent: "guard", title: { zh: "守护", en: "Guard" }, face: expect.any(Number) });
+  expect(whose("talk-2")).toBeUndefined();
+  expect(whose("cx-own")).toBeUndefined();
 });
 
 it("starts no work of a helper named by a plugin that was removed before its first work, its files still there or gone, and lists it no more", () => {
