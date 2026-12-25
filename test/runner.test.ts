@@ -1,8 +1,10 @@
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
+import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, release, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
 import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { watchRuns } from "../extensions/run-watch.js";
 
@@ -240,4 +242,33 @@ it("hands on the runs that ended between two looks in the order they ended, what
   watcher.look();
   watcher.stop();
   expect(order).toEqual(["b-sooner", "a-later"]);
+});
+
+it("reads a run that ended once, however many there are, and one that is woken as it goes on and ends", () => {
+  const read = fs.readFileSync, files: string[] = [];
+  try {
+    fs.readFileSync = ((...given: Parameters<typeof read>) => { files.push(String(given[0])); return read(...given); }) as typeof read;
+    syncBuiltinESMExports();
+    const looks = [6, 720].map((count) => {
+      const root = join(cwd, String(count)), key = "helper@acct_1", ended = Array.from({ length: count }, (_, n) => `run-${n}`);
+      for (const run of ended) { mkdirSync(runDir(root, run), { recursive: true }); writeStatus(runDir(root, run), { run, agent: "helper", owner: "acct_1", state: "done", startedAt: 1, endedAt: 2 }); }
+      const heard: string[] = [], watcher = watchRuns(() => root, () => "acct_1", (run, _dir, now, before) => { heard.push(`${run} ${before?.state} ${now.state}`); });
+      const reads = (): number => { files.length = 0; watcher.look(); return files.length; };
+      const first = reads(), then = reads();
+      heard.length = 0;
+      writeStatus(runDir(root, "run-3"), { state: "queued" });
+      claim(root, key, "run-3");
+      const woken = reads();
+      writeStatus(runDir(root, "run-3"), { state: "working", startedAt: 3 });
+      watcher.look();
+      release(root, key, "run-3");
+      writeStatus(runDir(root, "run-3"), { state: "failed", endedAt: 4 });
+      watcher.look();
+      const after = reads();
+      watcher.stop();
+      expect([first, heard]).toEqual([count, ["run-3 done queued", "run-3 queued working", "run-3 working failed"]]);
+      return { then, woken, after };
+    });
+    expect(looks).toEqual([{ then: 0, woken: 2, after: 0 }, { then: 0, woken: 2, after: 0 }]);
+  } finally { fs.readFileSync = read; syncBuiltinESMExports(); }
 });

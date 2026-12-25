@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Work that has ended is read once, no longer every second, so a computer with a long past of helpers' work has less to do at rest.
+
 ## 0.24.0
 
 - cx reads that a helper you just added is still at its Instructions and has been given no other work, so it does not take that for the work you ask for next.
