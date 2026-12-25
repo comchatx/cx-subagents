@@ -287,6 +287,48 @@ it("reads a run that ended once a minute, however many there are, and one that i
   }
 });
 
+it("hands on a run made and ended between two looks as one that was waiting, once, and one that ended before the first look as none", () => {
+  const { root, heard, seconds } = resting(2);
+  seconds(1);
+  expect(heard).toEqual(["run-0 undefined done 2", "run-1 undefined done 2"]);
+  heard.length = 0;
+  mkdirSync(runDir(root, "run-new"), { recursive: true });
+  writeStatus(runDir(root, "run-new"), { run: "run-new", agent: "helper", owner: "acct_1", state: "failed", startedAt: 3, firstAt: 3, endedAt: 4 });
+  seconds(60);
+  expect(heard).toEqual(["run-new queued failed 4"]);
+});
+
+it("starts a new run with words that come as a run lets go of its helper, its end not yet written", async () => {
+  script([{ say: "first" }]);
+  const run = started(start(asked())), dir = runDir(rootOf(cwd), run);
+  await ended(run);
+  writeStatus(dir, { state: "working", endedAt: null });
+  const before = status(run);
+  const next = message(cwd, run, "Now the UK.") as { run: string };
+  expect(next.run).not.toBe(run);
+  await ended(next.run);
+  expect(status(run)).toEqual(before);
+}, 30_000);
+
+it("starts a new run with words that found the run at work, which ended before its helper was looked for", async () => {
+  script([{ say: "first" }]);
+  const run = started(start(asked())), dir = runDir(rootOf(cwd), run), file = join(dir, "status.json");
+  await ended(run);
+  const over = readFileSync(file, "utf8"), read = fs.readFileSync;
+  writeStatus(dir, { state: "working", endedAt: null });
+  // Its end is written right after its status was first read.
+  let reads = 0;
+  fs.readFileSync = ((...given: Parameters<typeof read>) => { const said = read(...given); if (given[0] === file && ++reads === 1) writeFileSync(file, over); return said; }) as typeof read;
+  syncBuiltinESMExports();
+  undo.push(() => { fs.readFileSync = read; syncBuiltinESMExports(); });
+  const next = message(cwd, run, "Now the UK.") as { run: string };
+  undo.pop()!();
+  expect(reads).toBeGreaterThan(1);
+  expect(next.run).not.toBe(run);
+  await ended(next.run);
+  expect(readFileSync(file, "utf8")).toBe(over);
+}, 30_000);
+
 it("hands on within a minute, once, the end of a run woken and ended between two looks", () => {
   const { root, heard, seconds } = resting(6);
   seconds(1);

@@ -214,7 +214,8 @@ export function message(cwd: string, run: string, text: string, rules = false, c
   const mind = cx === undefined ? undefined : mindArgs(cwd, agent, cx);
   if (mind !== undefined && "refused" in mind) return mind.refused;
   const args = mind === undefined ? job.args : [...mind.args, ...job.args.slice(job.args.indexOf("--append-system-prompt"))];
-  if (OVER.has(String(status.state))) {
+  // Read again: it may have ended since, and one at work that holds no helper is writing its end.
+  if (["working", ...OVER].includes(String(readStatus(dir)?.state))) {
     const next = make(root, { ...job, args, fork: undefined, task: text, title: undefined }, String(status.owner ?? ""), (own: string) => put(own, { ...words, kind: "piece" })), now = place(root, next);
     return { ok: true, run: now, words: now === next ? `${agent} has started on your words as a new job, 正在处理. Its end wakes you.` : readsIt(agent) };
   }
