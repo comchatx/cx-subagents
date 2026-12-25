@@ -504,7 +504,8 @@ it("takes what arrives while the page is open: the new file in its place, the ke
 });
 
 it("keeps the keyboard on a file's box in the part of an opened stretch it is in, where the file was both written and read", async () => {
-  const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
+  // The board's own files are none the seller put there.
+  const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["board/acct-1/helpers/agent-a.md", "https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
   const p = page([one]);
   await settle();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1 });
@@ -594,6 +595,9 @@ it("writes to a helper in the board's own message box, sends the words to cx wit
   expect([p.document.querySelector(".cx-box"), p.document.querySelector(".hc-note")?.textContent, focused(p), p.document.getElementById("said")?.textContent]).toEqual([null, "已交给 cx", "tell", ""]);
   await new Promise((done) => setTimeout(done, 80));
   expect(p.document.getElementById("said")?.textContent).toBe("已交给 cx");
+  // Stopped, by cx here, the helper has nothing of it left.
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "stopped", files: ["a.csv"] }));
+  expect(p.document.querySelector(".hc-head ~ .hc-note")).toBeNull();
   tell().click();
   expect([p.document.querySelector(".hc-head ~ .hc-note"), (p.document.querySelector(".hc-helper .cx-box textarea") as unknown as Field).value]).toEqual([null, ""]);
 });

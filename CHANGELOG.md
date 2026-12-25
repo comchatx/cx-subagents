@@ -2,6 +2,9 @@
 
 ## 0.24.0
 
+- cx reads that a helper you just added is still at its Instructions and has been given no other work, so it does not take that for the work you ask for next.
+- cx knows a helper by the name on its card. Its inner name stands only where cx needs it to call the helper.
+- References leave out the board's own files. “Sent to cx” leaves a card once its helper is stopped.
 - Press a helper's face to choose its model and thinking level. Without a choice it uses the same as cx. This needs a board that lends cx's card; on an older one the face stays a picture.
 - A helper without a model of its own goes on with the model cx has that day, also after a pause or an end. Until now it kept the one of its first start.
 - Continue can be pressed once the pause has taken hold. Until now a press right after Pause could be lost.

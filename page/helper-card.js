@@ -595,8 +595,8 @@
 
     /** A page it read is an address; anything else it read is a file, by its path in cx's folder. */
     const isPage = (one) => /^https?:\/\//i.test(one);
-    /** An address no browser can read is no page, nor a file: a list leaves it out as the record is read. */
-    const isRead = (one) => !isPage(one) || URL.canParse(one);
+    /** An address no browser can read is no page, nor a file, and the board's own files are none the seller put there: a list leaves them out. */
+    const isRead = (one) => (isPage(one) ? URL.canParse(one) : !/^board\//.test(one));
     const nameIn = (path) => path.split("/").at(-1);
     /** A file's box, as the board draws a file a page names: a press shows the file on a tab of the board, which the board does itself. */
     const fileBox = (path, said = nameIn(path)) => h("button", { type: "button", class: "file-ref", dir: "auto", "data-act": "file", "data-cx-file": path, "aria-label": w().fileOpen(said) },
@@ -745,7 +745,7 @@
         one.state === "working" && mark("pause", w().pause, () => { pressOn(one, "pause", undefined, on("resume"), on("pause")); say(w().paused); }),
         // Until the package has written the pause, a press to go on would take its place in the file and be lost: the key waits, the keyboard on it.
         one.state === "paused" && mark("resume", w().resume, () => { if (cards.get(one.file)?.press !== "pause") pressOn(one, "resume", undefined, on("pause"), on("resume")); }, one.press === "pause" ? { "aria-disabled": "true", "aria-busy": "true" } : {}),
-        mark("stop", w().stop, () => { pressOn(one, "stop", undefined, on("tell"), on("stop")); say(w().stopped(clock(Date.now()))); }),
+        mark("stop", w().stop, () => { notes.delete(agent); pressOn(one, "stop", undefined, on("tell"), on("stop")); say(w().stopped(clock(Date.now()))); }),
       ];
     }
     /**
@@ -1284,6 +1284,7 @@
           try { raw = await board.read(at(listedOne.file)); } catch { missed = true; return; }
           const one = readCard(listedOne.file, raw);
           if (one === undefined || one.press === "remove") { if (had !== undefined) { cards.delete(listedOne.file); changed = true; } return; }
+          if (one.state === "stopped") notes.delete(one.agent);
           // A piece being named keeps the name its field was opened on; pieces that came meanwhile are drawn.
           const pieces = one.pieces.map((each, n) => (had !== undefined && naming.has(`${listedOne.file}#${n}`) ? had.pieces[n] ?? each : each));
           cards.set(listedOne.file, { ...one, pieces, modified: listedOne.modified });

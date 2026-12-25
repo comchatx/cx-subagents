@@ -177,7 +177,7 @@ it("lists the helpers, each with what it is doing and what it did last, makes on
   // Told where the seller's Instructions for it are, by its own name.
   expect(readFileSync(join(helperDir(rootOf(cwd), helperKey("de-ads", "acct_1")), "agent.md"), "utf8")).toContain("under the head of `helpers/agent-de-ads.md` on their board: go by them in every piece of work");
   // Known from then on, to a session that starts later too, beside the helpers a plugin or the seller brings.
-  expect(cx().tools.get("helper_start")!.promptGuidelines.at(-1)).toBe("The helpers here as this session started: de-ads (德国站广告), helper, lister.");
+  expect(cx().tools.get("helper_start")!.promptGuidelines.at(-1)).toBe("The helpers here as this session started: 德国站广告 (its name for your tools: de-ads), helper, lister.");
   expect((await one.call("helper_start", { agent: "de ads", task: "x" })).details).toEqual({ refused: true });
   expect((await one.call("helper_start", { agent: "de-ads", task: "x", fork: true })).content[0]!.text).toContain("has a conversation already");
 }, 30_000);
@@ -353,10 +353,28 @@ it("gives a helper the seller added on the page the words of its 指令 as its f
   expect(prompts()[0]!.endsWith(tidy("helper-1"))).toBe(true);
   expect(readFileSync(join(TAB_DIR(), "agent-helper-1.md"), "utf8")).not.toContain("press:");
   const [told] = await until(() => one.sent.filter((sent) => sent.customType === END), (list) => list.length === 1);
-  // cx is told of it by the name on its card, the one its tools take, and who added it.
-  expect(told!.content).toMatch(/^竞品 \(its name for your tools: helper-1; added by the seller\) ended: 已完成\./);
+  // cx is told of it by the name on its card, and who added it.
+  expect(told!.content).toMatch(/^竞品 \(added by the seller\) ended: 已完成\./);
   await new Promise((done) => setTimeout(done, 1_200));
   expect(prompts()).toHaveLength(1);
+}, 30_000);
+
+it("says that a helper just added reads its instructions and has no other work, until it is given some, and takes it by the name on its card", async () => {
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 4_000 }], say: "Done." }]);
+  const one = cx(), said = async (tool: string, params: Record<string, unknown>) => (await one.call(tool, params)).content[0]!.text;
+  helperFile("helper-1", "标题帮手", 'by: "seller"\npress: "start"\n', "只写五点。\n");
+  const reading = "It is reading the instructions the seller just wrote for it, and has been given no other work yet.";
+  await until(() => runs(rootOf(cwd)), (all) => all.length === 1);
+  expect(await said("helper_status", { agent: "标题帮手" })).toBe(`标题帮手 (its name for your tools: helper-1): 正在处理. ${reading}`);
+  expect(await said("helper_status", {})).toContain(`- 标题帮手 (its name for your tools: helper-1): 正在处理. ${reading} · “`);
+  const before = "Before these words, it was reading the instructions the seller just wrote for it and had been given no other work.";
+  expect(await said("helper_start", { agent: "标题帮手", task: "Write B0A's title." })).toBe(`标题帮手 is at work and reads this after its current step. ${before} Its end wakes you.`);
+  expect(await said("helper_status", { agent: "helper-1" })).toBe("标题帮手 (its name for your tools: helper-1): 正在处理.");
+  expect(await said("helper_message", { agent: "helper-1", message: "In German." })).toBe("标题帮手 is at work and reads your words after its current step. Its end wakes you.");
+  // Two helpers of one name: neither is meant by it.
+  helperFile("helper-2", "标题帮手");
+  expect(await said("helper_stop", { agent: "标题帮手" })).toContain("so nothing was stopped");
+  expect(await said("helper_stop", { agent: "helper-1" })).toBe("标题帮手 stops at its next step (已停止).");
 }, 30_000);
 
 it("asks for the tidying where cx makes a helper or hands on words the seller wrote on a 指令, and nowhere else", async () => {
@@ -497,7 +515,7 @@ it("starts nothing where the model a helper's file names is gone, and says to cx
   helperFile("b", "B", 'model: "openai/gpt-7"\n');
   const refused = await one.call("helper_start", { agent: "a", task: "One." });
   expect(refused.details).toEqual({ refused: true });
-  expect(refused.content[0]!.text).toBe("a was not started: balance/deepseek/deepseek-v4, the model on the `model` line of board/acct_1/helpers/agent-a.md, is not offered any more. Offered there now: balance/deepseek/deepseek-v5. Write the current one of the same series on that line, start the helper again and tell the seller in one line. Where none is of that series, tell the seller, who chooses.");
+  expect(refused.content[0]!.text).toBe("A was not started: balance/deepseek/deepseek-v4, the model on the `model` line of board/acct_1/helpers/agent-a.md, is not offered any more. Offered there now: balance/deepseek/deepseek-v5. Write the current one of the same series on that line, start the helper again and tell the seller in one line. Where none is of that series, tell the seller, who chooses.");
   expect((await one.call("helper_start", { agent: "b", task: "One." })).content[0]!.text).toContain("Nothing of openai can be used now. Tell the seller; which other model it takes is theirs to choose.");
   one.bus.emit(DUE, { version: 1, key: "k1", name: "Guard", prompt: "helper: a\nCheck the price." });
   expect(one.sent.at(-1)!.content).toMatch(/^The scheduled task “Guard” \(id k1\) did not run: a was not started: .+ is handed this time's work with helper_start:\nCheck the price\.$/);
