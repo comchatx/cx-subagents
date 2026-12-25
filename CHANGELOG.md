@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The box that opens on a helper's card no longer says "Message the helper" in it. A screen reader still reads its name.
+
 ## 0.24.0
 
 - cx reads that a helper you just added is still at its Instructions and has been given no other work, so it does not take that for the work you ask for next.
