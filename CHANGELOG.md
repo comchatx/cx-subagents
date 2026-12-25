@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Work that has ended is read once, no longer every second, so a computer with a long past of helpers' work has less to do at rest.
+- Work that has ended is read once a minute, no longer every second, so a computer with a long past of helpers' work has less to do at rest.
 
 ## 0.24.0
 

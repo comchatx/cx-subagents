@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, release, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
 import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { watchRuns } from "../extensions/run-watch.js";
@@ -14,6 +14,7 @@ const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "FAKE_PI_EXIT", "CX_HELPER_OPEN_M
 const HELPER = "helper@acct_1";
 const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 let cwd = "";
+const undo: (() => void)[] = [];
 let log = "";
 
 beforeEach(() => {
@@ -26,6 +27,7 @@ beforeEach(() => {
   process.env["FAKE_PI_LOG"] = log;
 });
 afterEach(async () => {
+  for (const one of undo.splice(0)) one();
   // Every runner a test started has ended, or is ended here, before its folder goes.
   const runs = join(rootOf(cwd), "runs");
   // A runner at work names itself in its run's status; one just started for the next job, in its helper's claim.
@@ -244,31 +246,49 @@ it("hands on the runs that ended between two looks in the order they ended, what
   expect(order).toEqual(["b-sooner", "a-later"]);
 });
 
-it("reads a run that ended once, however many there are, and one that is woken as it goes on and ends", () => {
-  const read = fs.readFileSync, files: string[] = [];
-  try {
-    fs.readFileSync = ((...given: Parameters<typeof read>) => { files.push(String(given[0])); return read(...given); }) as typeof read;
-    syncBuiltinESMExports();
-    const looks = [6, 720].map((count) => {
-      const root = join(cwd, String(count)), key = "helper@acct_1", ended = Array.from({ length: count }, (_, n) => `run-${n}`);
-      for (const run of ended) { mkdirSync(runDir(root, run), { recursive: true }); writeStatus(runDir(root, run), { run, agent: "helper", owner: "acct_1", state: "done", startedAt: 1, endedAt: 2 }); }
-      const heard: string[] = [], watcher = watchRuns(() => root, () => "acct_1", (run, _dir, now, before) => { heard.push(`${run} ${before?.state} ${now.state}`); });
-      const reads = (): number => { files.length = 0; watcher.look(); return files.length; };
-      const first = reads(), then = reads();
-      heard.length = 0;
-      writeStatus(runDir(root, "run-3"), { state: "queued" });
-      claim(root, key, "run-3");
-      const woken = reads();
-      writeStatus(runDir(root, "run-3"), { state: "working", startedAt: 3 });
-      watcher.look();
-      release(root, key, "run-3");
-      writeStatus(runDir(root, "run-3"), { state: "failed", endedAt: 4 });
-      watcher.look();
-      const after = reads();
-      watcher.stop();
-      expect([first, heard]).toEqual([count, ["run-3 done queued", "run-3 queued working", "run-3 working failed"]]);
-      return { then, woken, after };
-    });
-    expect(looks).toEqual([{ then: 0, woken: 2, after: 0 }, { then: 0, woken: 2, after: 0 }]);
-  } finally { fs.readFileSync = read; syncBuiltinESMExports(); }
+/** Runs that ended, under a watch whose looks come as `seconds` says and which hears nothing of the folders; the status files it reads, and what it hands on. */
+function resting(count: number) {
+  const root = join(cwd, String(count)), read = fs.readFileSync, files: string[] = [], heard: string[] = [];
+  for (let n = 0; n < count; n++) { mkdirSync(runDir(root, `run-${n}`), { recursive: true }); writeStatus(runDir(root, `run-${n}`), { run: `run-${n}`, agent: "helper", owner: "acct_1", state: "done", startedAt: 1, endedAt: 2 }); }
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const deaf = vi.spyOn(fs, "watch").mockReturnValue({ on: () => undefined, close: () => undefined } as never);
+  fs.readFileSync = ((...given: Parameters<typeof read>) => { files.push(String(given[0])); return read(...given); }) as typeof read;
+  syncBuiltinESMExports();
+  undo.push(() => { watcher.stop(); vi.useRealTimers(); deaf.mockRestore(); fs.readFileSync = read; syncBuiltinESMExports(); });
+  const watcher = watchRuns(() => root, () => "acct_1", (run, _dir, now, before) => { heard.push(`${run} ${before?.state} ${now.state} ${now.endedAt}`); });
+  const seconds = (n: number): number => { files.length = 0; vi.advanceTimersByTime(n * 1_000); return files.length; };
+  return { root, heard, seconds };
+}
+
+it("reads a run that ended once a minute, however many there are, and one that is woken as it goes on and ends", () => {
+  for (const count of [6, 720]) {
+    const { root, heard, seconds } = resting(count);
+    expect([seconds(1), seconds(58), seconds(1), seconds(59), seconds(5)]).toEqual([count, 0, count, 0, count]);
+    heard.length = 0;
+    writeStatus(runDir(root, "run-3"), { state: "queued", endedAt: null });
+    claim(root, HELPER, "run-3");
+    seconds(1);
+    writeStatus(runDir(root, "run-3"), { state: "working", startedAt: 3 });
+    seconds(1);
+    release(root, HELPER, "run-3");
+    writeStatus(runDir(root, "run-3"), { state: "failed", endedAt: 4 });
+    seconds(1);
+    expect([heard, seconds(50)]).toEqual([["run-3 done queued undefined", "run-3 queued working undefined", "run-3 working failed 4"], 0]);
+    undo.pop()!();
+  }
+});
+
+it("hands on within a minute, once, the end of a run woken and ended between two looks", () => {
+  const { root, heard, seconds } = resting(6);
+  seconds(1);
+  heard.length = 0;
+  writeStatus(runDir(root, "run-3"), { state: "queued", endedAt: null });
+  claim(root, HELPER, "run-3");
+  writeStatus(runDir(root, "run-3"), { state: "working", startedAt: 3 });
+  release(root, HELPER, "run-3");
+  writeStatus(runDir(root, "run-3"), { state: "failed", endedAt: 4 });
+  seconds(60);
+  expect(heard).toEqual(["run-3 done failed 4"]);
+  seconds(120);
+  expect(heard).toHaveLength(1);
 });
