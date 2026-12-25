@@ -10,4 +10,4 @@ Some things you can ask:
 
 ## What it costs
 
-Helpers use cx's model unless you choose another for them, and are paid for the way that model is. cx's computer stays on while a helper works, and that time is billed.
+Helpers use cx's model unless you choose another for them. How you pay depends on the model. cx's computer stays on while a helper works, and that time is billed.
