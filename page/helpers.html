@@ -2112,7 +2112,7 @@
       let missed;
       const own = listed.filter((one) => !one.file.includes("/"));
       inTab = new Set(own.map((one) => one.file));
-      // Another package's page draws its own helper alone: another helper's runs are neither read nor counted there.
+      // Another package's page draws its own helper alone: another helper's file and runs are neither read nor counted there.
       const runs = own.filter((one) => OURS.test(one.file)).map((one) => ({ ...one, agent: helperIn(one.file) })).filter((one) => only === undefined || one.agent === undefined || one.agent === only);
       const newest = new Map();
       for (const one of runs) if (one.agent !== undefined) { if (!newest.has(one.agent)) newest.set(one.agent, []); newest.get(one.agent).push(one); }
@@ -2123,7 +2123,7 @@
       const readNow = new Set(toRead.map((one) => one.file));
       unread.clear();
       for (const one of runs) if (!readNow.has(one.file)) unread.set(one.file, { agent: one.agent });
-      const want = new Map([...own.filter((one) => HELPER_FILE.test(one.file)), ...toRead].map((one) => [one.file, one]));
+      const want = new Map([...own.filter((one) => (only === undefined ? HELPER_FILE.test(one.file) : one.file === `agent-${only}.md`)), ...toRead].map((one) => [one.file, one]));
       let changed = false;
       for (const file of [...cards.keys()]) if (!want.has(file)) { cards.delete(file); changed = true; }
       for (const [agent, one] of [...helpers]) if (!want.has(one.file)) { helpers.delete(agent); changed = true; }
