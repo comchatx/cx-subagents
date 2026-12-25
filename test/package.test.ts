@@ -27,7 +27,7 @@ it("lists its one skill and loads its two extensions: the helpers' cards on pi's
   expect(skills.map((one) => [one.name, one.filePath])).toEqual([["cx-subagents", join(ROOT, "skills", "cx-subagents", "SKILL.md")]]);
   expect(extensions.errors).toEqual([]);
   expect(extensions.extensions.map((one) => one.resolvedPath)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "helpers.ts")]);
-  expect(extensions.extensions.map((one) => [...one.handlers.keys()].sort())).toEqual([["agent_end", "context", "session_shutdown", "session_start", "tool_call"], ["agent_settled", "message_end", "model_select", "session_shutdown", "session_start"]]);
+  expect(extensions.extensions.map((one) => [...one.handlers.keys()].sort())).toEqual([["agent_end", "context", "session_shutdown", "session_start", "tool_call"], ["agent_settled", "agent_start", "message_end", "model_select", "session_shutdown", "session_start"]]);
   expect([...extensions.extensions[1]!.tools.keys()].sort()).toEqual(["helper_message", "helper_pause", "helper_start", "helper_status", "helper_stop"]);
 });
 

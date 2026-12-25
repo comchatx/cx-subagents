@@ -50,13 +50,16 @@ const press = (tab: string, file: string, what: string): void => {
 const pressed = (tab: string, file: string): boolean => /^press: /m.test(readFileSync(join(tab, file), "utf8"));
 
 it("pauses a helper at the card's press, lets it go on on the same card, its files kept, and ends it there", async () => {
+  const read: string[] = [], helped: string[] = [];
   const { box, model, tab } = await boxWith((body, last) => {
     if (firstUser(body).includes("PAUSE-TASK")) {
+      helped.push(JSON.stringify(body.contents));
       if (last.includes(CONTINUE_PAUSED)) return { role: "helper-again", answer: tool("bash", { command: "sleep 2; echo again" }) };
       if (last.startsWith("[write]")) return { role: "helper", answer: tool("bash", { command: "sleep 30; echo never" }) };
       if (last.startsWith("[bash]")) return { role: "helper", answer: text("HELPER-DONE") };
       return { role: "helper", answer: tool("write", { path: "notes.md", content: "B0A: thin title" }) };
     }
+    read.push(JSON.stringify(body.contents));
     if (last.includes("ended:")) return { role: "parent", answer: text("PARENT-NOTED") };
     if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
     return { role: "parent", answer: { parts: [call({ task: "PAUSE-TASK: check titles" })] } };
@@ -83,6 +86,11 @@ it("pauses a helper at the card's press, lets it go on on the same card, its fil
   // Finished, the card's first file is what the run returned; paused, it had none.
   expect(done).toMatchObject({ file: first!.file, run: first!.run, files: [`.pi/cx-helpers/runs/${first!.run}/result.md`, "notes.md"] });
   expect(model.asked.some((one) => one.role === "helper-again")).toBe(true);
+  // cx reads once that the seller let the helper go on, with the end that wakes it, and the helper is told once to go on.
+  const last = (await eventually(() => read, (list) => list.at(-1)?.includes("HELPER-DONE") === true, 20_000)).at(-1)!;
+  expect(last.split("The seller let helper go on, and it is 正在处理 again.")).toHaveLength(2);
+  expect(read.slice(0, -1).filter((words) => words.includes("The seller let helper go on"))).toEqual([]);
+  expect(helped.at(-1)!.split(CONTINUE_PAUSED)).toHaveLength(2);
 }, 180_000);
 
 it("stops a helper at the card's press, takes a remove press off a card at work, and removes the card once it has ended", async () => {

@@ -4,13 +4,23 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { CX, discover, notHelper } from "./agents.js";
 import { cardsIn, personDir, SCHEDULE_READER, TAB } from "./board-cards.js";
 import { helperFile, SCHEDULE_TAB } from "./helper-files.js";
-import { alive, helperDir, helperKey, holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.js";
+import { alive, AT_WORK, helperDir, helperKey, holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.js";
 import { stop } from "./helper-ops.js";
 import { ownerOf } from "./helper-runs.js";
 import { GENERAL, namedHelper } from "./one-job.js";
 
 /** How long a helper at work is waited for once it is stopped: its runner ends its pi within three seconds. */
 const STOP_MS = 10_000;
+
+/** Stops every helper of this person's that is at work, and waits for them. Answers their runs. */
+export async function stopAll(cwd: string): Promise<readonly string[]> {
+  const root = rootOf(cwd), owner = ownerOf(cwd);
+  const own = runs(root).filter((run) => { const status = readStatus(runDir(root, run)); return (status?.owner ?? "") === owner && AT_WORK.has(status?.state); });
+  for (const run of own) stop(cwd, run);
+  const atWork = (): boolean => own.some((run) => { const status = readStatus(runDir(root, run)); return AT_WORK.has(status?.state) || alive(status?.pid); });
+  for (const end = Date.now() + STOP_MS; atWork() && Date.now() < end;) await new Promise((done) => setTimeout(done, 100));
+  return own;
+}
 
 /**
  * Removes a person's helper: what it is at work on is stopped, then its scheduled tasks go, by the scheduler's own `/cron delete`, its

@@ -69,6 +69,8 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
       return box;
     },
   };
+  // cx's card for a model and a level, on a board that lends it.
+  if (who["modelCard"] !== undefined) cxBoard["modelCard"] = who["modelCard"];
   cxBoard["command"] = async (name: string, text: string) => { called.push(`${name} ${text}`); await refuse.gate; if (refuse.command !== undefined) throw new Error(refuse.command); return "handled"; };
   const figures: { state: string }[] = [];
   Object.assign(window, { cxBoard, ...(figure ? { CxCharacter: { mount: (fig: { append(node: unknown): void }, options: { state: string }) => { figures.push(options); fig.append(window.document.createElement("svg")); } } } : {}) });
@@ -177,6 +179,28 @@ it("reads each helper's newest eight runs at the open, knows the older by the li
   expect([p.document.querySelector("#whole-name")?.textContent, p.document.querySelectorAll(".hc-runs > li").length]).toEqual(["工作记录", 12]);
   await p.seeEnd();
   expect(reads()).toHaveLength(21);
+});
+
+it("with cx's computer off asks for its list at most twice, and reads by itself once the board says the computer is on", async () => {
+  const later = new Map<unknown, () => void>(), real = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  const spies = [
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((done: () => void, ms?: number) => { if (ms !== 3000) return real(done, ms); const id = {}; later.set(id, done); return id; }) as never),
+    vi.spyOn(globalThis, "clearTimeout").mockImplementation(((id: never) => { if (!later.delete(id)) realClear(id); }) as never),
+  ];
+  try {
+    const p = page([card(runFile(T0, "buy-box", "g0"), { agent: "buy-box", name: "check", state: "done", at: T0, ended: T0 + 60_000, took: 60 })]);
+    await settle();
+    const board = (p.window as unknown as { cxBoard: { list(given?: unknown): Promise<unknown> } }).cxBoard, list = board.list.bind(board);
+    let asked = 0, why: string | undefined = "box_not_running";
+    board.list = async (given) => { asked += 1; if (why !== undefined) throw new Error(why); return list(given); };
+    /** A minute by the clock, from the board's word that files changed. */
+    const minute = async (): Promise<number> => { asked = 0; await p.hear("files"); await settle(); for (let n = 0; n < 20; n++) { const due = [...later.values()]; later.clear(); for (const again of due) again(); await settle(); } return asked; };
+    expect(await minute()).toBe(2);
+    why = "board_unreadable";
+    expect(await minute()).toBe(21);
+    why = undefined;
+    expect(await minute()).toBe(1);
+  } finally { for (const spy of spies) spy.mockRestore(); }
 });
 
 it("keeps a job a board link asked for through a refused read, reads it again with the next read, and opens it", async () => {
@@ -502,12 +526,14 @@ it("takes what arrives while the page is open: the new file in its place, the ke
 });
 
 it("keeps the keyboard on a file's box in the part of an opened stretch it is in, where the file was both written and read", async () => {
-  const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
+  const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["board/acct-1/helpers/agent-a.md", "https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
   const p = page([one]);
   await settle();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1 });
   press(p, '[data-act="jobs"]');
   press(p, '[data-act="open"]');
+  // The board's own files are none the seller put there.
+  expect(p.document.getElementById("part-reads")!.textContent).not.toContain("agent-a.md");
   (p.document.querySelector(`#part-reads [data-cx-file="reports/shared.md"]`) as unknown as { focus(): void }).focus();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1, files: ["reports/shared.md", "reports/new.md"] });
   const on = p.document.activeElement as unknown as { getAttribute(name: string): string | null; closest(selector: string): { id: string } | null };
@@ -533,9 +559,16 @@ it("offers in a helper's head what its state takes, on the whole helper, and wri
   expect([line(), focused(p)]).toEqual(["已暂停", "resume"]);
   await settle();
   expect(p.store.get(file)!.text).toMatch(/\nrun: "a-subagent-1\.md"\npress: "pause"\n---\n/);
+  // Until the pause is confirmed a press to go on would be lost, so the key waits and writes nothing.
+  const written = p.store.get(file)!.text, go = '#helper-a [data-act="resume"]';
+  expect(at(p, go).getAttribute("aria-disabled")).toBe("true");
+  press(p, go);
+  await settle();
+  expect([line(), focused(p), p.store.get(file)!.text]).toEqual(["已暂停", "resume", written]);
   // The package does it and writes the card paused, without the press; the go-on is written the same way.
   await p.change(card(file, { agent: "a", name: "竞品对比", state: "paused", at: T0 + 5 }));
-  press(p, '#helper-a [data-act="resume"]');
+  expect([at(p, go).getAttribute("aria-disabled"), focused(p)]).toEqual([null, "resume"]);
+  press(p, go);
   expect([line(), focused(p)]).toEqual(["正在处理", "pause"]);
   await settle();
   expect([pressIn(p, file), p.store.get(file)!.text.match(/^press: /gm)?.length]).toEqual(['"resume"', 1]);
@@ -585,6 +618,11 @@ it("writes to a helper in the board's own message box, sends the words to cx wit
   expect([p.document.querySelector(".cx-box"), p.document.querySelector(".hc-note")?.textContent, focused(p), p.document.getElementById("said")?.textContent]).toEqual([null, "已交给 cx", "tell", ""]);
   await new Promise((done) => setTimeout(done, 80));
   expect(p.document.getElementById("said")?.textContent).toBe("已交给 cx");
+  // It stays while the helper works, and goes as its work ends, here or by cx's stop.
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "working", files: ["a.csv", "b.csv"] }));
+  expect(p.document.querySelector(".hc-head ~ .hc-note")?.textContent).toBe("已交给 cx");
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "done", ended: T0 + 1000, files: ["a.csv", "b.csv"] }));
+  expect(p.document.querySelector(".hc-head ~ .hc-note")).toBeNull();
   tell().click();
   expect([p.document.querySelector(".hc-head ~ .hc-note"), (p.document.querySelector(".hc-helper .cx-box textarea") as unknown as Field).value]).toEqual([null, ""]);
 });
@@ -620,6 +658,7 @@ it("draws the steps at once as a press leaves them, and in the board's language"
   expect(stepsOn(p.document, "a-subagent-1.md").map(([state, words]) => [state, words])).toEqual([["done", "读取评论 (Done)"], ["now", "对比价格 (In progress)"], ["todo", "写报告 (Not started)"]]);
   (p.document.querySelector('[data-act="pause"]') as unknown as Press).click();
   expect(stepsOn(p.document, "a-subagent-1.md")[1]![0]).toBe("held");
+  await settle();
   await p.change(card("a-subagent-1.md", { state: "paused", steps: STEPS, files: ["reports/a.md"] }));
   (p.document.querySelector('[data-act="resume"]') as unknown as Press).click();
   expect(stepsOn(p.document, "a-subagent-1.md")[1]![0]).toBe("now");
@@ -830,14 +869,14 @@ it("adds a helper from its last line: a file no helper has the name of, the next
   const added = (title: string) => [...p.store].map(([file, one]) => [file, one.text] as const).find(([, text]) => text.includes(`title: "${title}"`))!;
   const [file, text] = added("评论"), name = /^agent-(helper-[a-z0-9]+)\.md$/.exec(file)![1]!;
   expect(p.asked).toContain(`write ${file} at 0`);
-  expect(text.replace(name, "NAME")).toMatch(/^---\nkind: "agent"\nagent: "NAME"\ntitle: "评论"\nface: 7\nsince: "[^"]+"\npress: "start"\n---\n每天看差评。\n只列新的。\n$/);
+  expect(text.replace(name, "NAME")).toMatch(/^---\nkind: "agent"\nagent: "NAME"\ntitle: "评论"\nface: 7\nsince: "[^"]+"\nby: "seller"\npress: "start"\n---\n每天看差评。\n只列新的。\n$/);
   expect([helperCards(p.document).at(-1), p.document.activeElement?.closest(".hc-helper")?.id, await said(p)]).toEqual([["评论", null, [], null], `helper-${name}`, "已添加帮手"]);
   // With nothing typed in 指令 there is no press, and nothing starts.
   press(p, '[data-act="open-add"]');
   typed(p, "广告");
   key(p, add(p).querySelector('[data-act="new-rules"]') as never, "Enter", { ctrlKey: true });
   await settle();
-  expect(added("广告")[1]).toMatch(/face: 8\nsince: "[^"]+"\n---\n$/);
+  expect(added("广告")[1]).toMatch(/face: 8\nsince: "[^"]+"\nby: "seller"\n---\n$/);
 });
 
 it("gives a new helper a name no helper before it had, so a deleted one's task on the organization's board reaches nobody", async () => {
@@ -967,4 +1006,57 @@ it("stands the cards in one, two or three columns by the board's width, across i
   expect(columns()).toEqual(["a c add-helper", "b d"]);
   p.widen(1040);
   expect(columns()).toEqual(["a d", "b add-helper", "c"]);
+});
+
+it("opens cx's card at a helper's face and keeps what is chosen as two lines of its file, none where it goes with cx", async () => {
+  const facts: Record<string, unknown>[] = [];
+  let shut: (chosen?: Record<string, unknown>) => void = () => {};
+  const modelCard = (given: Record<string, unknown>) => { facts.push(given); return new Promise((done) => { shut = done; }); };
+  const p = page([card("a-subagent-1.md", { agent: "buy-box" })], "en", true, { modelCard }, Object.fromEntries([helperFile("buy-box", "Guard", 0, T0, ["List only what changed."])]));
+  await settle();
+  const face = '#helper-buy-box [data-act="face"]', file = () => p.store.get("agent-buy-box.md")!.text, before = file();
+  expect([at(p, face).getAttribute("aria-label"), at(p, face).getAttribute("aria-expanded")]).toEqual(["Guard: Model and thinking level", "false"]);
+  press(p, face);
+  expect(at(p, face).getAttribute("aria-expanded")).toBe("true");
+  expect(facts[0]).toMatchObject({ name: "Guard", line: "Working on it", figure: "analysing" });
+  expect(facts[0]).not.toHaveProperty("model");
+  shut({ model: "balance/qwen/qwen-4", thinking: "high" });
+  await settle();
+  expect(file()).toBe(before.replace("\n---\n", '\nmodel: "balance/qwen/qwen-4"\nthinking: "high"\n---\n'));
+  expect([at(p, face).getAttribute("aria-expanded"), p.document.activeElement?.getAttribute("data-act")]).toEqual(["false", "face"]);
+  // What stands chosen is handed on; put away unchanged, nothing is written; the same as cx again, both lines go.
+  press(p, face);
+  expect(facts[1]).toMatchObject({ model: "balance/qwen/qwen-4", thinking: "high" });
+  const writes = p.asked.filter((one) => one.startsWith("write")).length;
+  shut();
+  await settle();
+  expect(p.asked.filter((one) => one.startsWith("write"))).toHaveLength(writes);
+  press(p, face);
+  shut({});
+  await settle();
+  expect(file()).toBe(before);
+  // A write refused leaves the file and says so on the card.
+  p.refuse.write = true;
+  press(p, face);
+  shut({ thinking: "low" });
+  await settle();
+  expect([file(), p.document.querySelector("#helper-buy-box .tk-bad") !== null]).toEqual([before, true]);
+});
+
+it("writes what was chosen at the new helper's face into its file, and takes no press at a face where the board lends no card or is the organization's", async () => {
+  const p = page([], "zh", true, { modelCard: async () => ({ model: "google/gemini-3.6-pro" }) });
+  await settle();
+  press(p, '[data-act="open-add"]');
+  press(p, '#add-helper [data-act="face"]');
+  await settle();
+  typed(p, "评论");
+  press(p, '[data-act="add"]');
+  await settle();
+  expect([...p.store.values()].map((one) => one.text).join("")).toMatch(/by: "seller"\nmodel: "google\/gemini-3.6-pro"\n---\n$/);
+  const files = Object.fromEntries([helperFile("buy-box", "守护", 0, T0)]);
+  for (const who of [{}, { modelCard: async () => ({}), board: "organization" }]) {
+    const other = page([card("a-subagent-1.md", { agent: "buy-box" })], "zh", true, who, files);
+    await settle();
+    expect([other.document.querySelector("#helper-buy-box .hc-face") !== null, other.document.querySelector('[data-act="face"]')]).toEqual([true, null]);
+  }
 });

@@ -78,6 +78,23 @@ function foldersOf(packageDir: string): string[] {
 
 type Listed = { readonly dir: string; readonly name: string | undefined; readonly on: boolean };
 
+/** The packages the seller's lists name whose files are there, user's then project's. */
+function listedIn(cwd: string, agentDir: string): Listed[] {
+  const settings = SettingsManager.create(cwd, agentDir);
+  const manager = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings });
+  return ([["user", settings.getGlobalSettings().packages], ["project", settings.getProjectSettings().packages]] as const).flatMap(([scope, entries]) => (Array.isArray(entries) ? entries : []).flatMap((entry) => {
+    const source = sourceOf(entry);
+    const dir = source === undefined ? undefined : manager.getInstalledPath(source, scope);
+    return source === undefined || dir === undefined ? [] : [{ dir, name: npmName(source), on: isOn(entry) }];
+  }));
+}
+
+/** Whether the seller's lists hold this package, on. */
+export function selfListed(cwd: string): boolean {
+  const own = fileURLToPath(new URL("..", import.meta.url));
+  return listedIn(cwd, getAgentDir()).some((one) => one.on && (one.name === "@comchatx/cx-subagents" || resolve(one.dir) === resolve(own)));
+}
+
 /**
  * The helpers this session can start, by name, and the packages that bring one but are not on. A package brings helpers only while the
  * seller's list holds it on, user's then project's, as pi loads a package only then: one removed from the list is not read though its
@@ -85,16 +102,7 @@ type Listed = { readonly dir: string; readonly name: string | undefined; readonl
  * folders of agent files; a later definition of a name wins.
  */
 export function discover(cwd: string, agentDir: string = getAgentDir()): { readonly agents: ReadonlyMap<string, Agent>; readonly gone: (name: string) => Gone | undefined } {
-  const settings = SettingsManager.create(cwd, agentDir);
-  const manager = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings });
-  const listed: Listed[] = [];
-  for (const [scope, entries] of [["user", settings.getGlobalSettings().packages], ["project", settings.getProjectSettings().packages]] as const) {
-    for (const entry of Array.isArray(entries) ? entries : []) {
-      const source = sourceOf(entry);
-      const dir = source === undefined ? undefined : manager.getInstalledPath(source, scope);
-      if (source !== undefined && dir !== undefined) listed.push({ dir, name: npmName(source), on: isOn(entry) });
-    }
-  }
+  const listed = listedIn(cwd, agentDir);
   const agents = new Map<string, Agent>();
   const on = listed.filter((one) => one.on);
   for (const one of on) for (const agent of foldersOf(one.dir).flatMap(agentsIn)) agents.set(agent.name, { ...agent, plugin: one.name ?? basename(one.dir) });

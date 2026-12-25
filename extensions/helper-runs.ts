@@ -1,9 +1,9 @@
 import { closeSync, fstatSync, openSync, readSync, watch, type FSWatcher } from "node:fs";
 import { basename, join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { personDir } from "./board-cards.js";
 import { cut, pieces, readJob, readStatus, rootOf } from "./helper-line.js";
-import { message, pause, stop } from "./helper-ops.js";
+import { message, mindOf, pause, stop } from "./helper-ops.js";
 import type { EndState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";
 import type { Folder, RunEnded, Runs, RunStarted, ToolEvent } from "./runs.js";
@@ -82,6 +82,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
   const given: Parameters<NonNullable<Runs["onPieces"]>>[0][] = [];
   const followers = new Map<string, Follower>();
   let cwd: string | undefined;
+  let session: ExtensionContext | undefined;
 
   const watcher = watchRuns(() => (cwd === undefined ? undefined : rootOf(cwd)), () => (cwd === undefined ? "" : ownerOf(cwd)), (run, dir, now, before) => {
     const job = readJob(dir) as Record<string, unknown> | undefined;
@@ -112,7 +113,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
     for (const listener of ended) listener(end);
   });
 
-  pi.on("session_start", (_event, ctx) => { cwd = ctx.cwd; watcher.look(); });
+  pi.on("session_start", (_event, ctx) => { cwd = ctx.cwd; session = ctx; watcher.look(); });
   pi.on("session_shutdown", () => { watcher.stop(); for (const one of followers.values()) one.stop(); followers.clear(); });
 
   return {
@@ -135,6 +136,11 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
     folder: folderOf,
     pause: async (run) => (cwd === undefined ? false : pause(cwd, run)),
     stop: async (run) => (cwd === undefined ? false : stop(cwd, run)),
-    resume: async (run, words) => (cwd === undefined ? false : message(cwd, run, words).ok),
+    resume: async (run, words) => {
+      if (cwd === undefined) return false;
+      const done = message(cwd, run, words, false, mindOf(pi, session));
+      if (!done.ok && done.noModel === true) pi.sendMessage({ customType: "cx-helper-again", content: `The seller let a paused helper go on. ${done.words} It is 已暂停 still, so helper_message is what starts it again.`, display: false }, { triggerTurn: true, deliverAs: "followUp" });
+      return done.ok;
+    },
   };
 }

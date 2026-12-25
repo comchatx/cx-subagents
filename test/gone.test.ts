@@ -20,7 +20,8 @@ async function world(holdMs = 60_000) {
   const box = new Box(model.url, { extension: DUE, agents: { guard: GUARD } });
   undo.push(() => box.stop());
   const root = rootOf(join(box.home, "tenant"));
-  const states = (): string[] => { try { return readdirSync(join(root, "runs")).sort().map((run) => String(readStatus(runDir(root, run))?.state)); } catch { return []; } };
+  // In the order they were asked: two asked within one second have names that sort either way.
+  const states = (): string[] => { try { return readdirSync(join(root, "runs")).map((run) => readStatus(runDir(root, run))).sort((a, b) => (a?.askedAt ?? 0) - (b?.askedAt ?? 0)).map((one) => String(one?.state)); } catch { return []; } };
   return { model, box, root, states, helperAsks: () => asks };
 }
 
@@ -79,7 +80,7 @@ it("leaves another person's work alone at pi's start and at a due time, and thei
   process.env["CX_PERSON"] = "p2";
   undo.push(() => { if (person === undefined) delete process.env["CX_PERSON"]; else process.env["CX_PERSON"] = person; });
   settle(root, "p2");
-  await expect.poll(() => readFileSync(log, "utf8").trim().split("\n").sort(), { timeout: 10_000 }).toEqual(["p2 THEIR-1", "p2 THEIR-3"]);
+  await expect.poll(() => readFileSync(log, "utf8").trim().split("\n").sort(), { timeout: 10_000 }).toEqual(["p2 THEIR-1", "p2 THEIR-2", "p2 THEIR-3"]);
   expect(readStatus(runDir(root, cutRun))?.state).toBe("off");
   expect(readStatus(runDir(root, waits))?.startedAt).toBeDefined();
   expect(readStatus(runDir(root, live))?.state).toBe("working");

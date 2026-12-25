@@ -447,7 +447,8 @@ it("draws a card from any source of runs: its start, its tools' calls, a press a
   mkdirSync(join(cwd, "board", "acct_1"), { recursive: true });
   const tab = join(cwd, "board", "acct_1", TAB);
   const handlers = new Map<string, Handler[]>();
-  const pi = { on: (name: string, handler: Handler) => { handlers.set(name, [...(handlers.get(name) ?? []), handler]); }, events: { on: () => () => undefined, emit: () => undefined } } as unknown as ExtensionAPI;
+  const pi = { on: (name: string, handler: Handler) => { handlers.set(name, [...(handlers.get(name) ?? []), handler]); }, events: { on: () => () => undefined, emit: () => undefined }, sendMessage: (message: { content: string }, how: unknown) => { told.push([message.content, how]); } } as unknown as ExtensionAPI;
+  const told: unknown[] = [];
   let start: ((run: RunStarted) => void) | undefined;
   let end: ((run: RunEnded) => void) | undefined;
   let heard: ((event: ToolEvent) => void) | undefined;
@@ -459,7 +460,7 @@ it("draws a card from any source of runs: its start, its tools' calls, a press a
     folder: () => ({ cut: false }),
     pause: async (run) => { pressed.push(`pause ${run}`); return true; },
     stop: async () => false,
-    resume: async () => false,
+    resume: async (run) => { pressed.push(`resume ${run}`); return true; },
   };
   const before = process.env["CX_PERSON_FACTS"];
   delete process.env["CX_PERSON_FACTS"];
@@ -484,8 +485,17 @@ it("draws a card from any source of runs: its start, its tools' calls, a press a
   await eventually(() => pressed, (all) => all.length > 0);
   expect(pressed).toEqual(["pause r1"]);
 
+  // 继续 is done once, looked at again before the run has started, and told to cx without a turn.
+  end!({ run: "r1", state: "paused", at: T0 + 30_000, reports: [] });
+  writeFileSync(join(tab, name), readFileSync(join(tab, name), "utf8").replace("---\n\n", "press: \"resume\"\n---\n\n"));
+  for (let look = 0; look < 2; look += 1) { for (const handler of handlers.get("session_start") ?? []) handler({ type: "session_start" }, { cwd }); await new Promise((done) => setTimeout(done, 50)); }
+  expect(pressed).toEqual(["pause r1", "resume r1"]);
+  expect(card()).toMatchObject({ state: "working", since: T0 });
+  expect(card().press).toBeUndefined();
+  expect(told).toEqual([["The seller let helper go on, and it is 正在处理 again.", { triggerTurn: false }]]);
+
   end!({ run: "r1", state: "done", at: T0 + 90_000, reports: [join(cwd, "out", "titles-report.md")] });
-  expect(card()).toMatchObject({ state: "done", took: 90, files: ["out/titles-report.md", "titles.md"] });
+  expect(card()).toMatchObject({ state: "done", took: 120, files: ["out/titles-report.md", "titles.md"] });
 });
 
 it("loads as pi loads it: the default export takes pi's events, and draws nothing in a helper's own pi", () => {

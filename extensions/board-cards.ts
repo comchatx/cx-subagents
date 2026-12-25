@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { discover } from "./agents.js";
-import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, type HelperTitle } from "./helper-files.js";
+import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, noticed, type HelperTitle } from "./helper-files.js";
 import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.js";
 import { rootOf } from "./helper-line.js";
@@ -269,6 +269,19 @@ export const newHelper = (person: string, agent: string, title: string | undefin
 /** Where cx-schedule reads its tasks and their file; loaded where 定时任务 is installed beside this package. */
 export const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
 
+/** Ends each card at work whose run ended while no session heard it, from what its folder says, as its end would have written it. Answers the cards still at work. */
+export function endUnheard(person: string, runs: Pick<Runs, "folder">, boot: string | undefined = linuxBoot(), now: number = Date.now()): readonly ReadCard[] {
+  return cardsIn(person).filter((card) => {
+    if (card.state === undefined || !AT_WORK.has(card.state) || card.dir === undefined) return false;
+    const ended = runs.folder(card.dir, boot).ended;
+    if (ended === undefined) return true;
+    const at = ended.at ?? now;
+    const took = (card.ran ?? 0) + Math.max(0, Math.round((at - (card.since ?? at)) / 1000));
+    write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took });
+    return false;
+  });
+}
+
 /** A card still at work whose run a stop of cx's computer cut is marked `off` when a session starts. */
 export function markOff(person: string, runs: Runs, boot: string | undefined = linuxBoot()): number {
   let marked = 0;
@@ -443,7 +456,16 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
         : card.press === "stop" ? atWork && runs.stop(card.run)
           : card.state === "paused" && runs.resume(card.run, CONTINUE_PAUSED);
       // Done, the run's own start or end writes the card, without the press: a pause's or a stop's end, a resume's start.
-      if (ask !== false && (await ask)) return;
+      if (ask !== false && (await ask)) {
+        if (card.press === "resume") {
+          // Written at once: the run's start comes a moment later, and a second look at the press would hand the words over again.
+          const { ended: _ended, took: _took, ...paused } = whole(card);
+          write(person, { ...paused, state: "working", since: now() });
+          // cx was told of the pause as an end; that the seller let the helper go on needs no turn of cx's.
+          pi.sendMessage({ customType: "cx-helper-again", content: `The seller let ${noticed(tabDir(person), card.agent ?? GENERAL)} go on, and it is 正在处理 again.`, display: false }, { triggerTurn: false });
+        }
+        return;
+      }
       const stands = cardsIn(person).find((one) => one.file === card.file);
       if (stands?.press !== undefined) write(person, whole(stands));
     } finally {
@@ -518,15 +540,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     try { takeInOld(cwd, person); } catch { /* what is left is taken in at the next start */ }
     const booted = boot();
     markOff(person, runs, booted);
-    for (const card of cardsIn(person)) {
-      if (card.state === undefined || !AT_WORK.has(card.state) || card.dir === undefined) continue;
-      // A run that ended while no session heard its end is ended here, from what its folder says, as its end would have written it.
-      const ended = runs.folder(card.dir, booted).ended;
-      if (ended === undefined) { follow(person, card.run, card.dir); continue; }
-      const at = ended.at ?? now();
-      const took = (card.ran ?? 0) + Math.max(0, Math.round((at - (card.since ?? at)) / 1000));
-      write(person, { ...whole(card), state: ended.state, ended: at, took, ran: took });
-    }
+    for (const card of endUnheard(person, runs, booted, now())) follow(person, card.run, card.dir!);
     mkdirSync(tabDir(person), { recursive: true });
     for (const [agent, title] of names) nameHelper(person, agent, title);
     try { tabWatch = watch(tabDir(person), () => { presses(person); tellHelpers(person); }); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
