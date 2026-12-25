@@ -182,8 +182,9 @@ it("reads each helper's newest eight runs at the open, knows the older by the li
 });
 
 it("with cx's computer off asks for its list at most twice, and reads by itself once the board says the computer is on", async () => {
-  const later: (() => void)[] = [], real = globalThis.setTimeout;
-  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((done: () => void, ms?: number) => { if (ms === 3000) { later.push(done); return later.length; } return real(done, ms); }) as never);
+  const later = new Map<unknown, () => void>(), real = globalThis.setTimeout, stop = globalThis.clearTimeout;
+  const sets = vi.spyOn(globalThis, "setTimeout").mockImplementation(((done: () => void, ms?: number) => { if (ms !== 3000) return real(done, ms); const one = {}; later.set(one, done); return one; }) as never);
+  const clears = vi.spyOn(globalThis, "clearTimeout").mockImplementation(((one: never) => { if (!later.delete(one)) stop(one); }) as never);
   try {
     const p = page([card(runFile(T0, "buy-box", "g0"), { agent: "buy-box", name: "check", state: "done", at: T0, ended: T0 + 60_000, took: 60 })]);
     await settle();
@@ -191,13 +192,13 @@ it("with cx's computer off asks for its list at most twice, and reads by itself 
     let asked = 0, why: string | undefined = "box_not_running";
     board.list = async (given) => { asked += 1; if (why !== undefined) throw new Error(why); return list(given); };
     /** A minute by the clock, from the board's word that files changed. */
-    const minute = async (): Promise<number> => { asked = 0; await p.hear("files"); for (let n = 0; n < 20; n++) { for (const again of later.splice(0)) again(); await settle(); } return asked; };
+    const minute = async (): Promise<number> => { asked = 0; await p.hear("files"); for (let n = 0; n < 20; n++) { for (const [one, again] of [...later]) { later.delete(one); again(); } await settle(); } return asked; };
     expect(await minute()).toBe(2);
     why = "board_unreadable";
     expect(await minute()).toBe(21);
     why = undefined;
     expect(await minute()).toBe(1);
-  } finally { spy.mockRestore(); }
+  } finally { sets.mockRestore(); clears.mockRestore(); }
 });
 
 it("keeps a job a board link asked for through a refused read, reads it again with the next read, and opens it", async () => {
