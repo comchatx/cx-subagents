@@ -28,21 +28,20 @@ function files(zh: boolean): [string, string][] {
     ["b-subagent-2.md", cardText(card("b-subagent-2.md", { agent: "buy-box", name: zh ? "守护 B0B" : "Guard B0B", face: 4, state: "done", at: NOW - 7_200_000, ended: NOW - 7_000_000, took: 200 }))],
     ["c-subagent-3.md", cardText(card("c-subagent-3.md", { agent: "buy-box", name: zh ? "守护 B0C" : "Guard B0C", face: 4, state: "failed", at: NOW - 9_000_000, ended: NOW - 8_900_000 }))],
     ["d-subagent-4.md", cardText(card("d-subagent-4.md", { name: zh ? "价格检查" : "Price check", state: "done", at: NOW - 3_600_000, ended: NOW - 3_500_000, took: 100 }))],
-    ["task-t1.md", head({ kind: "task", type: "schedule", id: "t1", name: zh ? "每天守护 Buy Box" : "Guard the Buy Box daily", schedule: { type: "cron", expr: "0 9 * * *" }, enabled: true, runner: "buy-box", next: new Date(NOW + 25_200_000).toISOString(), runs: [] })],
+    ["schedule-t1.md", head({ kind: "task", type: "schedule", id: "t1", name: zh ? "每天守护 Buy Box" : "Guard the Buy Box daily", schedule: { type: "cron", expr: "0 9 * * *" }, enabled: true, runner: "buy-box", next: new Date(NOW + 25_200_000).toISOString(), runs: [] })],
   ];
 }
 
-/** The board's bridge for the scene: the 帮手 tab's files, by name where the page is another package's. */
+/** The board's bridge for the scene: the 帮手 tab's files, by name where the page is another package's, and cx-schedule's tab with one task. */
 const bridge = (zh: boolean, reached: boolean | undefined): string => `<script>
 (() => {
   Date.now = () => ${NOW};
   const files = new Map(${JSON.stringify(files(zh))});
-  const own = ${JSON.stringify(reached === undefined)};
-  const name = (at) => own ? at : at.file;
+  const name = (at) => typeof at === "string" ? at : at.file;
   window.cxBoard = {
-    context: { locale: ${JSON.stringify(zh ? "zh" : "en")}${reached === true ? ', reaches: ["helpers"]' : reached === false ? ", reaches: []" : ""} },
+    context: { locale: ${JSON.stringify(zh ? "zh" : "en")}${reached === true ? ', reaches: ["helpers", "background-tasks"]' : reached === false ? ", reaches: []" : ', reaches: ["background-tasks"]'} },
     on: () => {},
-    list: async () => [...files].map(([file, text], n) => ({ file, modified: 1 + n, size: text.length })),
+    list: async (given) => [...files].filter(([file]) => file.startsWith("schedule-") === (given?.tab === "background-tasks")).map(([file, text], n) => ({ file, modified: 1 + n, size: text.length })),
     read: async (at) => files.get(name(at)),
     write: async () => ({}), command: async () => "handled", send: async () => "sent", quote: async () => {},
     box: () => { const box = document.createElement("div"); box.className = "cx-box"; box.append(document.createElement("textarea")); return box; },
@@ -79,6 +78,8 @@ type Scene = { readonly page: (locale: "zh" | "en", theme: "light" | "dark") => 
 const SCENES: Record<string, Scene> = {
   helpers: { page: helpersPage },
   "helpers-list": { page: helpersPage, press: '#helper-buy-box [data-act="jobs"]' },
+  "helpers-add": { page: helpersPage, press: '[data-act="open-add"]' },
+  "helpers-delete": { page: helpersPage, press: '#helper-helper [data-act="options"]|[data-act="remove-helper"]' },
   ...(existsSync(MODULE) ? {
     host: { page: (locale, theme) => hostPage(locale, theme, true), host: true },
     "host-list": { page: (locale, theme) => hostPage(locale, theme, true), press: '[data-act="jobs"]', host: true },

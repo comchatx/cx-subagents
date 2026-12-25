@@ -14,11 +14,12 @@ const T0 = Date.UTC(2026, 10, 19, 8, 0, 0);
 const card = (file: string, more: Partial<Card>): Card => ({ file, name: file, face: 0, state: "working", at: T0, run: file, task: "task", ...more });
 const helperFile = (agent: string, title: unknown, face: number, rules: string[] = []): [string, string] =>
   [`agent-${agent}.md`, `---\nkind: "agent"\nagent: ${JSON.stringify(agent)}\ntitle: ${JSON.stringify(title)}\nface: ${face}\nsince: ${JSON.stringify(new Date(T0 - 1).toISOString())}\n---\n${rules.map((one) => `${one}\n`).join("")}`];
-const taskCopy = (id: string, name: string, runner: string): [string, string] => [`task-${id}.md`, `---\n${Object.entries({
+/** A task's card in cx-schedule's own tab, which its part reads. */
+const task = (id: string, name: string, runner: string): [string, string] => [`schedule-${id}.md`, `---\n${Object.entries({
   kind: "task", type: "schedule", id, name, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, runner, next: T0 + 86_400_000, runs: [],
 }).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`];
 
-/** The two modules as a page of another package takes them in whole: cx-schedule's row, then the card. */
+/** The two modules as the board puts them in a page of another package: cx-schedule's, with its part, then the card's. */
 const helpersPage = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
 const ROW_START = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
 const rowModule = helpersPage.slice(helpersPage.indexOf(ROW_START) + ROW_START.length, helpersPage.indexOf("\n/* task-row.js: end */"));
@@ -26,12 +27,12 @@ const cardModule = readFileSync(join(ROOT, "page", "helper-card.js"), "utf8");
 
 /**
  * Another package's page, the Buy Box page, which requires cx Helpers: its own words around one element the card is mounted in. The
- * board's bridge is stood in for as the platform gives a page that reaches the 帮手 tab: `list({ tab })`, `read({ tab, file })`,
+ * board's bridge is stood in for as the platform gives a page that reaches the 帮手 tab and cx-schedule's: `list({ tab })`, `read({ tab, file })`,
  * `write({ tab, file }, text)`, and the `files` notice with each reached entry carrying its `tab`. The page's own tab holds nothing here.
  */
 /** `reaches` null: a board without the rule, which names none. */
 /** `by: "part"`: the page places the card as the part, the element the module defines, and calls nothing itself. */
-function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], locale: "zh" | "en" = "zh", by: "call" | "part" = "call") {
+function host(helpers: Record<string, string>, reaches: unknown = ["helpers", "background-tasks"], locale: "zh" | "en" = "zh", by: "call" | "part" = "call") {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   window.document.write('<!doctype html><html><head></head><body class="kit"><main id="host"><h1>Buy Box</h1><div id="buy"></div><p id="stores">stores</p></main></body></html>');
@@ -42,12 +43,13 @@ function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], l
   const called: string[] = [];
   /** What the board refuses next: the next `write` many writes, and one read of each file named. */
   const refuse: { writes: number; reads: Set<string>; hold?: Promise<void> } = { writes: 0, reads: new Set<string>() };
-  const named = (at: unknown): string => { const one = at as { tab?: unknown; file?: unknown }; if (one?.tab !== "helpers") throw new Error("no_reach"); return String(one.file); };
+  const TABS = ["helpers", "background-tasks"], tabOf = (file: string) => TABS[Number(file.startsWith("schedule-"))];
+  const named = (at: unknown): string => { const one = at as { tab?: unknown; file?: unknown }; if (one?.tab !== tabOf(String(one?.file))) throw new Error("no_reach"); return String(one.file); };
   const cxBoard = {
     context: { locale, ...(reaches === null ? {} : { reaches }) },
     on: (name: string, listener: (value?: unknown) => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
-    list: async (given?: { tab?: string }) => { asked.push(`list ${given?.tab}`); if (given?.tab !== "helpers") return []; return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
-    read: async (at: unknown) => { const file = named(at); asked.push(`read helpers/${file}`); if (refuse.reads.delete(file)) throw new Error("box_not_running"); const one = store.get(file); if (one === undefined) throw new Error("no_file"); return one.text; },
+    list: async (given?: { tab?: string }) => { asked.push(`list ${given?.tab}`); if (!TABS.includes(String(given?.tab))) return []; return [...store].filter(([file]) => tabOf(file) === given!.tab).map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
+    read: async (at: unknown) => { const file = named(at); asked.push(`read ${tabOf(file)}/${file}`); if (refuse.reads.delete(file)) throw new Error("box_not_running"); const one = store.get(file); if (one === undefined) throw new Error("no_file"); return one.text; },
     write: async (at: unknown, text: string) => { const file = named(at); asked.push(`write helpers/${file}`); if (refuse.hold) await refuse.hold; if (refuse.writes > 0) { refuse.writes--; throw new Error("no_press"); } const one = { text, modified: (store.get(file)?.modified ?? 0) + 1 }; store.set(file, one); return { file, modified: one.modified, size: text.length }; },
     send: async (text: string, options?: { card?: unknown; tab?: unknown }) => { asked.push(`send ${JSON.stringify(options)} ${text}`); return "sent"; },
     quote: async (given: { text: string; card?: unknown; tab?: unknown; title?: string }) => { asked.push(`quote ${JSON.stringify({ card: given.card, tab: given.tab })} ${given.title}`); },
@@ -67,7 +69,7 @@ function host(helpers: Record<string, string>, reaches: unknown = ["helpers"], l
     ? 'window.shown = window.cxHelperCard({ where: document.getElementById("buy"), agent: "buy-box", tab: "helpers" });'
     : 'const part = document.createElement("cx-subagents-helper-card"); part.setAttribute("agent", "buy-box"); document.getElementById("buy").append(part);';
   const script = `${rowModule}\n${cardModule}\n${mount}`;
-  new Function("window", "document", "CSS", "setInterval", "queueMicrotask", script)(window, window.document, window.CSS, () => 0, (run: () => void) => queueMicrotask(run));
+  new Function("window", "document", "CSS", "setInterval", "queueMicrotask", "MutationObserver", "matchMedia", script)(window, window.document, window.CSS, () => 0, (run: () => void) => queueMicrotask(run), window.MutationObserver, () => ({ matches: true, addEventListener: () => {} }));
   const hear = async (name: string, value?: unknown) => { for (const one of heard.get(name) ?? []) one(value); await settle(); };
   const where = by === "call" ? window.document.getElementById("buy")! : window.document.querySelector("#buy > cx-subagents-helper-card")!;
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
@@ -82,28 +84,30 @@ it("draws the one helper it is mounted for, read from the 帮手 tab by name, wi
     helperFile("buy-box", BUY_BOX, 4, ["每 2 小时检查一次"]), helperFile("helper", "helper", 0),
     tab(card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "working", at: T0 + 5 })),
     tab(card("c-subagent-3.md", { name: "价格检查", state: "done", at: T0, ended: T0 + 60_000, took: 60 })),
-    taskCopy("t1", "每天守护 Buy Box", "buy-box"), taskCopy("t2", "别人的", "helper"),
+    task("t1", "每天守护 Buy Box", "buy-box"), task("t2", "别人的", "helper"),
   ]));
   await settle();
   expect(p.shown).toBe(true);
   // One card, the Buy Box helper's alone; the host's own words around it stand as they were.
-  expect([...p.where.querySelectorAll(".hc-helper")].map((one) => one.querySelector(".hc-head .hc-name")?.textContent)).toEqual(["Buy Box 帮手"]);
+  expect([...p.where.querySelectorAll(".hc-helper")].map((one) => one.querySelector(".hc-top .hc-name")?.textContent)).toEqual(["Buy Box 帮手"]);
   expect([p.document.querySelector("#host > h1")?.textContent, p.document.querySelector("#stores")?.textContent]).toEqual(["Buy Box", "stores"]);
   expect([...p.where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent)).toEqual(["每天守护 Buy Box"]);
   expect(p.where.querySelector(".hc-tasks .hc-note")?.textContent).toBe("定时任务只在 cx 的电脑开机时运行，即你正在使用 cx 时，或在「cx 的电脑」卡片里把「自动关机」设为「永不」之后。");
   // Every call named the 帮手 tab: the page's own tab was never listed or read.
-  expect(p.asked.every((one) => one === "list helpers" || one.startsWith("read helpers/"))).toBe(true);
+  expect(p.asked.every((one) => /^(list|read) (helpers|background-tasks)(\/|$)/.test(one))).toBe(true);
+  // One column, whatever the page's width: the card stands in the place its page gives it.
+  expect(p.where.querySelectorAll(".hc-columns > .hc-list")).toHaveLength(0);
   p.document.documentElement.dataset["locale"] = "en";
   await p.hear("context");
-  expect([p.where.querySelector(".hc-helper .hc-name")?.textContent, p.where.querySelector(".hc-tasks .hc-note")?.textContent])
+  expect([p.where.querySelector(".hc-helper .hc-top .hc-name")?.textContent, p.where.querySelector(".hc-tasks .hc-note")?.textContent])
     .toEqual(["Buy Box helper", "Scheduled tasks run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never on cx's computer card."]);
 });
 
 it("draws the same card where the page places the part by its name, in the element, once however often the element is put back", async () => {
-  const files = Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), helperFile("helper", "helper", 0), taskCopy("t1", "每天守护 Buy Box", "buy-box")]);
-  const p = host(files, ["helpers"], "zh", "part");
+  const files = Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), helperFile("helper", "helper", 0), task("t1", "每天守护 Buy Box", "buy-box")]);
+  const p = host(files, ["helpers", "background-tasks"], "zh", "part");
   await settle();
-  expect([...p.where.querySelectorAll(".hc-helper")].map((one) => one.querySelector(".hc-head .hc-name")?.textContent)).toEqual(["Buy Box 帮手"]);
+  expect([...p.where.querySelectorAll(".hc-helper")].map((one) => one.querySelector(".hc-top .hc-name")?.textContent)).toEqual(["Buy Box 帮手"]);
   expect([...p.where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent)).toEqual(["每天守护 Buy Box"]);
   const lists = p.asked.filter((one) => one === "list helpers").length;
   // Moved within the page, the element keeps what it drew and reads nothing again.
@@ -117,17 +121,17 @@ it("presses every key of the card through the 帮手 tab: the task row's three, 
   const p = host(Object.fromEntries([
     helperFile("buy-box", BUY_BOX, 4, ["每 2 小时检查一次"]),
     tab(card("a-subagent-1.md", { agent: "buy-box", name: "守护 B0A", state: "working", at: T0 + 5 })),
-    taskCopy("t1", "每天守护 Buy Box", "buy-box"),
+    task("t1", "每天守护 Buy Box", "buy-box"),
   ]));
   await settle();
-  p.press('[data-act="tk-run"]');
+  p.press('.tk-row [data-act="run"]');
   await settle();
-  p.press('[data-act="tk-switch"]');
+  p.press('.tk-row [data-act="switch"]');
   await settle();
   expect(p.called).toEqual(["cron run t1", "cron disable t1"]);
-  p.press('[data-act="tk-delete"]');
+  p.press('.tk-row [data-act="delete"]');
   await settle();
-  p.press('[data-act="tk-delete-yes"]');
+  p.press('.tk-row [data-act="delete-yes"]');
   await settle();
   expect(p.called).toEqual(["cron run t1", "cron disable t1", "cron delete t1"]);
 
@@ -150,8 +154,6 @@ it("presses every key of the card through the 帮手 tab: the task row's three, 
   expect(p.store.get("a-subagent-1.md")?.text).toContain('press: "pause"');
   p.press('[data-act="stop"]');
   await settle();
-  p.press('[data-act="stop-yes"]');
-  await settle();
   expect(p.store.get("a-subagent-1.md")?.text).toContain('press: "stop"');
   expect(p.asked.filter((one) => one.startsWith("write"))).toEqual(["write helpers/a-subagent-1.md", "write helpers/a-subagent-1.md", "write helpers/a-subagent-1.md"]);
 
@@ -159,10 +161,10 @@ it("presses every key of the card through the 帮手 tab: the task row's three, 
   await settle();
   // The message and the quote name their card in the 帮手 tab, as the board takes a reached tab's card.
   expect(p.asked.filter((one) => one.startsWith("send") || one.startsWith("quote"))).toEqual([
-    `send {"card":"a-subagent-1.md","tab":"helpers"} **@守护 B0C** 先看 B0A`, `quote {"card":"agent-buy-box.md","tab":"helpers"} Buy Box 帮手`]);
+    `send {"card":"agent-buy-box.md","tab":"helpers"} **@Buy Box 帮手** 先看 B0A`, `quote {"card":"agent-buy-box.md","tab":"helpers"} Buy Box 帮手`]);
 });
 
-it("opens 「已完成 N 项」 and a job in place inside its mount, back to the press it came by, and removes a job from the list by the 帮手 tab", async () => {
+it("opens 「工作记录」 and a stretch in place inside its mount, back to the press it came by, and removes a job from the list by the 帮手 tab", async () => {
   const p = host(Object.fromEntries([
     helperFile("buy-box", BUY_BOX, 4),
     tab(card("a-subagent-1.md", { agent: "buy-box", name: "A", state: "done", at: T0 + 3, ended: T0 + 60_000, took: 60 })),
@@ -176,7 +178,7 @@ it("opens 「已完成 N 项」 and a job in place inside its mount, back to the
   expect(p.where.querySelector('.hc-all [data-act="back"]')?.textContent).toBe("← Buy Box 帮手");
   p.press('#b-subagent-2\\.md [data-act="open"]');
   await settle();
-  expect(p.where.querySelector(".hc-whole")?.id).toBe("b-subagent-2.md");
+  expect([p.where.querySelector(".hc-all .hc-card")?.id, p.where.querySelector('[data-act="back"]')?.textContent]).toEqual(["b-subagent-2.md", "← 工作记录"]);
   p.press('[data-act="back"]');
   await settle();
   expect((p.document.activeElement as unknown as { closest(s: string): { id: string } | null }).closest(".hc-run")?.id).toBe("b-subagent-2.md");
@@ -195,13 +197,13 @@ it("opens 「已完成 N 项」 and a job in place inside its mount, back to the
 it("reads again at the board's word that the 帮手 tab changed, and not at a change of the page's own tab", async () => {
   const p = host(Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), tab(card("a-subagent-1.md", { agent: "buy-box", name: "A", state: "working" }))]));
   await settle();
-  const lists = () => p.asked.filter((one) => one.startsWith("list")).length;
+  const lists = () => p.asked.filter((one) => one === "list helpers").length;
   const before = lists();
   await p.hear("files", { files: [{ file: "stores.md", modified: 9 }] });
   expect(lists()).toBe(before);
   p.store.set("a-subagent-1.md", { text: cardText(card("a-subagent-1.md", { agent: "buy-box", name: "A", state: "done", ended: T0 + 60_000, took: 60 })), modified: 9 });
   await p.hear("files", { files: [{ tab: "helpers", file: "a-subagent-1.md", modified: 9 }] });
-  expect([lists(), p.where.querySelector('[data-act="jobs"]')?.textContent]).toEqual([before + 1, "已完成 1 项"]);
+  expect([lists(), p.where.querySelector('[data-act="jobs"]')?.textContent]).toEqual([before + 1, "工作记录"]);
 });
 
 it("draws nothing and answers false where the board does not name the 帮手 tab among those the page reaches, calling nothing", async () => {
@@ -275,4 +277,17 @@ it("keeps the field, with the words typed and not to be changed, until the renam
   answer();
   await settle();
   expect([field(), ...names(p, "a-subagent-1.md")]).toEqual([null, "X", '"X"']);
+});
+
+it("has no line that adds a helper and no ⋮ on another package's page: its helper goes with its plugin", async () => {
+  const [file, text] = helperFile("buy-box", BUY_BOX, 4);
+  const p = host({ [file]: text.replace('agent: "buy-box"\n', 'agent: "buy-box"\nplugin: "@comchatx/cx-featured-offer"\n') });
+  await settle();
+  expect([p.where.querySelectorAll(".hc-helper").length, p.where.querySelector("#add-helper"), p.where.querySelector('[data-act="options"]')]).toEqual([1, null, null]);
+});
+
+it("draws no tasks where the page does not reach cx-schedule's tab, as with cx-schedule not installed", async () => {
+  const p = host(Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), task("t1", "每天守护 Buy Box", "buy-box")]), ["helpers"]);
+  await settle();
+  expect([p.where.querySelectorAll(".hc-helper").length, p.where.querySelector("cx-schedule-tasks, .hc-tasks")]).toEqual([1, null]);
 });

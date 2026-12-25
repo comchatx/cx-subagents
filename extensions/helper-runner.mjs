@@ -30,6 +30,8 @@ const args = [job.cli, "--mode", "rpc", ...job.args, "--session-dir", sessionDir
 const child = spawn(job.node, args, { cwd: job.cwd, env: { ...process.env, PI_SUBAGENT_CHILD: "1", CX_HELPER_RUN: dir }, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
 child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
+// A write to a pi that has shut its pipe fails here, after the call: unheard, it would end this runner and leave the run at work for good.
+child.stdin.on("error", () => undefined);
 const send = (command) => { try { child.stdin.write(`${JSON.stringify(command)}\n`); } catch { /* the child is gone; its exit ends the run */ } };
 
 /** pi at work, from its `agent_start` to its `agent_settled`: between two attempts and while it compacts it still takes a steer. */
@@ -48,8 +50,8 @@ let said = [];
 let saidBefore = said;
 /** What goes with a piece that came due by itself, and with no other: a turn wants an end, so the model has a word for none. */
 const DUE = "If the work asks for an answer every time, give it. Otherwise, if this check turns up nothing the seller would want to hear of, answer NO_REPLY and nothing else.";
-/** Whether its last message had words: an empty one is an answer too, that there is nothing to say. */
-let lastWords = false;
+/** Whether it has given an answer: a message with words that ended its turn. A later turn with nothing to say, as a command's end brings, takes none back. */
+let answered = false;
 let lastStop;
 let lastError;
 let finished = false;
@@ -69,7 +71,7 @@ const finish = (failure) => {
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
     // A pause ends the helper's pi and its commands with it: the helper is told when it goes on.
     commandsCut: state === "paused" && commands > 0 ? commands : null,
-    silent: state === "done" && !lastWords && !(more && said.length > 0) ? true : null,
+    silent: state === "done" && !answered && !(more && said.length > 0) ? true : null,
     result: said.length > 0 ? "result.md" : null,
   });
   try { child.stdin.end(); } catch { /* gone */ }
@@ -106,7 +108,7 @@ const drain = () => {
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
-    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE])].join("\n\n"));
+    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"));
   }
 };
 const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };
@@ -151,8 +153,9 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");
     if (lastStop === "error") said = saidBefore;
     saidBefore = said;
-    if (words !== "") said = more ? [...said, words] : [words];
-    lastWords = words !== "";
+    const answer = words !== "" && event.message.stopReason === "stop";
+    if (answer || (words !== "" && (more || !answered))) said = more ? [...said, words] : [words];
+    answered ||= answer;
     // An answer the model's most output cut off ended nothing: it counts as one that failed.
     const ranOut = event.message.stopReason === "length";
     lastStop = ranOut ? "error" : event.message.stopReason;

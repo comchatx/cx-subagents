@@ -69,10 +69,10 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
   const status = readStatus(dir) as Status | undefined;
   const state = status?.state;
   // A run's folder that is gone took the run with it.
-  if (state === undefined) return { cut: true, workflow: false };
-  if (state === "off") return { cut: true, workflow: false };
-  if (state === "working") return { cut: cut(status, boot), workflow: false };
-  return { cut: false, workflow: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt } } : {}) };
+  if (state === undefined) return { cut: true };
+  if (state === "off") return { cut: true };
+  if (state === "working") return { cut: cut(status, boot) };
+  return { cut: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt } } : {}) };
 }
 
 /** This package's own runs, as the card sees them. */
@@ -90,7 +90,7 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
     const quick = before !== undefined && ENDS.has(String(now.state)) && now.startedAt !== undefined && now.startedAt !== before.startedAt;
     if ((now.state === "working" && now.startedAt !== undefined && now.startedAt !== before?.startedAt) || quick) {
       const one: RunStarted = {
-        run, at: now.startedAt, dir, agent: now.agent, workflow: false, task: text(job?.["task"]) ?? "", title: text(job?.["title"]),
+        run, at: now.startedAt, dir, agent: now.agent, task: text(job?.["task"]) ?? "", title: text(job?.["title"]),
         continues: (now.firstAt ?? now.startedAt) < now.startedAt || before !== undefined ? run : undefined,
       };
       for (const listener of started) listener(one);
@@ -136,6 +136,5 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
     pause: async (run) => (cwd === undefined ? false : pause(cwd, run)),
     stop: async (run) => (cwd === undefined ? false : stop(cwd, run)),
     resume: async (run, words) => (cwd === undefined ? false : message(cwd, run, words).ok),
-    asking: (one) => (one["role"] === "custom" && one["customType"] === QUESTION ? text(record(one["details"])["run"]) : undefined),
   };
 }

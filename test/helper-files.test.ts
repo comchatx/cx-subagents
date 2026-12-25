@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { copyTasks, ensureHelper, faceOf, factsOf, GENERAL_TITLE, helperFaces, helpersIn, pluginOf, SCHEDULE_TAB, type TaskReader } from "../extensions/helper-files.js";
+import { ensureHelper, faceOf, factsOf, helperFaces, helpersIn, pluginOf, toStart } from "../extensions/helper-files.js";
 
 const scratches: string[] = [];
 afterEach(() => { for (const one of scratches.splice(0)) rmSync(one, { recursive: true, force: true }); });
@@ -11,63 +11,34 @@ function person() {
   const root = mkdtempSync(join(tmpdir(), "cx-subagents-helpers-"));
   scratches.push(root);
   const tab = join(root, "subagents");
-  mkdirSync(join(root, SCHEDULE_TAB), { recursive: true });
   mkdirSync(tab, { recursive: true });
-  return { root, tab, task: (id: string, body: string) => writeFileSync(join(root, SCHEDULE_TAB, `schedule-${id}.md`), body) };
+  return { root, tab };
 }
-/** As cx-schedule reads its own cards: the id and the runner a card names, none for another file. */
-const read: TaskReader = (file, body) => {
-  const id = /^id: "(.*)"$/m.exec(body)?.[1], runner = /^runner: "(.*)"$/m.exec(body)?.[1];
-  return file.startsWith("schedule-") && id !== undefined && runner !== undefined ? { id, runner } : undefined;
-};
-const card = (id: string, runner: string, name = id) => `---\nkind: "task"\nid: "${id}"\nname: "${name}"\nrunner: "${runner}"\n---\n`;
-const copies = (tab: string) => Object.fromEntries(readdirSync(tab).filter((one) => one.startsWith("task-")).sort().map((one) => [one, readFileSync(join(tab, one), "utf8")]));
 
 it("reads a helper file's title as the 帮手 page shows it, in each language, and its face", () => {
   const file = (title: string | undefined, face = "4") => `---\nkind: "agent"\nagent: "buy-box"\n${title === undefined ? "" : `title: ${title}\n`}face: ${face}\n---\nKeep it short.\n`;
-  expect(factsOf("buy-box", file('{"zh":"购物车守护","en":"Buy Box guard"}'), "helper")).toEqual({ title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 });
-  expect(factsOf("buy-box", file('{"en":"Buy Box guard"}'), "helper")).toEqual({ title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 });
-  expect(factsOf("buy-box", file('"Buy Box guard"'), "helper")).toEqual({ title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 });
-  expect(factsOf("buy-box", file(undefined), "helper")).toEqual({ title: { zh: "buy-box", en: "buy-box" }, face: 4 });
-  // The general helper, its file written with its own name as its title, is named as the page names it.
-  expect(factsOf("helper", file('"helper"', "0"), "helper")).toEqual({ title: GENERAL_TITLE, face: 0 });
-  expect(factsOf("buy-box", file('"Buy Box guard"', "x"), "helper")).toBeUndefined();
-  expect(factsOf("buy-box", "# not a helper's file\n", "helper")).toBeUndefined();
+  expect(factsOf("buy-box", file('{"zh":"购物车守护","en":"Buy Box guard"}'))).toEqual({ title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 });
+  expect(factsOf("buy-box", file('{"en":"Buy Box guard"}'))).toEqual({ title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 });
+  expect(factsOf("buy-box", file('"Buy Box guard"'))).toEqual({ title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 });
+  expect(factsOf("buy-box", file(undefined))).toEqual({ title: { zh: "buy-box", en: "buy-box" }, face: 4 });
+  expect(factsOf("buy-box", file('"Buy Box guard"', "x"))).toBeUndefined();
+  expect(factsOf("buy-box", "# not a helper's file\n")).toBeUndefined();
   const p = person();
   writeFileSync(join(p.tab, "agent-buy-box.md"), file('"Buy Box guard"'));
   writeFileSync(join(p.tab, "agent-delegate.md"), "no head\n");
-  writeFileSync(join(p.tab, "task-t1.md"), card("t1", "buy-box"));
-  expect([...helpersIn(p.tab, "helper")]).toEqual([["buy-box", { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 }]]);
-  // The 帮手 page names the general helper with these same words.
-  const page = readFileSync(join(import.meta.dirname, "..", "page", "helpers.html"), "utf8");
-  expect([page.includes(`general: "${GENERAL_TITLE.zh}"`), page.includes(`general: "${GENERAL_TITLE.en}"`)]).toEqual([true, true]);
+  expect([...helpersIn(p.tab)]).toEqual([["buy-box", { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 }]]);
 });
 
-it("copies each task a helper runs, byte for byte, and leaves cx's own and any other file out", () => {
-  const p = person();
-  p.task("t1", card("t1", "buy-box"));
-  p.task("t2", card("t2", "cx"));
-  writeFileSync(join(p.root, SCHEDULE_TAB, "notes.md"), "# mine\n");
-  copyTasks(p.root, p.tab, read);
-  expect(copies(p.tab)).toEqual({ "task-t1.md": card("t1", "buy-box") });
-});
-
-it("follows the cards: a changed one is copied again, one gone or now cx's takes its copy away, and with no reader no copy stays", () => {
-  const p = person();
-  p.task("t1", card("t1", "buy-box"));
-  p.task("t3", card("t3", "helper"));
-  copyTasks(p.root, p.tab, read);
-  p.task("t1", card("t1", "buy-box", "renamed"));
-  p.task("t3", card("t3", "cx"));
-  copyTasks(p.root, p.tab, read);
-  expect(copies(p.tab)).toEqual({ "task-t1.md": card("t1", "buy-box", "renamed") });
-  rmSync(join(p.root, SCHEDULE_TAB, "schedule-t1.md"));
-  p.task("t4", card("t4", "helper"));
-  copyTasks(p.root, p.tab, read);
-  expect(Object.keys(copies(p.tab))).toEqual(["task-t4.md"]);
-  // 定时任务 not installed: no reader, no copies.
-  copyTasks(p.root, p.tab, undefined);
-  expect(copies(p.tab)).toEqual({});
+it("finds the helper a seller added by its file's `press: \"start\"`, hands its words over with every line of them, and writes the file again without that line alone", () => {
+  const p = person(), file = join(p.tab, "agent-helper-1.md");
+  const head = '---\nkind: "agent"\nagent: "helper-1"\ntitle: "Rivals"\nface: 2\n';
+  writeFileSync(file, `${head}press: "start"\n---\nOnly in Chinese.\n\npress: "start"\n---\nEvery day.\n`);
+  writeFileSync(join(p.tab, "agent-resting.md"), `${head}---\npress: "start"\n`);
+  const [one, ...more] = toStart(p.tab);
+  expect([one!.agent, one!.words, more]).toEqual(["helper-1", 'Only in Chinese.\n\npress: "start"\n---\nEvery day.', []]);
+  one!.letGo();
+  expect(readFileSync(file, "utf8")).toBe(`${head}---\nOnly in Chinese.\n\npress: "start"\n---\nEvery day.\n`);
+  expect(toStart(p.tab)).toEqual([]);
 });
 
 it("writes a helper's file once, keeping the one its package wrote, and reads the faces the files hold", () => {
@@ -95,7 +66,7 @@ it("writes the name a helper's package gives it into a new file, and into one it
   const p = person();
   const title = { zh: "Buy Box 帮手", en: "Buy Box helper" };
   expect(ensureHelper(p.tab, "buy-box", () => 2, Date.UTC(2026, 11, 15), title)).toBe(2);
-  expect(factsOf("buy-box", readFileSync(join(p.tab, "agent-buy-box.md"), "utf8"), "helper")).toEqual({ title, face: 2 });
+  expect(factsOf("buy-box", readFileSync(join(p.tab, "agent-buy-box.md"), "utf8"))).toEqual({ title, face: 2 });
   // A file this package wrote before the name was given: the bare name takes it; the face, the time and the 指令 under it stay.
   const bare = '---\nkind: "agent"\nagent: "guard"\ntitle: "guard"\nface: 5\nsince: "2026-12-01T00:00:00.000Z"\n---\nAsk me first.\n';
   writeFileSync(join(p.tab, "agent-guard.md"), bare);

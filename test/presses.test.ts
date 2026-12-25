@@ -105,7 +105,7 @@ it("stops a helper at the card's press, takes a remove press off a card at work,
   expect(cards(tab)).toEqual([]);
 }, 180_000);
 
-it("goes on on a finished helper's card when cx sends it more words, and tells cx which card a helper's question and a seller's message mean", async () => {
+it("goes on on a finished helper's card when cx sends it more words, and tells cx whose a helper's question is and which card a seller's message means", async () => {
   let resumed = false;
   let asked = false;
   const { box, model, tab } = await boxWith((body, last) => {
@@ -135,7 +135,7 @@ it("goes on on a finished helper's card when cx sends it more words, and tells c
   expect(more).toEqual([]);
   expect(last).toMatchObject({ file: first!.file, run: first!.run, name: first!.name, face: 0, state: "done" });
   expect(model.asked.some((one) => one.role === "helper-more")).toBe(true);
-  expect(model.asked.find((one) => one.role === "parent-asked")!.last).toContain(`(On the seller's board this helper is the card “MORE-TASK: compare rivals”.)`);
+  expect(model.asked.find((one) => one.role === "parent-asked")!.last).toContain("helper asks you, and is 等待 cx 回答:\nWhich store?");
   // As the board sends a page's message: the words, then its own mark naming the tab and the card written on.
   box.prompt(`**@MORE-TASK: compare rivals** add Japan\n\n<board from="helpers" card="${first!.file}"></board>`);
   await box.until(said("PARENT-TOLD"), 60_000);

@@ -303,7 +303,7 @@ for (const [kind, words, helper, file] of [
       // Nobody listens for the answer any more: the question comes in the one message that says the work was cut.
       if (how === "a switch-off" && kind === "question") {
         expect(ends(box)).toHaveLength(1);
-        for (const part of ["ended: cx 的电脑关机，已中断.", "It no longer waits for an answer:\\nHELPER-ASKS-88: with shipping?"]) expect(ends(box)[0]).toContain(part);
+        for (const part of ["ended: 已中断.", "It no longer waits for an answer:\\nHELPER-ASKS-88: with shipping?"]) expect(ends(box)[0]).toContain(part);
       }
     }
     box.prompt("What next?");

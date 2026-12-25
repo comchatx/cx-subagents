@@ -146,6 +146,16 @@ it("ends a run failed, with pi's own last line, where the helper's pi ends or it
   expect(await ended(started(start(asked())))).toMatchObject({ state: "failed", error: expect.stringContaining("ran out") });
 }, 30_000);
 
+it("writes a helper whose pi shut its pipe before it died down as failed, when words came for it in between", async () => {
+  const cli = join(cwd, "shuts.cjs");
+  writeFileSync(cli, 'console.log(JSON.stringify({ type: "agent_start" })); require("fs").closeSync(0); setTimeout(() => process.exit(1), 2_000);');
+  const run = started(start(asked({ cli })));
+  await until(() => { try { return readFileSync(join(runDir(rootOf(cwd), run), "events.jsonl"), "utf8"); } catch { return ""; } }, (all) => all.includes("agent_start"));
+  await new Promise((done) => setTimeout(done, 200));
+  started(start(asked({ cli, task: "And these." })));
+  expect(await ended(run)).toMatchObject({ state: "failed", error: "The helper's pi ended with code 1:" });
+}, 30_000);
+
 it("says once of a tool that stays open past its bound, and clears it when the tool ends", async () => {
   process.env["CX_HELPER_OPEN_MS"] = "300";
   script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "done" }]);

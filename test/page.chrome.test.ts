@@ -8,9 +8,10 @@ import { ROOT } from "./world.js";
 
 const at = chromeAt();
 const T0 = Date.UTC(2026, 10, 19, 8, 0, 0);
-const card = (file: string, name: string, face: number): Card => ({ file, name, face, state: "working", at: T0, ran: 0, since: T0, run: file, task: "task" });
+/** A stretch at work of a helper of its own, `n` minutes after the first: the page draws them in that order. */
+const card = (file: string, name: string, face: number, n = 0): Card => ({ file, agent: file.split("-")[0]!, name, face, state: "working", at: T0 + n * 60_000, ran: 0, since: T0, run: file, task: "task" });
 const FILES = ["reports/rivals.md", "reports/prices.csv", "data/stock.csv", "reports/summary.md"];
-const CARDS = [card("c-subagent-3.md", "Price check", 2), card("b-subagent-2.md", "Review summary", 1), { ...card("a-subagent-1.md", "Rival comparison", 0), files: FILES, reads: ["https://www.amazon.com/dp/B0EXAMPLE1"] }];
+const CARDS = [card("c-subagent-3.md", "Price check", 2), card("b-subagent-2.md", "Review summary", 1, 1), { ...card("a-subagent-1.md", "Rival comparison", 0, 2), files: FILES, reads: ["https://www.amazon.com/dp/B0EXAMPLE1"] }];
 
 /**
  * The package's page as Chrome draws it, with the board's bridge stood in for by a script before the page's own: the tab's files in the
@@ -50,17 +51,45 @@ frame.onload = () => {
 };
 </script></body>`;
 
-/** Eight helpers, each with four files: the cards stand far taller than one helper's list. */
-const MANY = Array.from({ length: 8 }, (_, n) => ({ ...card(`${String.fromCharCode(97 + n)}-subagent-${String(n + 1)}.md`, `Helper ${String(n + 1)}`, n), at: T0 - n * 60_000, files: FILES }));
+/** Eight helpers, each with four files, the last the lowest: the cards stand far taller than one helper's list. */
+const MANY = Array.from({ length: 8 }, (_, n) => ({ ...card(`${String.fromCharCode(97 + n)}-subagent-${String(n + 1)}.md`, `Helper ${String(n + 1)}`, n, n), files: FILES }));
+
+/**
+ * One helper with three scheduled tasks in cx-schedule's own tab, which the page reaches; `/cron disable|enable <id>` writes the task off
+ * or on a moment later, as the scheduler does, and the board says the files changed. Each command called is kept in `window.called`.
+ */
+const TASKS = `<script>
+(() => {
+  const board = window.cxBoard, { on, list, read } = board, changed = [], tasks = new Map(), T0 = Date.now() + 86_400_000;
+  let stamp = 1;
+  const task = (id, enabled) => tasks.set("schedule-" + id + ".md", { modified: ++stamp, text: "---\\n" + Object.entries({ kind: "task", type: "schedule", id, name: "Task " + id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled, runner: "a", ...(enabled ? { next: new Date(T0 + 86_400_000 * "ABC".indexOf(id)).toISOString() } : {}), runs: [] }).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\\n") + "\\n---\\n" });
+  for (const id of "ABC") task(id, true);
+  window.called = [];
+  board.context.reaches = ["background-tasks"];
+  board.on = (name, listener) => { if (name === "files") changed.push(listener); on(name, listener); };
+  board.list = async (given) => (given?.tab === "background-tasks" ? [...tasks].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })) : list());
+  board.read = async (at) => (at?.tab === "background-tasks" ? tasks.get(at.file).text : read(at));
+  // As the platform's page proxy does: a command made with no live press is refused.
+  board.command = async (name, args) => {
+    if (navigator.userActivation?.isActive !== true) throw new Error("no_press");
+    window.called.push(name + " " + args);
+    await new Promise((done) => setTimeout(done, 40));
+    const [verb, id] = args.split(" ");
+    if (name === "cron") task(id, verb === "enable");
+    setTimeout(() => { for (const one of changed) one(); }, 15);
+    return "handled";
+  };
+})();
+</script>`;
 
 let server: Server;
 let address = "";
 beforeAll(async () => {
   const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
-  const page = (cards: readonly Card[]) => html.replace('<body class="kit">', `<body class="kit">${bridge(cards)}`);
+  const page = (cards: readonly Card[], more = "") => html.replace('<body class="kit">', `<body class="kit">${bridge(cards)}${more}`);
   // `/same`: the page holds a height the cards and a helper's list both stand within, so the way back changes no height.
   const SAME = '<style>html { min-height: 6000px; }</style>';
-  const pages: Record<string, string> = { "/host": host("/many"), "/host-same": host("/same"), "/many": page(MANY), "/same": page(MANY).replace("</head>", `${SAME}</head>`) };
+  const pages: Record<string, string> = { "/tasks": page([CARDS[2]!], TASKS), "/host": host("/many"), "/host-same": host("/same"), "/many": page(MANY), "/same": page(MANY).replace("</head>", `${SAME}</head>`) };
   server = createServer((request, response) => { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(pages[request.url ?? ""] ?? page(CARDS)); });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   address = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
@@ -71,7 +100,7 @@ type Seen = { readonly focus: string | null; readonly field: string | null; read
 const SEEN = `(() => {
   const focused = document.activeElement;
   return {
-    focus: focused?.dataset?.act ? focused.closest(".hc-card").id + " " + focused.dataset.act : null,
+    focus: focused?.dataset?.act ? focused.closest(".hc-card, .hc-helper").id + " " + focused.dataset.act : null,
     field: document.querySelector('[data-act="name-field"]')?.value ?? null,
     names: [...document.querySelectorAll(".hc-card")].map((one) => one.querySelector('[data-act="name"]')?.textContent ?? "[" + one.querySelector('[data-act="name-field"]').value + "]"),
     writes: window.writes,
@@ -81,7 +110,8 @@ const nameAt = (file: string): string => `(() => { const r = document.getElement
 const title = (text: string): string | undefined => /^title: (.*)$/m.exec(text)?.[1];
 
 it.skipIf(at === undefined)("keeps a name being typed through another card's file notice until the seller ends it, and lands the seller's Tab and press", async () => {
-  const browser = await chrome(at!);
+  // Narrow enough for one column, so the page's order is the order the helpers came in.
+  const browser = await chrome(at!, 600);
   try {
     const seen = () => browser.evaluate<Seen>(SEEN);
     const settle = () => new Promise((done) => setTimeout(done, 150));
@@ -103,14 +133,14 @@ it.skipIf(at === undefined)("keeps a name being typed through another card's fil
     await settle();
     expect(await seen()).toEqual({ focus: "c-subagent-3.md name", field: null, names: ["Price check", "Review summary", "Rival comparison"], writes: [] });
 
-    // Tab out of a name keeps it, as the signed page does, and the keyboard goes on to the card's next control, its message press.
+    // Tab out of a name keeps it, as the signed page does, and the keyboard goes on to the next control, the next card's first: one that waits for cx takes no message, so its Stop.
     await pressName("c-subagent-3.md");
     await type("Tabbed");
     await browser.key("Tab");
     await settle();
     const tabbed = await seen();
     expect([tabbed.focus, tabbed.field, tabbed.names, tabbed.writes.map((one) => [one.file, title(one.text)])]).toEqual([
-      "c-subagent-3.md tell", null, ["Tabbed", "Review summary", "Rival comparison"], [["c-subagent-3.md", '"Tabbed"']],
+      "helper-b stop", null, ["Tabbed", "Review summary", "Rival comparison"], [["c-subagent-3.md", '"Tabbed"']],
     ]);
 
     // A press on another name keeps the one being typed and opens the one pressed.
@@ -138,12 +168,12 @@ it.skipIf(at === undefined)("shows a file on the board from its box, and leads t
     await settle();
     await press('#a-subagent-1\\.md [data-cx-file="reports/prices.csv"]');
     expect(await browser.evaluate<string[]>("window.opened")).toEqual(["reports/prices.csv"]);
-    // From the box the keyboard goes on to the press to all four, and Enter opens the job whole, the keyboard on its files' heading.
+    // From the box the keyboard goes on to the press to all four, and Enter opens them all, the keyboard on the line that says so.
     await browser.key("Tab");
     expect(await browser.evaluate<string>("document.activeElement.textContent")).toBe("Show all 4 files");
     await browser.key("Enter");
     await settle();
-    expect([await browser.evaluate<number>('document.querySelectorAll(".hc-all [data-cx-file]").length'), await browser.evaluate<string | null>(FOCUS)]).toEqual([4, "whole-files"]);
+    expect([await browser.evaluate<number>('document.querySelectorAll(".hc-all [data-cx-file]").length'), await browser.evaluate<string | null>(FOCUS)]).toEqual([4, "whole-name"]);
     await browser.key("Tab");
     expect(await browser.evaluate<string | null>(FOCUS)).toBe("reports/rivals.md");
     await browser.key("Enter");
@@ -151,9 +181,9 @@ it.skipIf(at === undefined)("shows a file on the board from its box, and leads t
     await browser.key("Escape");
     await settle();
     expect([await browser.evaluate<boolean>('document.querySelector(".hc-all") === null'), await browser.evaluate<string>("document.activeElement.textContent")]).toEqual([true, "Show all 4 files"]);
-    // The pointer on what it read leads to that part of the list; the way back returns to the press.
+    // What it read opens by itself; the way back returns to the press.
     await press('#a-subagent-1\\.md [data-act="reads"]');
-    expect(await browser.evaluate<string | null>(FOCUS)).toBe("whole-reads");
+    expect(await browser.evaluate<string | null>(FOCUS)).toBe("whole-name");
     await press('.hc-all [data-act="back"]');
     expect(await browser.evaluate<string>("document.activeElement.textContent")).toBe("1 reference");
   } finally {
@@ -204,14 +234,38 @@ it.skipIf(at === undefined)("leaves the seller's place alone after the way back 
     await settle();
     // The way back changed no height: the frame is as it was.
     expect(await browser.evaluate<string>('document.getElementById("frame").style.height')).toBe(tall);
-    // A name being typed low on the board; the seller scrolls back to the top; then the page grows by twenty more helpers.
+    // A name being typed low on the board; the seller scrolls back to the top; then the page grows by sixty more helpers.
     await press("name");
     for (const key of "Zz") await browser.key(key);
     await browser.evaluate("window.scrollTo(0, 0)");
     await settle();
-    for (let n = 0; n < 20; n++) await browser.evaluate(inFrame(`window.frames[0].notice("z${String(n).padStart(2, "0")}-subagent-n${String(n)}.md", ${JSON.stringify(cardText({ ...card("x", "More", n + 8), file: "x", files: FILES }))})`));
+    for (let n = 0; n < 60; n++) await browser.evaluate(inFrame(`window.frames[0].notice("z${String(n).padStart(2, "0")}-subagent-n${String(n)}.md", ${JSON.stringify(cardText({ ...card("x", "More", n + 8, n + 8), agent: `z${String(n)}`, files: FILES }))})`));
     await settle();
     expect([await browser.evaluate<number>("window.scrollY"), await browser.evaluate<string>(inFrame("document.activeElement.value")), await browser.evaluate<string>('document.getElementById("frame").style.height') !== tall]).toEqual([0, "Zz", true]);
+  } finally {
+    await browser.close();
+  }
+}, 60_000);
+
+it.skipIf(at === undefined)("turns a helper's task off and on again by Space twice on its switch, the keyboard staying on that row as the card draws again", async () => {
+  const browser = await chrome(at!, 384, 800);
+  try {
+    const FIRST = `document.querySelector('.tk-row [data-act="switch"]')`;
+    const seen = () => browser.evaluate<unknown[]>(`(() => { const on = document.activeElement; return [on?.closest(".tk-row")?.id, on?.dataset?.act, on?.getAttribute("aria-checked"), document.querySelectorAll(".hc-helper .tk-row").length, window.called]; })()`);
+    /** Until the switch the keyboard is on reads `checked`, and the reads after it are drawn. */
+    const turned = async (checked: string): Promise<void> => {
+      for (let n = 0; n < 50 && (await seen())[2] !== checked; n++) await new Promise((done) => setTimeout(done, 100));
+      await new Promise((done) => setTimeout(done, 400));
+    };
+    await browser.open(`${address}tasks`);
+    for (let n = 0; n < 50 && !await browser.evaluate<boolean>(`${FIRST} !== null`); n++) await new Promise((done) => setTimeout(done, 100));
+    await browser.evaluate(`${FIRST}.focus()`);
+    await browser.key(" ");
+    await turned("false");
+    expect(await seen()).toEqual(["schedule-A.md", "switch", "false", 3, ["cron disable A"]]);
+    await browser.key(" ");
+    await turned("true");
+    expect(await seen()).toEqual(["schedule-A.md", "switch", "true", 3, ["cron disable A", "cron enable A"]]);
   } finally {
     await browser.close();
   }

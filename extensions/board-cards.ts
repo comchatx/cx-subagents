@@ -2,8 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { discover } from "./agents.js";
-import { copyTasks, ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, SCHEDULE_TAB, type HelperTitle, type TaskReader } from "./helper-files.js";
-import { DUE, DUE_STATE, GENERAL, RUN, RUN_STATE } from "./one-job.js";
+import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, type HelperTitle } from "./helper-files.js";
+import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.js";
 import { rootOf } from "./helper-line.js";
 import { helperRuns } from "./helper-runs.js";
@@ -15,7 +15,7 @@ export const CONTINUE_PAUSED = "Go on with your task from where you paused.";
 
 /**
  * The line after a Stop that leaves helpers working, in both languages: the page draws the seller's
- * (`comchatx.notice/1`). The count is the helpers' cards still working or waiting; a workflow's own card is no helper.
+ * (`comchatx.notice/1`). The count is the helpers' cards still working or waiting.
  */
 export const NOTICE_FORM = "comchatx.notice/1";
 export const stillWorking = (n: number): string => JSON.stringify({
@@ -266,16 +266,8 @@ const nextFace = (person: string): number => [...cardsIn(person).map((card) => c
 /** A helper cx made: its file in the tab, with the name cx gave it and the next face. */
 export const newHelper = (person: string, agent: string, title: string | undefined): void => { ensureHelper(tabDir(person), agent, () => nextFace(person), Date.now(), title); };
 
-/** Where cx-schedule keeps its reader of its task cards; loaded where 定时任务 is installed beside this package. */
+/** Where cx-schedule reads its tasks and their file; loaded where 定时任务 is installed beside this package. */
 export const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
-async function scheduleReader(): Promise<TaskReader | undefined> {
-  try {
-    const module = (await import(SCHEDULE_READER)) as { readCard?: unknown };
-    return typeof module.readCard === "function" ? (module.readCard as TaskReader) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** A card still at work whose run a stop of cx's computer cut is marked `off` when a session starts. */
 export function markOff(person: string, runs: Runs, boot: string | undefined = linuxBoot()): number {
@@ -319,10 +311,11 @@ export function arrival(tool: unknown, args: unknown, tree: string): { readonly 
 }
 
 /**
- * A helper's steps from a `todo` call's result: rpiv-todo puts the whole list in each result's `details`, a deleted step marked so.
+ * A helper's steps from a `todo` call's result: rpiv-todo puts the whole list in each result's `details`, a deleted step marked so, and
+ * keeps it with the conversation, so it holds the steps of the helper's earlier stretches too: `isOld` leaves those out.
  * None where the result holds no list, as a refused call's; the first steps are kept while they fit `STEPS_MAX_BYTES`.
  */
-export function stepsOf(result: unknown): readonly Step[] | undefined {
+export function stepsOf(result: unknown, isOld: (id: unknown) => boolean = () => false): readonly Step[] | undefined {
   const details = record(record(result)["details"]);
   if (details["error"] !== undefined || !Array.isArray(details["tasks"])) return undefined;
   const steps: Step[] = [];
@@ -330,7 +323,7 @@ export function stepsOf(result: unknown): readonly Step[] | undefined {
   for (const task of details["tasks"].map(record)) {
     const state = STEP_STATES[String(task["status"])];
     const words = firstLine(text(task["subject"]) ?? "");
-    if (state === undefined || words === "") continue;
+    if (state === undefined || words === "" || isOld(task["id"])) continue;
     const one = { words: words.length > STEP_MAX ? `${words.slice(0, STEP_MAX - 1)}…` : words, state };
     const more = Buffer.byteLength(JSON.stringify(one)) + 1;
     if (size + more > STEPS_MAX_BYTES) break;
@@ -338,6 +331,25 @@ export function stepsOf(result: unknown): readonly Step[] | undefined {
     size += more;
   }
   return steps;
+}
+
+/**
+ * Which steps of a run's lists are an earlier stretch's: those the run's first list held already, but for one the run takes up again. A
+ * `create` puts its steps last; any other first call finds them all there.
+ */
+export function oldSteps(): (result: unknown) => (id: unknown) => boolean {
+  let old: Set<unknown> | undefined;
+  return (result) => {
+    const { action, params, tasks, error } = record(record(result)["details"]), asked = record(params);
+    if (error === undefined && Array.isArray(tasks)) {
+      const made = action !== "create" ? 0 : Array.isArray(asked["tasks"]) ? asked["tasks"].length : 1;
+      old ??= new Set(tasks.slice(0, tasks.length - made).map((one) => record(one)["id"]));
+      if (action === "update") old.delete(asked["id"]);
+      // A cleared list counts its steps from 1 again.
+      if (action === "clear") old.clear();
+    }
+    return (id) => old?.has(id) === true;
+  };
 }
 
 /**
@@ -402,9 +414,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   /** What was added to a message for cx, by the message, so a message reads the same at every request. */
   const added = new Map<string, string>();
   let tabWatch: FSWatcher | undefined;
-  let tasksWatch: FSWatcher | undefined;
-  /** A helper a workflow started: a step of the workflow's job, on its card, by its own run. */
-  const workflowSteps = new Map<string, { readonly parent: string; readonly words: string }>();
   let cwd = process.cwd();
 
   /** Rewrites a run's card with what changed, the name and face its file holds kept. */
@@ -444,7 +453,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   const presses = (person: string): void => { for (const card of cardsIn(person)) if (card.press !== undefined) void doPress(person, card); };
 
   const follow = (person: string, run: string, dir: string): void => {
-    const waits = new Set<string>();
+    const waits = new Set<string>(), old = oldSteps();
     const calls = new Map<string, { name: unknown; args: unknown }>();
     runs.follow(run, dir, (event: ToolEvent) => {
       const { id } = event;
@@ -455,7 +464,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
         if (event.isError !== true) update(person, run, (card) => withArrival(card, arrival(call.name, call.args, cwd)));
       }
       if (event.phase === "end" && event.name === "todo" && event.isError !== true) {
-        const steps = stepsOf(event.result);
+        const steps = stepsOf(event.result, old(event.result));
         if (steps !== undefined) update(person, run, (card) => ({ ...card, steps }));
       }
       if (event.phase === "start" && asksCx(event.name, event.args)) {
@@ -469,12 +478,15 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   };
 
   /**
-   * Each helper's facts as last said on the bus, by name: a helper's title and face go to cx-schedule (`RUN_STATE` and `DUE_STATE`, with no task) at each
-   * session start and when the helper's file is made or changed, so a task's row draws the face of a helper that has not run yet.
+   * Each helper's facts as last said on the bus, by name: its title, its face and whether it is paused go to cx-schedule (`RUN_STATE` and
+   * `DUE_STATE`, with no task) at each session start and when one changes, so a task's row draws the face of a helper that has not run yet,
+   * and names no next run where a pause keeps the task from running.
    */
   const told = new Map<string, string>();
   const tellHelpers = (person: string): void => {
-    for (const [agent, helper] of helpersIn(tabDir(person), GENERAL)) {
+    const held = new Set(cardsIn(person).filter((card) => card.state === "paused").map((card) => card.agent ?? GENERAL));
+    for (const [agent, facts] of helpersIn(tabDir(person))) {
+      const helper = held.has(agent) ? { ...facts, paused: true } : facts;
       const said = JSON.stringify(helper);
       if (told.get(agent) === said) continue;
       told.set(agent, said);
@@ -482,13 +494,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       pi.events.emit(DUE_STATE, { version: 1, by: agent, helper });
     }
   };
-  /** The helpers' tasks copied again, once the session has read 定时任务's cards: at each job another package asks for, as well as at a change. */
-  let copyNow: (() => void) | undefined;
-  pi.events.on(RUN, () => { copyNow?.(); });
-  pi.events.on(DUE, () => { copyNow?.(); });
-  // A task cx makes or changes in its turn: its copy at the turn's end, where the 后台任务 tab was not there to watch at the start.
-  pi.on("agent_end", () => { copyNow?.(); });
-
   /**
    * The names the packages that bring helpers gave them, by helper, as heard this process: each goes into its helper's file when heard and
    * at each session start, whichever of the two packages' starts came first.
@@ -508,7 +513,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     cwd = ctx.cwd;
     endOld(rootOf(cwd));
     told.clear();
-    copyNow = undefined;
     const person = personDir(cwd);
     if (person === undefined) return;
     try { takeInOld(cwd, person); } catch { /* what is left is taken in at the next start */ }
@@ -528,30 +532,20 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     try { tabWatch = watch(tabDir(person), () => { presses(person); tellHelpers(person); }); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
     presses(person);
     tellHelpers(person);
-    // The tasks the helpers run, copied in once now and again at each change of the 后台任务 tab: a copy a change behind mends at the next.
-    void scheduleReader().then((read) => {
-      copyTasks(person, tabDir(person), read);
-      if (read === undefined) return;
-      copyNow = () => copyTasks(person, tabDir(person), read);
-      try {
-        tasksWatch = watch(join(person, SCHEDULE_TAB), () => copyTasks(person, tabDir(person), read));
-        tasksWatch.on("error", () => { tasksWatch?.close(); tasksWatch = undefined; });
-      } catch { /* no 后台任务 tab yet: its tasks are copied at the next start */ }
-    });
   });
   pi.on("agent_end", (_event, ctx) => {
     if (ctx.signal?.aborted !== true) return;
     const person = personDir(ctx.cwd);
-    // Helpers at work, each once: a helper takes one job at a time, and a workflow's job is its general helper's.
-    const working = person === undefined ? 0 : new Set(cardsIn(person).filter((card) => card.state === "working" || card.state === "waiting").map((card) => card.agent ?? (card.dir !== undefined && runs.folder(card.dir, undefined).workflow ? GENERAL : card.run))).size;
+    // Helpers at work, each once: a helper takes one job at a time.
+    const working = person === undefined ? 0 : new Set(cardsIn(person).filter((card) => card.state === "working" || card.state === "waiting").map((card) => card.agent ?? card.run)).size;
     if (working > 0) ctx.ui.notify(stillWorking(working), "info");
   });
-  pi.on("session_shutdown", () => { tabWatch?.close(); tabWatch = undefined; tasksWatch?.close(); tasksWatch = undefined; });
+  pi.on("session_shutdown", () => { tabWatch?.close(); tabWatch = undefined; });
   pi.on("tool_call", (_event, ctx) => { cwd = ctx.cwd; });
 
   /**
-   * What cx's model reads, with the card's name where cx cannot know it: a helper's question says which card asks, and the seller's
-   * message to a helper which helper the card's name is. Each line is made once a message, so the conversation reads the same each time.
+   * What cx's model reads, with the helper's name where cx cannot know it: the seller's message to a helper says which helper the card's
+   * name is. The line is made once a message, so the conversation reads the same each time.
    */
   pi.on("context", (event) => {
     const person = personDir(cwd);
@@ -559,18 +553,16 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     let changed = false;
     const messages = event.messages.map((message) => {
       const one = message as unknown as Record<string, unknown>;
-      // A line is kept by the message and what it is about, the run that asks or the card written on, so no other message takes it.
-      const run = runs.asking(one);
       const file = one["role"] === "user" ? cardOfMessage(one["content"]) : undefined;
-      if (run === undefined && file === undefined) return message;
-      const key = `${String(one["timestamp"])}:${run === undefined ? `card ${file}` : `run ${run}`}`;
+      if (file === undefined) return message;
+      // A line is kept by the message and the card it was written on, so no other message takes it.
+      const key = `${String(one["timestamp"])}:${file}`;
       let line = added.get(key);
       if (line === undefined) {
-        const helper = HELPER_FILE.exec(file ?? "")?.[1];
-        const card = run !== undefined ? found(person, run) : helper !== undefined ? { name: helpersIn(tabDir(person), GENERAL).get(helper)?.title.zh ?? helper, agent: helper }
-          : cardsIn(person).find((each) => each.file === file);
+        const helper = HELPER_FILE.exec(file)?.[1];
+        const card = helper !== undefined ? { name: helpersIn(tabDir(person)).get(helper)?.title.zh ?? helper, agent: helper } : cardsIn(person).find((each) => each.file === file);
         if (card === undefined || oneLine(card.name) === "") return message;
-        line = run !== undefined ? `(On the seller's board this helper is the card “${oneLine(card.name)}”.)` : `(The card “${oneLine(card.name)}” on the seller's board is the helper ${card.agent ?? GENERAL}.)`;
+        line = `(The card “${oneLine(card.name)}” on the seller's board is the helper ${card.agent ?? GENERAL}.)`;
         added.set(key, line);
       }
       changed = true;
@@ -584,14 +576,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     if (person === undefined) return;
     const { run, dir, task } = started;
     const at = started.at ?? now();
-    // A helper a workflow starts is a step of the workflow's one job, on its card: no card of its own.
-    if (started.stepOf !== undefined) {
-      const parent = started.stepOf;
-      const words = firstLine(task) || (started.agent ?? GENERAL);
-      workflowSteps.set(run, { parent, words });
-      update(person, parent, (card) => ({ ...card, steps: [...(card.steps ?? []), { words, state: "now" }] }));
-      return;
-    }
     const continued = started.continues === undefined ? undefined : found(person, started.continues);
     if (continued !== undefined) {
       // A helper goes on with the steps it had, paused or ended, until it lists them again: its session's list, earlier steps and new.
@@ -601,8 +585,8 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       return;
     }
     const before = found(person, run);
-    // The job's helper: the run's agent; a workflow's own run, which names none, is its general helper's. Its face is its helper's.
-    const agent = before?.agent ?? (started.workflow ? undefined : started.agent) ?? GENERAL;
+    // The job's helper is the run's agent, and its face its helper's.
+    const agent = before?.agent ?? started.agent ?? GENERAL;
     const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent), discover(cwd).agents.get(agent)?.plugin) ?? nextFace(person);
     write(person, {
       file: before?.file ?? runFile(at, agent, run), agent,
@@ -623,16 +607,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     const { run } = end;
     const person = personDir(cwd);
     if (person === undefined) return;
-    // A workflow's step ended: done on the job's card where it ended well; one that did not stays in work, and is drawn cut once the job ends.
-    const step = workflowSteps.get(run);
-    if (step !== undefined) {
-      workflowSteps.delete(run);
-      if (end.state === "done") update(person, step.parent, (card) => {
-        const at = (card.steps ?? []).findIndex((one) => one.words === step.words && one.state === "now");
-        return at < 0 ? card : { ...card, steps: (card.steps ?? []).map((one, n) => (n === at ? { ...one, state: "done" as const } : one)) };
-      });
-      return;
-    }
     const ended = end.at ?? now();
     const before = found(person, run);
     const card: Card | undefined = before === undefined ? undefined : { ...before, face: before.face ?? 0, state: before.state ?? "working" };
