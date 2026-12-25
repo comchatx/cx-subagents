@@ -504,13 +504,14 @@ it("takes what arrives while the page is open: the new file in its place, the ke
 });
 
 it("keeps the keyboard on a file's box in the part of an opened stretch it is in, where the file was both written and read", async () => {
-  // The board's own files are none the seller put there.
   const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["board/acct-1/helpers/agent-a.md", "https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
   const p = page([one]);
   await settle();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1 });
   press(p, '[data-act="jobs"]');
   press(p, '[data-act="open"]');
+  // The board's own files are none the seller put there.
+  expect(p.document.getElementById("part-reads")!.textContent).not.toContain("agent-a.md");
   (p.document.querySelector(`#part-reads [data-cx-file="reports/shared.md"]`) as unknown as { focus(): void }).focus();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1, files: ["reports/shared.md", "reports/new.md"] });
   const on = p.document.activeElement as unknown as { getAttribute(name: string): string | null; closest(selector: string): { id: string } | null };
