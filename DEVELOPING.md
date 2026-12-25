@@ -61,6 +61,7 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 - A paused run older than its helper's eight newest is drawn as past work until its list is read down to it.
 - A card lists what the tools `write`, `edit`, `read` and `fetch_content` touched, not what a command wrote or fetched, nor bought data. Files and references share 24 KiB, steps have 6 KiB; later ones are left off.
 - Two writes of one card at one moment, a rename and a press, or either and the package's own, can lose the earlier one; the next look draws the file.
+- A new helper's name is the page's clock in milliseconds: two pages that add one in the same millisecond, or a clock set back, can give a name already used.
 - A helper's steps are in the language the model writes them in; no prompt asks for another (ruled 2026-12-02).
 - With several people's boards on a computer and nobody named, no card is written.
 - 「已交给 cx」 stays after the seller takes the message back from the chat (ruled 2026-12-14).

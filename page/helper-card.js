@@ -595,8 +595,8 @@
 
     /** A page it read is an address; anything else it read is a file, by its path in cx's folder. */
     const isPage = (one) => /^https?:\/\//i.test(one);
-    /** An address no browser can read is no page, nor a file: a list leaves it out as the record is read. */
-    const isRead = (one) => !isPage(one) || URL.canParse(one);
+    /** An address no browser can read is no page, nor a file, and the board's own files are none the seller put there: a list leaves them out. */
+    const isRead = (one) => (isPage(one) ? URL.canParse(one) : !/^board\//.test(one));
     const nameIn = (path) => path.split("/").at(-1);
     /** A file's box, as the board draws a file a page names: a press shows the file on a tab of the board, which the board does itself. */
     const fileBox = (path, said = nameIn(path)) => h("button", { type: "button", class: "file-ref", dir: "auto", "data-act": "file", "data-cx-file": path, "aria-label": w().fileOpen(said) },
@@ -745,7 +745,7 @@
         one.state === "working" && mark("pause", w().pause, () => { pressOn(one, "pause", undefined, on("resume"), on("pause")); say(w().paused); }),
         // Until the package has written the pause, a press to go on would take its place in the file and be lost: the key waits, the keyboard on it.
         one.state === "paused" && mark("resume", w().resume, () => { if (cards.get(one.file)?.press !== "pause") pressOn(one, "resume", undefined, on("pause"), on("resume")); }, one.press === "pause" ? { "aria-disabled": "true", "aria-busy": "true" } : {}),
-        mark("stop", w().stop, () => { pressOn(one, "stop", undefined, on("tell"), on("stop")); say(w().stopped(clock(Date.now()))); }),
+        mark("stop", w().stop, () => { notes.delete(agent); pressOn(one, "stop", undefined, on("tell"), on("stop")); say(w().stopped(clock(Date.now()))); }),
       ];
     }
     /**
@@ -1205,10 +1205,12 @@
     /**
      * A read that fails, its list or a file it needs, arms one timer if none is armed, and it reads again AGAIN_MS later; a whole read
      * disarms it. Each read is a job of its own on the computer, bounded at 10 s there: a slow one is not asked faster than it answers.
+     * With cx's computer off nothing is asked by the clock: the board says that files changed when it comes on. Where that word comes before
+     * the computer is seen to be on, the page asks once more (`told`).
      */
     const AGAIN_MS = 3000;
-    let again = null;
-    const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
+    let again = null, told = false;
+    const arm = (error) => { if (error?.message === "box_not_running" && !told) return; told = false; again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
     /**
      * At the open each helper's newest `AT_OPEN` runs, by their last write, are read: they hold the one at work, a paused one, and the
      * newest finished. Its older ones are known from the tab's list, by the helper their file's name gives (`helperIn`), and read `AT_OPEN`
@@ -1239,9 +1241,9 @@
       const mine = ++reads;
       let listed;
       // A list not read keeps the card as drawn, each press out still over its task.
-      try { listed = await board.list(tab === undefined ? undefined : { tab }); } catch { arm(); return; }
+      try { listed = await board.list(tab === undefined ? undefined : { tab }); } catch (error) { arm(error); return; }
       // A file not read keeps what was last read of it, so the rest are drawn; the read is not whole.
-      let missed = false;
+      let missed;
       const own = listed.filter((one) => !one.file.includes("/"));
       inTab = new Set(own.map((one) => one.file));
       // Another package's page draws its own helper alone: another helper's runs are neither read nor counted there.
@@ -1270,7 +1272,7 @@
             const had = [...helpers.values()].find((one) => one.file === listedOne.file);
             if (had !== undefined && had.modified === listedOne.modified) return;
             let raw;
-            try { raw = await board.read(at(listedOne.file)); } catch { missed = true; return; }
+            try { raw = await board.read(at(listedOne.file)); } catch (error) { missed = error; return; }
             const one = readHelper(listedOne.file, raw);
             if (one === undefined) return;
             helpers.set(one.agent, { ...one, modified: listedOne.modified });
@@ -1281,9 +1283,10 @@
           const had = cards.get(listedOne.file);
           if (had !== undefined && had.modified === listedOne.modified) return;
           let raw;
-          try { raw = await board.read(at(listedOne.file)); } catch { missed = true; return; }
+          try { raw = await board.read(at(listedOne.file)); } catch (error) { missed = error; return; }
           const one = readCard(listedOne.file, raw);
           if (one === undefined || one.press === "remove") { if (had !== undefined) { cards.delete(listedOne.file); changed = true; } return; }
+          if (!atWork(one)) notes.delete(one.agent);
           // A piece being named keeps the name its field was opened on; pieces that came meanwhile are drawn.
           const pieces = one.pieces.map((each, n) => (had !== undefined && naming.has(`${listedOne.file}#${n}`) ? had.pieces[n] ?? each : each));
           cards.set(listedOne.file, { ...one, pieces, modified: listedOne.modified });
@@ -1291,7 +1294,7 @@
           changed = true;
         }),
       ]);
-      if (missed) arm(); else { clearTimeout(again); again = null; }
+      if (missed) arm(missed); else { clearTimeout(again); again = null; told = false; }
       if (changed || page.childElementCount === 0) draw();
       // A job a link asked for stays asked for through a read that missed it, and is read again with the next read.
       if (waiting !== null) { const file = waiting; if (cards.has(file) || [...helpers.values()].some((each) => each.file === file)) { waiting = null; focusOn_(file); } else if (!missed || !inTab.has(file)) waiting = null; }
@@ -1310,7 +1313,7 @@
 
     if (board === undefined) { page.replaceChildren(h("p", { class: "board-empty" }, w().empty)); return true; }
     // On another package's page the board's word that files changed names each reached tab's; no list of files is anything at all.
-    board.on("files", (given) => { if (tab === undefined || !Array.isArray(given?.files) || given.files.some((one) => one.tab === tab)) read(); });
+    board.on("files", (given) => { if (tab === undefined || !Array.isArray(given?.files) || given.files.some((one) => one.tab === tab)) { told = true; read(); } });
     if (tab === undefined) {
       board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
       board.on("focus", (file) => { if (cards.size === 0 && helpers.size === 0) waiting = file; else focusOn_(file); });

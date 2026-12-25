@@ -181,6 +181,28 @@ it("reads each helper's newest eight runs at the open, knows the older by the li
   expect(reads()).toHaveLength(21);
 });
 
+it("with cx's computer off asks for its list at most twice, and reads by itself once the board says the computer is on", async () => {
+  const later = new Map<unknown, () => void>(), real = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  const spies = [
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((done: () => void, ms?: number) => { if (ms !== 3000) return real(done, ms); const id = {}; later.set(id, done); return id; }) as never),
+    vi.spyOn(globalThis, "clearTimeout").mockImplementation(((id: never) => { if (!later.delete(id)) realClear(id); }) as never),
+  ];
+  try {
+    const p = page([card(runFile(T0, "buy-box", "g0"), { agent: "buy-box", name: "check", state: "done", at: T0, ended: T0 + 60_000, took: 60 })]);
+    await settle();
+    const board = (p.window as unknown as { cxBoard: { list(given?: unknown): Promise<unknown> } }).cxBoard, list = board.list.bind(board);
+    let asked = 0, why: string | undefined = "box_not_running";
+    board.list = async (given) => { asked += 1; if (why !== undefined) throw new Error(why); return list(given); };
+    /** A minute by the clock, from the board's word that files changed. */
+    const minute = async (): Promise<number> => { asked = 0; await p.hear("files"); await settle(); for (let n = 0; n < 20; n++) { const due = [...later.values()]; later.clear(); for (const again of due) again(); await settle(); } return asked; };
+    expect(await minute()).toBe(2);
+    why = "board_unreadable";
+    expect(await minute()).toBe(21);
+    why = undefined;
+    expect(await minute()).toBe(1);
+  } finally { for (const spy of spies) spy.mockRestore(); }
+});
+
 it("keeps a job a board link asked for through a refused read, reads it again with the next read, and opens it", async () => {
   const hour = 3_600_000;
   const p = page(Array.from({ length: 12 }, (_, n) => card(runFile(T0 + n * hour, "buy-box", `g${n}`), { agent: "buy-box", name: `check ${n}`, state: "done", at: T0 + n * hour, ended: T0 + n * hour + 60_000, took: 60 })));
@@ -504,12 +526,14 @@ it("takes what arrives while the page is open: the new file in its place, the ke
 });
 
 it("keeps the keyboard on a file's box in the part of an opened stretch it is in, where the file was both written and read", async () => {
-  const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
+  const one = card("a-subagent-1.md", { files: ["reports/shared.md"], reads: ["board/acct-1/helpers/agent-a.md", "https://www.amazon.com/dp/B0EXAMPLE1", "reports/shared.md"] });
   const p = page([one]);
   await settle();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1 });
   press(p, '[data-act="jobs"]');
   press(p, '[data-act="open"]');
+  // The board's own files are none the seller put there.
+  expect(p.document.getElementById("part-reads")!.textContent).not.toContain("agent-a.md");
   (p.document.querySelector(`#part-reads [data-cx-file="reports/shared.md"]`) as unknown as { focus(): void }).focus();
   await p.change({ ...one, state: "done", ended: T0 + 1000, took: 1, files: ["reports/shared.md", "reports/new.md"] });
   const on = p.document.activeElement as unknown as { getAttribute(name: string): string | null; closest(selector: string): { id: string } | null };
@@ -594,6 +618,11 @@ it("writes to a helper in the board's own message box, sends the words to cx wit
   expect([p.document.querySelector(".cx-box"), p.document.querySelector(".hc-note")?.textContent, focused(p), p.document.getElementById("said")?.textContent]).toEqual([null, "已交给 cx", "tell", ""]);
   await new Promise((done) => setTimeout(done, 80));
   expect(p.document.getElementById("said")?.textContent).toBe("已交给 cx");
+  // It stays while the helper works, and goes as its work ends, here or by cx's stop.
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "working", files: ["a.csv", "b.csv"] }));
+  expect(p.document.querySelector(".hc-head ~ .hc-note")?.textContent).toBe("已交给 cx");
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "done", ended: T0 + 1000, files: ["a.csv", "b.csv"] }));
+  expect(p.document.querySelector(".hc-head ~ .hc-note")).toBeNull();
   tell().click();
   expect([p.document.querySelector(".hc-head ~ .hc-note"), (p.document.querySelector(".hc-helper .cx-box textarea") as unknown as Field).value]).toEqual([null, ""]);
 });

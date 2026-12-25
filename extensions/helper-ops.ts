@@ -21,6 +21,23 @@ export const PAGE_STATE: Readonly<Record<string, string>> = {
 
 export const unknownHelper = (agent: string, names: readonly string[]): string =>
   `No helper is named ${agent}. The helpers here: ${names.length === 0 ? "none" : names.join(", ")}.`;
+/**
+ * The helper cx means. A name for the tools is one helper's alone, so it goes before a card's; where another card shows it too, the answer says so.
+ * A card's name stands for its helper where one card has it; where several do, cx is given their names for the tools and nothing is done.
+ */
+export function meant(cwd: string, owner: string, said: string): { readonly agent: string; readonly title: string } {
+  const name = said.trim(), all = helpersIn(join(personDir(cwd) ?? "", TAB)), known = all.has(name) || helperNames(cwd, owner).includes(name);
+  const same = [...all].flatMap(([agent, one]) => (agent !== name && (one.title.zh === name || one.title.en === name) ? [agent] : []));
+  if (!known && same.length > 1) throw new Error(`${same.length} helpers are shown as ${name}, and nothing was done. Their names for your tools: ${same.join(", ")}.`);
+  const agent = known ? name : same[0] ?? name, title = all.get(agent)?.title.zh ?? agent;
+  return { agent, title: known && same.length > 0 ? `${title} (its name for your tools: ${agent}; also shown as ${name}: ${same.join(", ")})` : title };
+}
+/** Said of a run at work that holds nothing but the words the seller added its helper with. */
+export function settingUp(dir: string): string {
+  const given = [...items(join(dir, "pieces")), ...items(join(dir, "inbox"))].filter((one) => one.kind === "piece" || one.kind === "message");
+  return ["queued", "working"].includes(String(readStatus(dir)?.state)) && given.length > 0 && given.every((one) => one.added === true)
+    ? " Before these words, it was reading the instructions the seller just wrote for it and had been given no other work." : "";
+}
 export const badName = (agent: string): string => `“${agent}” cannot name a helper: a name is 1 to 80 letters, digits, _ or -.`;
 export const forkedAlready = (agent: string): string => `${agent} has a conversation already, so it cannot start from yours. \`fork\` makes a new helper, under a name no helper has.`;
 export const pausedHelper = (agent: string): string => `${agent} is 已暂停, and nothing was handed to it. helper_message lets it go on; helper_stop ends what it was on, and it then takes new work.`;
@@ -28,7 +45,7 @@ export const goneHelper = (agent: string, gone: Gone): string => gone.off
   ? `${agent} came with ${gone.name}, which the seller switched off on the plugins page.`
   : `${agent} came with ${gone.name}, which is no longer installed or is switched off.`;
 export const unknownRun = (run: string): string => `No helper is named ${run}, or it has had no work yet.`;
-const readsIt = (agent: string): string => `${agent} is at work and reads your words after its current step. Its end wakes you.`;
+const readsIt = (agent: string, before = ""): string => `${agent} is at work and reads your words after its current step.${before} Its end wakes you.`;
 export const stoppedRun = (agent: string): string => `${agent} was stopped (已停止), and what it was on does not go on. It takes new work with helper_start.`;
 
 /**
@@ -70,6 +87,8 @@ export type Asked = {
   readonly key?: string | undefined;
   /** Whether the words are for its 指令; a helper cx makes is always asked. */
   readonly rules?: boolean | undefined;
+  /** Whether they are the words the seller added it with. */
+  readonly added?: boolean | undefined;
   /** Whether a name no helper has makes one: cx's own call does, a scheduled task's does not. */
   readonly makes?: boolean | undefined;
   /** cx's own session, for a helper that starts from cx's conversation. */
@@ -147,12 +166,13 @@ export function start(asked: Asked): Done {
     ...(agent.inheritProjectContext ? [] : ["--no-context-files"]), ...(agent.inheritSkills ? [] : ["--no-skills"]),
     "-e", IN_HELPER, ...agent.only.flatMap((path) => ["-e", path]),
   ];
+  const at = holder(root, key), before = at === undefined ? "" : settingUp(runDir(root, at));
   const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
-    (dir: string) => put(dir, { kind: "piece", text: asked.task, title: asked.title, key: asked.key, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
+    (dir: string) => put(dir, { kind: "piece", text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
   const run = place(root, mine);
   return { ok: true, run, made, words: run === mine
     ? `${agent.name} has started, 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
-    : `${agent.name} is at work and reads this after its current step. Its end wakes you.` };
+    : `${agent.name} is at work and reads this after its current step.${before} Its end wakes you.` };
 }
 
 /**
@@ -179,9 +199,10 @@ export function message(cwd: string, run: string, text: string, rules = false, c
   clearStale(root, key);
   const at = holder(root, key);
   if (at !== undefined) {
+    const before = settingUp(runDir(root, at));
     put(runDir(root, at), words);
     const now = carry(root, at) ?? at;
-    return { ok: true, run: now, words: readsIt(agent) };
+    return { ok: true, run: now, words: readsIt(agent, before) };
   }
   const found = discover(cwd);
   const gone = goneOf(cwd, found, agent);
