@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1
+
+- Tells another plugin that asks whose a conversation is, so that a list of what was changed can name the helper.
+
 ## 0.24.0
 
 - Press a helper's face to choose its model and thinking level. Without a choice it uses the same as cx. This needs a board that lends cx's card; on an older one the face stays a picture.
