@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0
+
+- What cx asks of a helper whose last job is over is a new job, with its own title, its own time and its own line in the work log. The helper keeps its conversation. A helper you paused goes on with the same job, as before.
+
 ## 0.24.1
 
 - The box that opens on a helper's card no longer says "Message the helper" in it. A screen reader still reads its name.

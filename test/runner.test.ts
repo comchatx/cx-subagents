@@ -103,7 +103,7 @@ it("puts work for a helper at work into the same stretch at once, and starts ano
   expect(readdirSync(join(rootOf(cwd), "runs")).sort()).toEqual([one, other, theirs].sort());
 }, 30_000);
 
-it("takes cx's words into a run at work at its next step, and goes on with a run that ended on the same run, its time added", async () => {
+it("takes cx's words into a run at work at its next step, and starts a new run in the same conversation with words to one that ended, its time its own", async () => {
   script([{ on: "Check", tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "first" }, { on: "UK", say: "again" }]);
   const run = started(start(asked()));
   await until(() => status(run)["state"], (state) => state === "working");
@@ -112,19 +112,22 @@ it("takes cx's words into a run at work at its next step, and goes on with a run
   const first = await ended(run);
   expect(logged().map((one) => one["command"] as { type?: string; message?: string } | undefined).filter((one) => one?.type === "steer")).toEqual([{ type: "steer", message: given(`Add Japan.\n\n${NOW}`) }]);
   const again = message(cwd, run, "Now the UK.");
-  expect(again).toMatchObject({ ok: true, run, words: expect.stringContaining("正在处理") });
-  await until(() => status(run)["startedAt"], (at) => at !== first["startedAt"]);
-  const second = await ended(run);
-  expect(second).toMatchObject({ state: "done", firstAt: first["firstAt"] });
-  expect(second["ran"] as number).toBeGreaterThanOrEqual(first["ran"] as number);
-  expect(readFileSync(join(runDir(rootOf(cwd), run), "result.md"), "utf8")).toBe("again\n");
+  expect(again).toMatchObject({ ok: true, words: expect.stringContaining("as a new job, 正在处理") });
+  const next = (again as { run: string }).run;
+  expect(next).not.toBe(run);
+  const second = await ended(next);
+  expect(second).toMatchObject({ state: "done", firstAt: second["startedAt"] });
+  expect(second["firstAt"] as number).toBeGreaterThanOrEqual(first["endedAt"] as number);
+  // The one before keeps its end, its time and its result.
+  expect(status(run)).toEqual(first);
+  expect([run, next].map((one) => readFileSync(join(runDir(rootOf(cwd), one), "result.md"), "utf8"))).toEqual(["first\n", "again\n"]);
   // The second start reopened the run's session, under the same id, and was given the words as its prompt.
   const starts = logged().filter((one) => one["started"] !== undefined).map((one) => one["started"] as string[]);
   expect(starts.map((argv) => argv[argv.indexOf("--session-id") + 1])).toEqual([run, run]);
   expect(logged().filter((one) => (one["command"] as { type?: string } | undefined)?.type === "prompt").map((one) => (one["command"] as { message: string }).message)).toEqual([given("Check the titles."), given(`Now the UK.\n\n${NOW}`)]);
 }, 30_000);
 
-it("pauses a run at work at its next step, holds its helper from new work until it goes on or is stopped, and does not go on with a stopped run", async () => {
+it("pauses a run at work at its next step, holds its helper from new work until it goes on or is stopped, and starts a new run with words to a stopped one", async () => {
   script([{ tools: [{ id: "t1", name: "bash", ms: 10_000 }], say: "never" }]);
   const run = started(start(asked()));
   await until(() => status(run)["state"], (state) => state === "working");
@@ -135,6 +138,12 @@ it("pauses a run at work at its next step, holds its helper from new work until 
   expect([pause(cwd, run), stop(cwd, "no-such-run")]).toEqual([false, false]);
   expect(start(asked({ task: "later" }))).toMatchObject({ ok: false, paused: true, words: expect.stringContaining("已暂停") });
   expect(stop(cwd, run)).toBe(true);
+  expect(status(run)["state"]).toBe("stopped");
+  script([{ say: "short" }]);
+  const next = message(cwd, run, "Shorter, please.\nThree lines.") as { ok: boolean; run: string };
+  expect(next.ok).toBe(true);
+  expect(next.run).not.toBe(run);
+  expect((await ended(next.run))["state"]).toBe("done");
   expect(status(run)["state"]).toBe("stopped");
 }, 30_000);
 

@@ -334,7 +334,7 @@ it("lets a helper go whose run a stop of the computer cut, at the next session's
   expect(readdirSync(join(rootOf(cwd), "runs")).filter((run) => pieces(runDir(rootOf(cwd), run)).some((each) => each.key === "k1"))).toHaveLength(2);
   // cx's words to the cut run go on from it, and are not left for a runner that is gone.
   const answer = await one.call("helper_message", { agent: "helper", message: "Go on." });
-  expect(answer.content[0]!.text).toMatch(/reads your words after its current step|goes on with your words/);
+  expect(answer.content[0]!.text).toMatch(/reads your words after its current step|has started on your words/);
   expect(one.sent.filter((sent) => sent.customType === END && sent.details?.["state"] === "off")).toHaveLength(1);
 }, 60_000);
 
@@ -518,8 +518,9 @@ it("starts a helper on the model and level its file names, cx's where it names n
   expect(jobArgs(second)).toEqual(["--model", "google/gemini-3.6-flash", "--thinking", "max"]);
   await ended(first);
   helperFile("a", "A", 'model: "google/gemini-3.6-pro"\n');
-  await one.call("helper_message", { agent: "a", message: "Go on." });
-  expect(jobArgs(first)).toEqual(["--model", "google/gemini-3.6-pro", "--thinking", "low"]);
+  const next = String((await one.call("helper_message", { agent: "a", message: "Go on." })).details["run"]);
+  expect(next).not.toBe(first);
+  expect(jobArgs(next)).toEqual(["--model", "google/gemini-3.6-pro", "--thinking", "low"]);
   await ended(second);
 }, 30_000);
 
