@@ -596,8 +596,10 @@ it("writes to a helper in the board's own message box, sends the words to cx wit
   expect([p.document.querySelector(".cx-box"), p.document.querySelector(".hc-note")?.textContent, focused(p), p.document.getElementById("said")?.textContent]).toEqual([null, "已交给 cx", "tell", ""]);
   await new Promise((done) => setTimeout(done, 80));
   expect(p.document.getElementById("said")?.textContent).toBe("已交给 cx");
-  // Stopped, by cx here, the helper has nothing of it left.
-  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "stopped", files: ["a.csv"] }));
+  // It stays while the helper works, and goes as its work ends, here or by cx's stop.
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "working", files: ["a.csv", "b.csv"] }));
+  expect(p.document.querySelector(".hc-head ~ .hc-note")?.textContent).toBe("已交给 cx");
+  await p.change(card("a-subagent-1.md", { name: "竞品对比", state: "done", ended: T0 + 1000, files: ["a.csv", "b.csv"] }));
   expect(p.document.querySelector(".hc-head ~ .hc-note")).toBeNull();
   tell().click();
   expect([p.document.querySelector(".hc-head ~ .hc-note"), (p.document.querySelector(".hc-helper .cx-box textarea") as unknown as Field).value]).toEqual([null, ""]);

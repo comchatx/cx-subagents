@@ -2127,7 +2127,7 @@
           try { raw = await board.read(at(listedOne.file)); } catch { missed = true; return; }
           const one = readCard(listedOne.file, raw);
           if (one === undefined || one.press === "remove") { if (had !== undefined) { cards.delete(listedOne.file); changed = true; } return; }
-          if (one.state === "stopped") notes.delete(one.agent);
+          if (!atWork(one)) notes.delete(one.agent);
           // A piece being named keeps the name its field was opened on; pieces that came meanwhile are drawn.
           const pieces = one.pieces.map((each, n) => (had !== undefined && naming.has(`${listedOne.file}#${n}`) ? had.pieces[n] ?? each : each));
           cards.set(listedOne.file, { ...one, pieces, modified: listedOne.modified });
