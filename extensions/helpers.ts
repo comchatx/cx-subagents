@@ -71,7 +71,7 @@ function helperLine(root: string, name: string, owner: string, shown: string): s
   const last = own.at(-1);
   if (last === undefined) return `- ${shown}: no work yet`;
   const given = pieces(last.dir).map((one: { title?: unknown; text?: unknown }) => firstLine(String(one.title ?? one.text)));
-  const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + pieces(one.dir).length, 0);
+  const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + (pieces(one.dir).length || (one.status.pieces ?? 0)), 0);
   const when = last.status.endedAt === undefined ? "" : `, ${new Date(last.status.endedAt).toISOString().slice(0, 16)}Z`;
   return `- ${shown}: ${standing(last.dir)}${settingUp(last.dir) && `.${SETTING_UP}`} · ${(given.length > 0 ? given : [firstLine(String(readJob(last.dir)?.title ?? readJob(last.dir)?.task ?? ""))]).map((one: string) => `“${one}”`).join(", ")}${when}; ${done} done`;
 }
@@ -126,7 +126,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     ui?.setWidget(WIDGET, line);
   };
   const keyed = new Map<string, string>();
-  /** When finished runs were last cleared here. */
+  /** When old runs were last cleared here. */
   let cleared = 0;
 
   /** What pi was handed and the conversation does not hold yet, by its marker's path or, with no run of its own, a word; `again`, handed over twice. */
@@ -188,8 +188,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       if (state === "working") report(key, now.agent, "running", began, began);
       else if (ENDS.has(state) || state === "off") report(key, now.agent, state === "off" ? "failed" : state as RunState["state"], now.endedAt ?? Date.now(), began);
     }
-    // A run a stop of the computer cut is told as an end too, once a cut.
-    const told = toldMark(now);
+    // A run a stop of the computer cut is told as an end too, once a cut. One without its job is an old run, cleared with its marker.
+    const told = existsSync(join(dir, "job.json")) ? toldMark(now) : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
     if (told !== undefined && !quietEnd(dir, now)) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
     if (now.open?.since !== undefined) {

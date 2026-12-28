@@ -1,12 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { helperDir, helperKey, readStatus, rootOf, runDir, runs, settle, writeStatus, writeWhole } from "../extensions/helper-line.js";
-import { clearOld, leftOf, toldMark } from "../extensions/old-runs.js";
+import { clearOld, toldMark } from "../extensions/old-runs.js";
 import { removeHelper } from "../extensions/remove-helper.js";
-import { watchRuns } from "../extensions/run-watch.js";
 import { Box, scriptedModel } from "./world.js";
 
 const NOW = Date.UTC(2027, 0, 20), DAY = 86_400_000, ME = "acct_1";
@@ -19,27 +18,34 @@ function ran(run: string, days: number, change: Record<string, unknown> = {}, { 
   const dir = runDir(root, run), endedAt = NOW - days * DAY;
   mkdirSync(join(dir, "pieces"), { recursive: true });
   writeWhole(join(dir, "job.json"), JSON.stringify({ run, agent, helper: helperKey(agent, owner), task: run }));
-  writeWhole(join(dir, "pieces", "1.json"), JSON.stringify({ kind: "piece", text: run }));
+  writeWhole(join(dir, "pieces", "1766000000000-a1b2c3.json"), JSON.stringify({ kind: "piece", text: run }));
   writeWhole(join(dir, "events.jsonl"), "{}\n");
+  mkdirSync(join(dir, "asks"));
+  for (const name of ["1.json", "1.answer.json", "1.told"]) writeFileSync(join(dir, "asks", name), "{}");
+  mkdirSync(join(dir, "inbox"));
+  writeFileSync(join(dir, `open-${endedAt}`), "");
   if (report) writeWhole(join(dir, "result.md"), `Report of ${run}\n`);
   writeStatus(dir, { run, agent, owner, state: "done", startedAt: endedAt - 60_000, endedAt, ...(report ? { result: "result.md" } : {}), ...change });
   if (told) writeFileSync(join(dir, toldMark(readStatus(dir)) ?? "told-0"), "");
 }
 const names = (run: string): string[] => { try { return readdirSync(runDir(root, run)).sort(); } catch { return []; } };
-const whole = (): string[] => runs(root).filter((run: string) => existsSync(join(runDir(root, run), "status.json")));
+/** The runs whose record stands. */
+const whole = (): string[] => runs(root).filter((run: string) => existsSync(join(runDir(root, run), "job.json")));
+const LEFT = ["result.md", "status.json"], report = (run: string): string => readFileSync(join(runDir(root, run), "result.md"), "utf8");
 
-it("leaves of a run that ended 30 days ago its report alone, and nothing of one with no report; what can go on is kept 90 days", () => {
+it("leaves of a run that ended 30 days ago its report and its status, untouched; what can go on is kept 90 days", () => {
   ran("done-29", 29); ran("done-30", 30); ran("failed-31", 31, { state: "failed" }, { report: false }); ran("stopped-31", 31, { state: "stopped" }, { report: false });
   ran("paused-89", 89, { state: "paused" }); ran("paused-90", 90, { state: "paused" });
   // Cut by the computer's stop: it has no end of its own.
   ran("off-89", 89, { state: "off", endedAt: null }); ran("off-91", 91, { state: "off", endedAt: null });
   // The latest of a helper is what cx's next words go on from.
   ran("latest-89", 89, {}, { agent: "ads" }); ran("before-it", 90, {}, { agent: "ads" }); ran("latest-91", 91, {}, { agent: "stock" });
+  const said = readFileSync(join(runDir(root, "done-30"), "status.json"), "utf8");
   clearOld(root, ME, NOW);
   expect(whole()).toEqual(["done-29", "latest-89", "off-89", "paused-89"]);
-  expect([names("done-30"), readFileSync(join(runDir(root, "done-30"), "result.md"), "utf8")]).toEqual([["result.md"], "Report of done-30\n"]);
-  expect([names("failed-31"), names("stopped-31"), names("before-it"), names("latest-91")]).toEqual([[], [], ["result.md"], ["result.md"]]);
-  // A second time changes nothing, and neither a session's start nor a due task trips over a report left alone.
+  expect([names("done-30"), report("done-30"), readFileSync(join(runDir(root, "done-30"), "status.json"), "utf8")]).toEqual([LEFT, "Report of done-30\n", said]);
+  expect([names("failed-31"), names("stopped-31"), names("before-it"), names("latest-91"), names("off-91"), names("paused-90")]).toEqual([["status.json"], ["status.json"], LEFT, LEFT, LEFT, LEFT]);
+  // A second time changes nothing, and neither a session's start nor a due task trips over what is left.
   const before = readdirSync(join(root, "runs"), { recursive: true });
   clearOld(root, ME, NOW); settle(root, ME);
   expect(readdirSync(join(root, "runs"), { recursive: true })).toEqual(before);
@@ -50,12 +56,12 @@ it("leaves alone what is at work or waits, another person's, and an end cx was n
   ran("working", 40, { state: "working", endedAt: null }); ran("queued", 40, { state: "queued", startedAt: null, endedAt: null });
   ran("theirs", 40, {}, { owner: "acct_2" }); ran("untold", 200, {}, { told: false });
   ran("quiet", 40, { silent: true }, { told: false, report: false });
-  writeWhole(join(runDir(root, "quiet"), "pieces", "1.json"), JSON.stringify({ kind: "piece", text: "due", key: "task" }));
+  writeWhole(join(runDir(root, "quiet"), "pieces", "1766000000000-a1b2c3.json"), JSON.stringify({ kind: "piece", text: "due", key: "task" }));
   // Silent, but with work of cx's own among it, whose end cx has yet to hear.
   ran("asked", 40, { silent: true }, { told: false });
   clearOld(root, ME, NOW);
   expect(whole()).toEqual(["asked", "newest", "queued", "theirs", "untold", "working"]);
-  expect(names("quiet")).toEqual([]);
+  expect(names("quiet")).toEqual(["status.json"]);
 });
 
 it("a job that went on after a pause cx heard of stays until cx has heard of its next end", () => {
@@ -66,54 +72,62 @@ it("a job that went on after a pause cx heard of stays until cx has heard of its
   expect(whole()).toEqual(["again", "cut-again", "newest"]);
   for (const run of ["again", "cut-again"]) writeFileSync(join(runDir(root, run), toldMark(readStatus(runDir(root, run)))!), "");
   clearOld(root, ME, NOW);
-  expect(whole()).toEqual(["newest"]);
+  expect([whole(), names("again"), names("cut-again")]).toEqual([["newest"], LEFT, LEFT]);
 });
 
-it("keeps a job that never began, and one whose times cannot be read", () => {
+it("keeps a run whole whose owner, start or end is not known; a computer that names no person writes an empty owner, which is known", () => {
   ran("newest", 1); ran("never", 200, { state: "stopped", startedAt: null, byUpdate: true }); ran("odd-start", 200, { startedAt: "x" }); ran("odd-end", 200, { endedAt: "x" }); ran("no-end", 200, { endedAt: null });
+  ran("whose", 200, { owner: null }); ran("nobody", 200, {}, { owner: "" }); ran("nobody-new", 1, {}, { owner: "" }); ran("no-status", 200); rmSync(join(runDir(root, "no-status"), "status.json"));
+  const before = readdirSync(join(root, "runs"), { recursive: true });
   clearOld(root, ME, NOW);
-  expect(whole()).toEqual(["never", "newest", "no-end", "odd-end", "odd-start"]);
+  expect(readdirSync(join(root, "runs"), { recursive: true })).toEqual(before);
+  clearOld(root, "", NOW);
+  expect(whole()).toEqual(["never", "newest", "no-end", "no-status", "nobody-new", "odd-end", "odd-start", "whose"]);
 });
 
-it("ends what a stop of the computer left half done, before the report was put back or after, of this person alone", () => {
-  ran("newest", 1); ran("before", 40); ran("after", 40); ran("theirs", 40, {}, { owner: "acct_2" }); ran("whose", 40);
-  const gone = (run: string): string => join(root, "runs", `.gone-${run}`);
-  for (const run of ["before", "after", "theirs", "whose"]) renameSync(runDir(root, run), gone(run));
-  mkdirSync(runDir(root, "after")); renameSync(join(gone("after"), "result.md"), join(runDir(root, "after"), "result.md"));
-  rmSync(join(gone("whose"), "status.json"));
-  const kept = [readdirSync(gone("theirs")), readdirSync(gone("whose"))];
+it("a folder that cannot be read, or a file that cannot be taken away, leaves the report where it is, and the next time goes on", () => {
+  ran("newest", 1); ran("shut", 40); ran("held", 40);
+  const shut = runDir(root, "shut"), pieces = join(runDir(root, "held"), "pieces");
+  const before = names("shut");
+  chmodSync(shut, 0o300); chmodSync(pieces, 0o500);
+  try {
+    clearOld(root, ME, NOW);
+    chmodSync(shut, 0o700);
+    expect([names("shut"), report("shut"), report("held")]).toEqual([before, "Report of shut\n", "Report of held\n"]);
+    expect(names("held")).toEqual(expect.arrayContaining([...LEFT, "pieces"]));
+  } finally { chmodSync(shut, 0o700); chmodSync(pieces, 0o700); }
   clearOld(root, ME, NOW);
-  expect([names("before"), names("after"), readFileSync(join(runDir(root, "before"), "result.md"), "utf8")]).toEqual([["result.md"], ["result.md"], "Report of before\n"]);
-  expect(readdirSync(join(root, "runs")).sort()).toEqual([".gone-theirs", ".gone-whose", "after", "before", "newest"]);
-  expect([readdirSync(gone("theirs")), readdirSync(gone("whose"))]).toEqual(kept);
+  expect([names("shut"), names("held"), report("shut"), report("held")]).toEqual([LEFT, LEFT, "Report of shut\n", "Report of held\n"]);
 });
 
-it("the list of reports left names no run that holds more than its report, and nothing outside the runs", () => {
-  ran("live", 0, { state: "working", endedAt: null }, { agent: "ads" }); ran("old", 40); ran("newest", 1);
+it("stopped after any file, the next time ends it, though the marker of its end is gone already", () => {
+  ran("newest", 1); ran("whole", 40);
+  const files = readdirSync(runDir(root, "whole"), { recursive: true }).map(String).filter((name) => ![...LEFT, "asks", "inbox", "pieces", "job.json"].includes(name));
+  // The job goes first, then the others one by one.
+  files.forEach((_, n) => { ran(`cut-${n}`, 40); for (const name of ["job.json", ...files.slice(0, n + 1)]) rmSync(join(runDir(root, `cut-${n}`), name)); });
   clearOld(root, ME, NOW);
-  const list = join(helperDir(root, helperKey("guard", ME)), "reports");
-  writeFileSync(list, `${readFileSync(list, "utf8")}live\n../helpers\n.\ngone-long-ago\n`);
-  expect(leftOf(root, helperKey("guard", ME))).toEqual(["old"]);
+  expect(files.length).toBeGreaterThan(5);
+  for (const n of files.keys()) expect([names(`cut-${n}`), report(`cut-${n}`)]).toEqual([LEFT, `Report of cut-${n}\n`]);
 });
 
-it("a helper the seller removes takes the reports left of its old runs along, and no other helper's", async () => {
-  ran("mine-new", 1); ran("mine-old", 40); ran("other-new", 1, {}, { agent: "ads" }); ran("other-old", 40, {}, { agent: "ads" });
-  const owner = "";
-  for (const run of runs(root)) writeStatus(runDir(root, run), { owner: null });
-  for (const run of runs(root)) { const job = join(runDir(root, run), "job.json"); writeWhole(job, readFileSync(job, "utf8").replace(`@${ME}`, `@${owner}`)); }
-  clearOld(root, owner, NOW);
-  expect(leftOf(root, helperKey("guard", owner))).toEqual(["mine-old"]);
+it("touches no file it does not know by its name, nor what a link leads to", () => {
+  ran("newest", 1); ran("old", 40);
+  const dir = runDir(root, "old"), away = join(cwd, "away");
+  mkdirSync(away); writeFileSync(join(away, "1766000000000-a1b2c3.json"), "outside");
+  writeFileSync(join(dir, "notes.md"), "the seller's"); writeFileSync(join(dir, "pieces", "list.json"), "kept"); mkdirSync(join(dir, "more")); writeFileSync(join(dir, "more", "job.json"), "kept"); symlinkSync(away, join(dir, "link"));
+  clearOld(root, ME, NOW);
+  expect(readdirSync(dir, { recursive: true }).map(String).sort()).toEqual(["link", "link/1766000000000-a1b2c3.json", "more", "more/job.json", "notes.md", "pieces", "pieces/list.json", ...LEFT]);
+  expect(readFileSync(join(away, "1766000000000-a1b2c3.json"), "utf8")).toBe("outside");
+});
+
+it("a helper the seller removes takes what is left of its old runs along, and no other helper's", async () => {
+  const none = { owner: "" };
+  ran("mine-new", 1, {}, none); ran("mine-old", 40, {}, none); ran("other-new", 1, {}, { ...none, agent: "ads" }); ran("other-old", 40, {}, { ...none, agent: "ads" });
+  clearOld(root, "", NOW);
+  expect(names("mine-old")).toEqual(LEFT);
   expect(await removeHelper({ sendUserMessage: () => {} } as unknown as ExtensionAPI, { cwd } as unknown as ExtensionContext, "guard")).toBeUndefined();
   expect(runs(root)).toEqual(["other-new", "other-old"]);
-  expect(existsSync(helperDir(root, helperKey("guard", owner)))).toBe(false);
-});
-
-it("a report left alone tells nobody of an end", () => {
-  ran("newest", 1); ran("old", 40);
-  clearOld(root, ME, NOW);
-  const heard: string[] = [], watcher = watchRuns(() => root, () => ME, (run) => { heard.push(run); });
-  watcher.look(); watcher.look(); watcher.stop();
-  expect(heard).toEqual(["newest"]);
+  expect(existsSync(helperDir(root, helperKey("guard", "")))).toBe(false);
 });
 
 it("clears at a session's start, and at a due time once a day has passed since: a computer kept on for a guard has no new session", async () => {
@@ -126,9 +140,14 @@ it("clears at a session's start, and at a due time once a day has passed since: 
     const ago = (days: number): Record<string, unknown> => ({ startedAt: Date.now() - days * DAY, endedAt: Date.now() - days * DAY });
     ran("newest", 0, ago(0.5), { owner: "p1" }); ran("old", 0, ago(31), { owner: "p1" }); ran("tomorrow", 0, ago(29), { owner: "p1" });
     box.start();
-    await expect.poll(() => names("old"), { timeout: 30_000 }).toEqual(["result.md"]);
+    await expect.poll(() => names("old"), { timeout: 30_000 }).toEqual(LEFT);
     expect(whole()).toContain("tomorrow");
     box.prompt("/due");
-    await expect.poll(() => names("tomorrow"), { timeout: 30_000 }).toEqual(["result.md"]);
+    await expect.poll(() => names("tomorrow"), { timeout: 30_000 }).toEqual(LEFT);
+    // Their markers are gone: a new session still tells cx nothing of their ends.
+    await box.kill(); box.start();
+    box.prompt("Good morning");
+    await expect.poll(() => model.asked.some((one) => one.last.includes("Good morning")), { timeout: 30_000 }).toBe(true);
+    expect(JSON.stringify([model.asked, box.frames])).not.toMatch(/Report of (?:old|tomorrow)/);
   } finally { await box.stop(); await model.close(); }
 }, 90_000);

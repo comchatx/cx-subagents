@@ -7,7 +7,6 @@ import { helperFile, SCHEDULE_TAB } from "./helper-files.js";
 import { alive, AT_WORK, helperDir, helperKey, holder, readJob, readStatus, rootOf, runDir, runs } from "./helper-line.js";
 import { stop } from "./helper-ops.js";
 import { ownerOf } from "./helper-runs.js";
-import { clearOld, leftOf } from "./old-runs.js";
 import { GENERAL, namedHelper } from "./one-job.js";
 
 /** How long a helper at work is waited for once it is stopped: its runner ends its pi within three seconds. */
@@ -32,8 +31,6 @@ export async function removeHelper(pi: ExtensionAPI, ctx: ExtensionContext, agen
   const cwd = ctx.cwd, root = rootOf(cwd), owner = ownerOf(cwd), key = helperKey(agent, owner);
   if (agent === CX) return notHelper;
   if (discover(cwd).agents.has(agent)) return `${agent} is brought by a plugin or an agent file, and goes with it.`;
-  // A run whose clearing a stop cut short is not among the runs until it is done.
-  clearOld(root, owner);
   const own = runs(root).filter((run) => { const status = readStatus(runDir(root, run)); return status?.agent === agent && (status.owner ?? "") === owner; });
   for (const run of own) stop(cwd, run);
   const atWork = (): boolean => holder(root, key) !== undefined || own.some((run) => alive(readStatus(runDir(root, run))?.pid));
@@ -49,8 +46,7 @@ export async function removeHelper(pi: ExtensionAPI, ctx: ExtensionContext, agen
     const file = helperFile(agent);
     if (file !== undefined) rmSync(join(tab, file), { force: true });
   }
-  const folders = new Set<string>([key, ...own.flatMap((run) => readJob(runDir(root, run))?.helper ?? [])]), left = [...folders].flatMap((folder) => leftOf(root, folder));
-  for (const folder of folders) rmSync(helperDir(root, folder), { recursive: true, force: true });
-  for (const run of [...own, ...left]) rmSync(runDir(root, run), { recursive: true, force: true });
+  for (const folder of new Set([key, ...own.flatMap((run) => readJob(runDir(root, run))?.helper ?? [])])) rmSync(helperDir(root, folder), { recursive: true, force: true });
+  for (const run of own) rmSync(runDir(root, run), { recursive: true, force: true });
   return undefined;
 }
