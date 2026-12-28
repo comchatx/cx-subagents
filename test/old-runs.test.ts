@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -62,6 +62,35 @@ it("leaves alone what is at work or waits, another person's, and an end cx was n
   clearOld(root, ME, NOW);
   expect(whole()).toEqual(["asked", "newest", "queued", "theirs", "untold", "working"]);
   expect(names("quiet")).toEqual(["status.json"]);
+});
+
+it("a silent end cx was not told of goes on proof alone: one piece at least, every one read, and each a task's", () => {
+  ran("newest", 1);
+  const keyed = JSON.stringify({ kind: "piece", text: "due", key: "task" }), one = "1766000000000-a1b2c3.json", other = "1766000000001-d4e5f6.json";
+  const silent = (run: string, files: Record<string, string>): string => { ran(run, 200, { silent: true }, { told: false }); const dir = join(runDir(root, run), "pieces"); rmSync(join(dir, one)); for (const [name, text] of Object.entries(files)) writeWhole(join(dir, name), text); return dir; };
+  silent("proven", { [one]: keyed, [other]: keyed }); silent("empty", {}); silent("broken", { [one]: keyed, [other]: "{" }); silent("asked", { [one]: keyed, [other]: JSON.stringify({ kind: "piece", text: "cx's" }) });
+  rmSync(silent("none", {}), { recursive: true });
+  const lent = join(cwd, "lent"); mkdirSync(lent); writeFileSync(join(lent, one), keyed);
+  const linked = silent("linked", {}); rmSync(linked, { recursive: true }); symlinkSync(lent, linked);
+  const shut = silent("shut", { [one]: keyed }), sealed = join(silent("sealed", { [one]: keyed, [other]: keyed }), other);
+  chmodSync(shut, 0o000); chmodSync(sealed, 0o000);
+  try { clearOld(root, ME, NOW); } finally { chmodSync(shut, 0o700); chmodSync(sealed, 0o600); }
+  expect(whole()).toEqual(["asked", "broken", "empty", "linked", "newest", "none", "sealed", "shut"]);
+  expect(names("proven")).toEqual(LEFT);
+});
+
+it("follows no link, neither a run's folder nor one within it", () => {
+  ran("newest", 1); ran("old", 40);
+  const away = join(cwd, "away"), file = "1766000000000-a1b2c3.json";
+  mkdirSync(away); for (const name of [file, "1.json", "job.json"]) writeFileSync(join(away, name), "another's");
+  for (const folder of ["pieces", "asks", "inbox"]) { rmSync(join(runDir(root, "old"), folder), { recursive: true }); symlinkSync(away, join(runDir(root, "old"), folder)); }
+  // A whole run of another place, linked in among the runs: old, told and this person's.
+  ran("elsewhere", 40); const real = join(cwd, "elsewhere"); renameSync(runDir(root, "elsewhere"), real); symlinkSync(real, runDir(root, "elsewhere"));
+  const before = readdirSync(real, { recursive: true });
+  clearOld(root, ME, NOW);
+  expect(readdirSync(away).sort()).toEqual(["1.json", file, "job.json"].sort());
+  expect(readdirSync(real, { recursive: true })).toEqual(before);
+  expect(names("old")).toEqual(["asks", "inbox", "pieces", ...LEFT]);
 });
 
 it("a job that went on after a pause cx heard of stays until cx has heard of its next end", () => {
