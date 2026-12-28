@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+
+- The record files of a helper's run that is over go 30 days after its end. A paused run, one cut by the computer's stop and each helper's latest stay whole. Reports stay.
+
 ## 0.25.0
 
 - What cx asks of a helper whose last job is over is a new job, with its own title, its own time and its own line in the work log. The helper keeps its conversation. A helper you paused goes on with the same job, as before.
