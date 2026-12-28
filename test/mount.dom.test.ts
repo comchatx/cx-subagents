@@ -103,6 +103,15 @@ it("draws the one helper it is mounted for, read from the 帮手 tab by name, wi
     .toEqual(["Buy Box helper", "Scheduled tasks run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never on cx's computer card."]);
 });
 
+it("reads the file of the one helper it is mounted for and no other's", async () => {
+  const agent = (name: string) => `---\nkind: "agent"\nagent: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\nface: 4\n---\n`;
+  const page = host({ "agent-buy-box.md": agent("buy-box"), "agent-helper.md": agent("helper"), "agent-helper-2.md": agent("helper-2") });
+  await settle();
+  await page.hear("files", [{ file: "agent-helper.md", tab: "helpers" }]);
+  expect(page.asked.filter((one) => one.startsWith("read "))).toEqual(["read helpers/agent-buy-box.md"]);
+  expect(page.where.textContent).toContain("buy-box");
+});
+
 it("draws the same card where the page places the part by its name, in the element, once however often the element is put back", async () => {
   const files = Object.fromEntries([helperFile("buy-box", BUY_BOX, 4), helperFile("helper", "helper", 0), task("t1", "每天守护 Buy Box", "buy-box")]);
   const p = host(files, ["helpers", "background-tasks"], "zh", "part");
