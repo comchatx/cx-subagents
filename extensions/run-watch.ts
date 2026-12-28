@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { holder, readStatus, runDir, runs } from "./helper-line.js";
 
@@ -63,7 +63,8 @@ export function watchRuns(root: () => string | undefined, owner: () => string, c
       if (!whole && over.has(run) && !held.has(run)) continue;
       const dir = runDir(at, run);
       const now = readStatus(dir) as Status | undefined;
-      if (OVER.has(now?.state)) over.add(run); else over.delete(run);
+      // Of an old run its report alone is left (`old-runs.ts`): it is read no oftener than one that ended.
+      if (OVER.has(now?.state) || (now === undefined && existsSync(join(dir, "result.md")))) over.add(run); else over.delete(run);
       if (now === undefined || (now.owner ?? "") !== owner()) continue;
       const said = JSON.stringify(now);
       if (seen.get(run) === said) continue;
