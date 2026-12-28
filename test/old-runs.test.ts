@@ -33,18 +33,17 @@ const names = (run: string): string[] => { try { return readdirSync(runDir(root,
 const whole = (): string[] => runs(root).filter((run: string) => existsSync(join(runDir(root, run), "job.json")));
 const LEFT = ["result.md", "status.json"], report = (run: string): string => readFileSync(join(runDir(root, run), "result.md"), "utf8");
 
-it("leaves of a run that ended 30 days ago its report and its status, untouched; what can go on is kept 90 days", () => {
+it("leaves of a run that ended 30 days ago its report and its status, untouched; what can go on is never cleared", () => {
   ran("done-29", 29); ran("done-30", 30); ran("failed-31", 31, { state: "failed" }, { report: false }); ran("stopped-31", 31, { state: "stopped" }, { report: false });
-  ran("paused-89", 89, { state: "paused" }); ran("paused-90", 90, { state: "paused" });
-  // Cut by the computer's stop: it has no end of its own.
-  ran("off-89", 89, { state: "off", endedAt: null }); ran("off-91", 91, { state: "off", endedAt: null });
+  // Paused, or cut by the computer's stop, which leaves no end of its own.
+  ran("paused-400", 400, { state: "paused" }); ran("off-400", 400, { state: "off", endedAt: null });
   // The latest of a helper is what cx's next words go on from.
-  ran("latest-89", 89, {}, { agent: "ads" }); ran("before-it", 90, {}, { agent: "ads" }); ran("latest-91", 91, {}, { agent: "stock" });
+  ran("latest-400", 400, {}, { agent: "ads" }); ran("before-it", 401, {}, { agent: "ads" });
   const said = readFileSync(join(runDir(root, "done-30"), "status.json"), "utf8");
   clearOld(root, ME, NOW);
-  expect(whole()).toEqual(["done-29", "latest-89", "off-89", "paused-89"]);
+  expect(whole()).toEqual(["done-29", "latest-400", "off-400", "paused-400"]);
   expect([names("done-30"), report("done-30"), readFileSync(join(runDir(root, "done-30"), "status.json"), "utf8")]).toEqual([LEFT, "Report of done-30\n", said]);
-  expect([names("failed-31"), names("stopped-31"), names("before-it"), names("latest-91"), names("off-91"), names("paused-90")]).toEqual([["status.json"], ["status.json"], LEFT, LEFT, LEFT, LEFT]);
+  expect([names("failed-31"), names("stopped-31"), names("before-it")]).toEqual([["status.json"], ["status.json"], LEFT]);
   // A second time changes nothing, and neither a session's start nor a due task trips over what is left.
   const before = readdirSync(join(root, "runs"), { recursive: true });
   clearOld(root, ME, NOW); settle(root, ME);
@@ -94,14 +93,14 @@ it("follows no link, neither a run's folder nor one within it", () => {
 });
 
 it("a job that went on after a pause cx heard of stays until cx has heard of its next end", () => {
-  ran("newest", 1); ran("again", 40, {}, { told: false }); ran("cut-again", 100, { state: "off", endedAt: null }, { told: false });
-  // Marks of an earlier pause, and of an earlier cut.
-  writeFileSync(join(runDir(root, "again"), `told-${NOW - 60 * DAY}`), ""); writeFileSync(join(runDir(root, "cut-again"), "told-off-1"), "");
+  ran("newest", 1); ran("again", 40, {}, { told: false });
+  // The mark of the earlier pause.
+  writeFileSync(join(runDir(root, "again"), `told-${NOW - 60 * DAY}`), "");
   clearOld(root, ME, NOW);
-  expect(whole()).toEqual(["again", "cut-again", "newest"]);
-  for (const run of ["again", "cut-again"]) writeFileSync(join(runDir(root, run), toldMark(readStatus(runDir(root, run)))!), "");
+  expect(whole()).toEqual(["again", "newest"]);
+  writeFileSync(join(runDir(root, "again"), toldMark(readStatus(runDir(root, "again")))!), "");
   clearOld(root, ME, NOW);
-  expect([whole(), names("again"), names("cut-again")]).toEqual([["newest"], LEFT, LEFT]);
+  expect([whole(), names("again")]).toEqual([["newest"], LEFT]);
 });
 
 it("keeps a run whole whose owner, start or end is not known; a computer that names no person writes an empty owner, which is known", () => {

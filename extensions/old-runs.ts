@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { items, readStatus, runDir, runs } from "./helper-line.js";
 import type { Status } from "./run-watch.js";
 
-/** Days a run's record is kept once it has ended, and that of one that can go on: paused, cut by the computer's stop, or its helper's latest, which cx's next words go to. */
-const DAY = 86_400_000, FINISHED = 30, CAN_GO_ON = 90;
+/** How long a run's record is kept once it is over. */
+const KEPT = 30 * 86_400_000;
 const JOB = "job.json", FOLDERS = ["asks", "inbox", "pieces"];
 const OURS = /^(?:job\.json|events\.jsonl|told-(?:off-)?\d+|open-\d+|(?:inbox|pieces)\/\d+-[a-z0-9]+\.json|asks\/\d+(?:\.json|\.answer\.json|\.told))$/;
 
@@ -17,16 +17,15 @@ export const quietEnd = (dir: string, status: Status, given = items(join(dir, "p
 export const toldMark = (status: Status): string | undefined =>
   ["done", "failed", "stopped", "paused"].includes(String(status.state)) && status.endedAt !== undefined ? `told-${status.endedAt}` : status.state === "off" ? `told-off-${status.startedAt ?? 0}` : undefined;
 
-/** Clears one person's old runs. One whose owner, start or end is not known stays whole, and so does one whose end cx has not been told. No link is followed. */
+/** Clears one person's old runs that are over. What can go on stays whole for good: paused, cut by the computer's stop, or its helper's latest, which cx's next words go to. One whose owner, start or end is not known stays whole, and so does one whose end cx has not been told. No link is followed. */
 export function clearOld(root: string, owner: string, now = Date.now()): void {
   const own = (runs(root).length === 0 ? [] : readdirSync(join(root, "runs"), { withFileTypes: true })).filter((one) => one.isDirectory()).flatMap(({ name }) => {
     const dir = runDir(root, name), status = readStatus(dir) as Status | undefined, at = status?.startedAt;
     return status?.agent !== undefined && status.owner === owner && typeof at === "number" ? [{ dir, status, at }] : [];
   });
-  const latest = new Map([...own].sort((a, b) => a.at - b.at).map(({ dir, status }) => [status.agent, dir]));
   for (const { dir, status, at } of own) {
-    const mark = toldMark(status), off = status.state === "off", ended: unknown = off ? at : status.endedAt;
-    if (mark === undefined || typeof ended !== "number" || !(now - ended >= (off || status.state === "paused" || latest.get(status.agent) === dir ? CAN_GO_ON : FINISHED) * DAY)) continue;
+    const mark = toldMark(status), over = ["done", "failed", "stopped"].includes(String(status.state)) && own.some((later) => later.status.agent === status.agent && later.at > at);
+    if (mark === undefined || !over || typeof status.endedAt !== "number" || !(now - status.endedAt >= KEPT)) continue;
     try {
       const top = readdirSync(dir, { withFileTypes: true }), folders = top.filter((one) => one.isDirectory() && FOLDERS.includes(one.name)).map((one) => one.name);
       const names = [...top.map((one) => one.name), ...folders.flatMap((folder) => readdirSync(join(dir, folder)).map((name) => `${folder}/${name}`))];
