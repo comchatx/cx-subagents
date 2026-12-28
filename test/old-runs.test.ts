@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { helperDir, helperKey, rootOf, runDir, runs, settle, writeStatus, writeWhole } from "../extensions/helper-line.js";
-import { clearOld, leftOf } from "../extensions/old-runs.js";
+import { helperDir, helperKey, readStatus, rootOf, runDir, runs, settle, writeStatus, writeWhole } from "../extensions/helper-line.js";
+import { clearOld, leftOf, toldMark } from "../extensions/old-runs.js";
 import { removeHelper } from "../extensions/remove-helper.js";
 import { watchRuns } from "../extensions/run-watch.js";
 import { Box, scriptedModel } from "./world.js";
@@ -22,8 +22,8 @@ function ran(run: string, days: number, change: Record<string, unknown> = {}, { 
   writeWhole(join(dir, "pieces", "1.json"), JSON.stringify({ kind: "piece", text: run }));
   writeWhole(join(dir, "events.jsonl"), "{}\n");
   if (report) writeWhole(join(dir, "result.md"), `Report of ${run}\n`);
-  if (told) writeFileSync(join(dir, `told-${endedAt}`), "");
   writeStatus(dir, { run, agent, owner, state: "done", startedAt: endedAt - 60_000, endedAt, ...(report ? { result: "result.md" } : {}), ...change });
+  if (told) writeFileSync(join(dir, toldMark(readStatus(dir)) ?? "told-0"), "");
 }
 const names = (run: string): string[] => { try { return readdirSync(runDir(root, run)).sort(); } catch { return []; } };
 const whole = (): string[] => runs(root).filter((run: string) => existsSync(join(runDir(root, run), "status.json")));
@@ -58,11 +58,42 @@ it("leaves alone what is at work or waits, another person's, and an end cx was n
   expect(names("quiet")).toEqual([]);
 });
 
-it("ends what a stop of the computer left half done, the report kept", () => {
-  ran("newest", 1); ran("half", 40);
-  renameSync(runDir(root, "half"), join(root, "runs", ".gone-half"));
+it("a job that went on after a pause cx heard of stays until cx has heard of its next end", () => {
+  ran("newest", 1); ran("again", 40, {}, { told: false }); ran("cut-again", 100, { state: "off", endedAt: null }, { told: false });
+  // Marks of an earlier pause, and of an earlier cut.
+  writeFileSync(join(runDir(root, "again"), `told-${NOW - 60 * DAY}`), ""); writeFileSync(join(runDir(root, "cut-again"), "told-off-1"), "");
   clearOld(root, ME, NOW);
-  expect([names("half"), readdirSync(join(root, "runs")).sort()]).toEqual([["result.md"], ["half", "newest"]]);
+  expect(whole()).toEqual(["again", "cut-again", "newest"]);
+  for (const run of ["again", "cut-again"]) writeFileSync(join(runDir(root, run), toldMark(readStatus(runDir(root, run)))!), "");
+  clearOld(root, ME, NOW);
+  expect(whole()).toEqual(["newest"]);
+});
+
+it("keeps a job that never began, and one whose times cannot be read", () => {
+  ran("newest", 1); ran("never", 200, { state: "stopped", startedAt: null, byUpdate: true }); ran("odd-start", 200, { startedAt: "x" }); ran("odd-end", 200, { endedAt: "x" }); ran("no-end", 200, { endedAt: null });
+  clearOld(root, ME, NOW);
+  expect(whole()).toEqual(["never", "newest", "no-end", "odd-end", "odd-start"]);
+});
+
+it("ends what a stop of the computer left half done, before the report was put back or after, of this person alone", () => {
+  ran("newest", 1); ran("before", 40); ran("after", 40); ran("theirs", 40, {}, { owner: "acct_2" }); ran("whose", 40);
+  const gone = (run: string): string => join(root, "runs", `.gone-${run}`);
+  for (const run of ["before", "after", "theirs", "whose"]) renameSync(runDir(root, run), gone(run));
+  mkdirSync(runDir(root, "after")); renameSync(join(gone("after"), "result.md"), join(runDir(root, "after"), "result.md"));
+  rmSync(join(gone("whose"), "status.json"));
+  const kept = [readdirSync(gone("theirs")), readdirSync(gone("whose"))];
+  clearOld(root, ME, NOW);
+  expect([names("before"), names("after"), readFileSync(join(runDir(root, "before"), "result.md"), "utf8")]).toEqual([["result.md"], ["result.md"], "Report of before\n"]);
+  expect(readdirSync(join(root, "runs")).sort()).toEqual([".gone-theirs", ".gone-whose", "after", "before", "newest"]);
+  expect([readdirSync(gone("theirs")), readdirSync(gone("whose"))]).toEqual(kept);
+});
+
+it("the list of reports left names no run that holds more than its report, and nothing outside the runs", () => {
+  ran("live", 0, { state: "working", endedAt: null }, { agent: "ads" }); ran("old", 40); ran("newest", 1);
+  clearOld(root, ME, NOW);
+  const list = join(helperDir(root, helperKey("guard", ME)), "reports");
+  writeFileSync(list, `${readFileSync(list, "utf8")}live\n../helpers\n.\ngone-long-ago\n`);
+  expect(leftOf(root, helperKey("guard", ME))).toEqual(["old"]);
 });
 
 it("a helper the seller removes takes the reports left of its old runs along, and no other helper's", async () => {

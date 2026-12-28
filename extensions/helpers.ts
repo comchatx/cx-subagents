@@ -10,7 +10,7 @@ import { folderOf, ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
 import { selfListed } from "./agents.js";
-import { clearOld, quietEnd } from "./old-runs.js";
+import { clearOld, quietEnd, toldMark } from "./old-runs.js";
 import { watchRuns, type Status } from "./run-watch.js";
 
 /** The process a helper's own pi runs in, as the runner marks it: nothing of this package's runs there but what the helper loads itself. */
@@ -188,8 +188,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       if (state === "working") report(key, now.agent, "running", began, began);
       else if (ENDS.has(state) || state === "off") report(key, now.agent, state === "off" ? "failed" : state as RunState["state"], now.endedAt ?? Date.now(), began);
     }
-    // A run a stop of the computer cut is told as an end too, once a cut: its leg's start names it, a cut run having no end time.
-    const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
+    // A run a stop of the computer cut is told as an end too, once a cut.
+    const told = toldMark(now);
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
     if (told !== undefined && !quietEnd(dir, now)) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
     if (now.open?.since !== undefined) {
