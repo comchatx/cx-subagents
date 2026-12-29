@@ -6,7 +6,7 @@ import { endUnheard, firstLine, newHelper, personDir, TAB } from "./board-cards.
 import { called, helpersIn, noticed, toStart } from "./helper-files.js";
 import { AT_WORK, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
 import { helperNames, meant, message, mindOf, openAsk, pause, settingUp, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
-import { folderOf, ownerOf, QUESTION } from "./helper-runs.js";
+import { ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
 import { selfListed } from "./agents.js";
@@ -133,10 +133,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const handed = new Map<string, { readonly send: (deliverAs: "steer" | "followUp" | "nextTurn") => void; again: boolean }>();
   const tell = (mark: string, customType: string, content: string, details: Record<string, unknown>, deliverAs: "steer" | "followUp" = "steer"): void => {
     if (handed.has(mark) || existsSync(mark)) return;
-    const wakes = details["reason"] !== "progress_update";
-    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: wakes, deliverAs: how }); if (wakes && how !== "nextTurn") atRest = false; };
-    // A helper's word on how it goes starts no turn. pi names no such message back, so it is told as it is handed over, once: lost there, it is not told again.
-    if (!wakes) { if (once(mark)) send(deliverAs); return; }
+    const send = (how: "steer" | "followUp" | "nextTurn"): void => { pi.sendMessage({ customType, content, display: customType === END, details: { ...details, mark } }, { triggerTurn: true, deliverAs: how }); if (how !== "nextTurn") atRest = false; };
     handed.set(mark, { send, again: false });
     send(deliverAs);
   };
@@ -166,12 +163,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       try { ask = record(JSON.parse(readFileSync(join(dir, "asks", name), "utf8"))); } catch { continue; }
       const mark = join(dir, "asks", name.replace(/\.json$/, ".told"));
       if (existsSync(mark)) continue;
-      const waits = ask["reason"] !== "progress_update";
-      // An interview asks for an answer in a shape: cx is shown the shape, and answers in JSON.
-      const shape = ask["reason"] === "interview_request"
-        ? `\nIt asks for a structured answer: reply with JSON, optionally in a \`\`\`json fence, matching this interview.${ask["interview"] === undefined ? "" : `\n${JSON.stringify(ask["interview"], null, 2)}`}`
-        : "";
-      tell(mark, QUESTION, `${notice(agent, waits)} ${waits ? "asks you, and is 等待 cx 回答" : "tells you how it goes"}:\n${String(ask["message"] ?? "")}${shape}${waits ? `\nAnswer with helper_message.` : ""}`, { run, reason: ask["reason"] });
+      tell(mark, QUESTION, `${notice(agent, true)} asks you, and is 等待 cx 回答:\n${String(ask["message"] ?? "")}\nAnswer with helper_message.`, { run });
     }
   };
 
@@ -231,7 +223,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (reason !== "reload" || !listed || cwd === undefined || selfListed(cwd)) return;
     for (const run of await stopAll(cwd)) for (const key of keysOf(runDir(rootOf(cwd), run)).keys()) report(key, String(readStatus(runDir(rootOf(cwd), run))?.agent), "stopped", Date.now());
     const person = personDir(cwd);
-    if (person !== undefined) endUnheard(person, { folder: folderOf });
+    if (person !== undefined) endUnheard(person);
     atWork.clear();
     count();
   });

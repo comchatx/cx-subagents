@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0
+
+- The helpers' page no longer carries its own copy of the card and of cx-schedule's task row: the board hands it both. It looks as before and is about 30 % lighter.
+- A helper has one way to ask cx: a question it needs answered to go on. The structured interview and the note of progress are gone.
+- A run's record no longer keeps the whole result of each tool a second time. It stands in the helper's own conversation.
+
 ## 0.26.0
 
 - cx is now told that more words to a helper whose last job is over are a new piece of work, and that their first line names it, as with a helper's first job. That line is the job's title on the card and in the work log.

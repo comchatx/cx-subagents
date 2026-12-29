@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { cardText, type Card } from "../extensions/board-cards.js";
 import { chrome, chromeAt } from "./chrome.js";
-import { ROOT } from "./world.js";
+import { CARD, pageWithParts, ROW } from "./parts.js";
 
 /**
  * Stills of the 帮手 page and of the card mounted on another package's page, taken only where `STILLS` names a folder: each scene at the
@@ -59,19 +59,14 @@ function before(locale: "zh" | "en", theme: "light" | "dark", reached: boolean |
 
 /** The 帮手 page, as its package ships it. */
 const helpersPage = (locale: "zh" | "en", theme: "light" | "dark"): string => {
-  const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
-  return html.replace("<!doctype html>", `<!doctype html>${before(locale, theme, undefined)}`);
+  return pageWithParts().replace("<!doctype html>", `<!doctype html>${before(locale, theme, undefined)}`);
 };
 
 /** A stand-in for another package's page that requires cx Helpers: its words around one mount, the card's two modules taken in whole. */
-const MODULE = join(ROOT, "page", "helper-card.js");
 const hostPage = (locale: "zh" | "en", theme: "light" | "dark", reached: boolean): string => {
-  const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
-  const start = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
-  const row = html.slice(html.indexOf(start) + start.length, html.indexOf("\n/* task-row.js: end */"));
   return `<!doctype html>${before(locale, theme, reached)}<html><head><meta charset="utf-8"></head><body class="kit"><div class="kit-page" style="max-width: 40rem; margin: 0 auto;">`
     + `<h1>Buy Box</h1><div id="buy"></div><p class="hc-note">${locale === "zh" ? "店铺列表" : "Stores"}</p></div>`
-    + `<script>${row}\n${readFileSync(MODULE, "utf8")}\nwindow.shown = window.cxHelperCard({ where: document.getElementById("buy"), agent: "buy-box", tab: "helpers" });</script></body></html>`;
+    + `<script>${ROW}\n${CARD}\nwindow.shown = window.cxHelperCard({ where: document.getElementById("buy"), agent: "buy-box", tab: "helpers" });</script></body></html>`;
 };
 
 type Scene = { readonly page: (locale: "zh" | "en", theme: "light" | "dark") => string; readonly press?: string; readonly host?: boolean };
@@ -80,12 +75,10 @@ const SCENES: Record<string, Scene> = {
   "helpers-list": { page: helpersPage, press: '#helper-buy-box [data-act="jobs"]' },
   "helpers-add": { page: helpersPage, press: '[data-act="open-add"]' },
   "helpers-delete": { page: helpersPage, press: '#helper-helper [data-act="options"]|[data-act="remove-helper"]' },
-  ...(existsSync(MODULE) ? {
-    host: { page: (locale, theme) => hostPage(locale, theme, true), host: true },
-    "host-list": { page: (locale, theme) => hostPage(locale, theme, true), press: '[data-act="jobs"]', host: true },
-    "host-job": { page: (locale, theme) => hostPage(locale, theme, true), press: '[data-act="jobs"]|#c-subagent-3\\.md [data-act="open"]', host: true },
-    "host-unreached": { page: (locale, theme) => hostPage(locale, theme, false), host: true },
-  } : {}),
+  host: { page: (locale, theme) => hostPage(locale, theme, true), host: true },
+  "host-list": { page: (locale, theme) => hostPage(locale, theme, true), press: '[data-act="jobs"]', host: true },
+  "host-job": { page: (locale, theme) => hostPage(locale, theme, true), press: '[data-act="jobs"]|#c-subagent-3\\.md [data-act="open"]', host: true },
+  "host-unreached": { page: (locale, theme) => hostPage(locale, theme, false), host: true },
 };
 
 it.skipIf(into === undefined || into === "" || at === undefined)("draws each scene at the board's pane, in both languages and both themes", async () => {

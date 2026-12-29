@@ -138,9 +138,9 @@ it("tells cx each question once, and a long-open tool once, and hands cx's answe
   const dir = runDir(rootOf(cwd), run);
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(join(dir, "asks"), { recursive: true });
-  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?", at: Date.now() }));
+  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ message: "With shipping?", at: Date.now() }));
   const asked = await until(() => one.sent.filter((sent) => sent.customType === QUESTION), (list) => list.length === 1);
-  expect(asked[0]).toMatchObject({ display: false, details: { run, reason: "need_decision" } });
+  expect(asked[0]).toMatchObject({ display: false, details: { run } });
   expect(asked[0]!.content).toBe("helper asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message.");
   expect((await one.call("helper_status", { agent: "helper" })).content[0]!.text).toBe(`helper: 等待 cx 回答.\nIts question: With shipping?`);
   expect((await one.call("helper_message", { agent: "helper", message: "Yes." })).content[0]!.text).toBe("Your answer reached helper, which goes on.");
@@ -222,24 +222,21 @@ it("runs a job another package asks for on the bus, says its states under its ke
   expect(plain["taken"]).toBeUndefined();
 }, 30_000);
 
-it("a helper's word on how it goes wakes nobody and stands once, before the end, also after cx has settled; its question and its end wake cx", async () => {
+it("a helper's question and its end each wake cx once, also after cx has settled", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 4_000 }], say: "Two thin titles." }]);
   const one = cx();
   const run = String((await one.call("helper_start", { agent: "helper", task: "Titles" })).details["run"]), asks = join(runDir(rootOf(cwd), run), "asks");
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(asks, { recursive: true });
-  const ask = (n: number, reason: string, message: string): void => { writeFileSync(join(asks, `${n}.json`), JSON.stringify({ at: Date.now(), reason, message })); };
-  ask(1, "progress_update", "Half way");
-  await until(() => one.sent, (list) => list.length === 1);
-  ask(2, "need_decision", "With shipping?");
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), message: "With shipping?" }));
   await ended(run);
-  await until(() => one.sent, (list) => list.length === 3);
+  await until(() => one.sent, (list) => list.length === 2);
   one.fire("agent_settled", { aborted: false });
   one.fire("agent_settled", { aborted: true });
   // Another start of cx reads the same files.
   one.fire("session_start");
   await new Promise((done) => setTimeout(done, 1_500));
-  expect(one.sent.map((sent) => [sent.content.split("\n")[1], sent.wakes])).toEqual([["Half way", false], ["With shipping?", true], ["What it returned:", true]]);
+  expect(one.sent.map((sent) => [sent.content.split("\n")[1], sent.wakes])).toEqual([["With shipping?", true], ["What it returned:", true]]);
 }, 30_000);
 
 it("counts a helper as waiting only while cx is at rest and has left its question unanswered", async () => {
@@ -251,7 +248,7 @@ it("counts a helper as waiting only while cx is at rest and has left its questio
   await now("running");
   // The question wakes cx, so no message of the seller's is needed yet.
   mkdirSync(asks, { recursive: true });
-  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), message: "With shipping?" }));
   await until(() => one.sent, (list) => list.length === 1);
   one.fire("agent_start");
   expect(String(one.widget.at(-1))).toBe(String(widgetLine(["running"])));
@@ -274,7 +271,7 @@ it("keeps a helper counted at work where its question, not read before the turn 
   await until(() => one.widget.at(-1), (lines) => lines !== undefined);
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(asks, { recursive: true });
-  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), message: "With shipping?" }));
   await until(() => one.sent, (list) => list.length === 1);
   one.fire("agent_settled", { aborted: false });
   expect(one.sent).toHaveLength(2);
@@ -287,15 +284,14 @@ it("tells an end as the page says it, its error where it failed, and cuts a long
   mkdirSync(dir, { recursive: true });
   writeStatus(dir, { state: "failed", error: "429 quota" });
   expect(endWords({ state: "failed", agent: "helper", error: "429 quota" }, dir)).toBe("helper ended: 失败.\n429 quota");
-  // A question of a run the computer's stop cut comes with that end, one that was answered or a note of progress does not.
+  // A question of a run the computer's stop cut comes with that end, one that was answered does not.
   const cut = "helper ended: 已中断.";
   mkdirSync(join(dir, "asks"));
   const ask = (n: number, one: object): void => { writeFileSync(join(dir, "asks", `${n}.json`), JSON.stringify({ at: Date.now(), ...one })); };
   writeStatus(dir, { state: "off", error: null });
-  ask(1, { reason: "progress_update", message: "Half way" });
   expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(cut);
-  ask(2, { reason: "interview_request", message: "", interview: { ship: "yes or no" } });
-  expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(`${cut}\nBefore that it had asked you this, which nobody answered. It no longer waits for an answer:\n{"ship":"yes or no"}`);
+  ask(2, { message: "With shipping?" });
+  expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(`${cut}\nBefore that it had asked you this, which nobody answered. It no longer waits for an answer:\nWith shipping?`);
   writeFileSync(join(dir, "asks", "2.answer.json"), JSON.stringify({ text: "yes" }));
   expect(endWords({ state: "off", agent: "helper" }, dir)).toBe(cut);
   writeStatus(dir, { state: "done", error: null, result: "result.md" });

@@ -6,11 +6,57 @@ import { cut, pieces, readJob, readStatus, rootOf } from "./helper-line.js";
 import { message, mindOf, pause, stop } from "./helper-ops.js";
 import type { EndState } from "./one-job.js";
 import { watchRuns, type Status } from "./run-watch.js";
-import type { Folder, RunEnded, Runs, RunStarted, ToolEvent } from "./runs.js";
 
 /** A question a helper asks cx, as it reaches cx's conversation, with its run in its details. */
 export const QUESTION = "cx-helper-question";
 const ENDS: ReadonlySet<string> = new Set(["done", "failed", "stopped", "paused"]);
+
+/** One call of a tool in a helper's session, at its start or its end, as pi reports it. */
+type ToolEvent = {
+  readonly phase: "start" | "end";
+  readonly id: string;
+  readonly name: unknown;
+  readonly args?: unknown;
+  readonly result?: unknown;
+  readonly isError?: boolean | undefined;
+};
+
+/** A run's start, as the card needs it. */
+type RunStarted = {
+  readonly run: string;
+  /** When the run started, where its folder says; else the card takes the time it heard the start. */
+  readonly at?: number | undefined;
+  readonly dir?: string | undefined;
+  /** The helper the run names. */
+  readonly agent?: string | undefined;
+  /** The run this one continues, on that run's card. */
+  readonly continues?: string | undefined;
+  /** What was asked, "" where it is not known; and the title another package gave the job. */
+  readonly task: string;
+  readonly title?: string | undefined;
+};
+
+/** A run's end, as the card needs it. */
+type RunEnded = {
+  readonly run: string;
+  /** How it ended; `off` where the computer stopped under it. */
+  readonly state: EndState | "off";
+  readonly agent?: string | undefined;
+  /** When it ended, where the run says; and how long it ran, where the card holds no start. */
+  readonly at?: number | undefined;
+  readonly span?: number | undefined;
+  readonly dir?: string | undefined;
+  /** What a run that finished well made for the seller, by path, first first. */
+  readonly reports: readonly string[];
+};
+
+/** What a run's folder says when a session starts. */
+type Folder = {
+  /** The run ended while no session heard it: how, and when where the folder says. */
+  readonly ended?: { readonly state: EndState; readonly at?: number | undefined } | undefined;
+  /** The run was at work under a boot of the computer that is not this one. */
+  readonly cut: boolean;
+};
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -75,11 +121,14 @@ export function folderOf(dir: string, boot: string | undefined): Folder {
   return { cut: false, ...(ENDS.has(state) ? { ended: { state: state as EndState, at: status?.endedAt } } : {}) };
 }
 
-/** This package's own runs, as the card sees them. */
-export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void } {
+/**
+ * The runs as the card sees them: their starts and ends, the pieces put into one, each run's tool calls from when it is followed, and the
+ * seller's presses, each answering whether the run took it.
+ */
+export function helperRuns(pi: ExtensionAPI) {
   const started: ((run: RunStarted) => void)[] = [];
   const ended: ((run: RunEnded) => void)[] = [];
-  const given: Parameters<NonNullable<Runs["onPieces"]>>[0][] = [];
+  const given: ((run: string, pieces: readonly { readonly name: string; readonly text: string }[]) => void)[] = [];
   const followers = new Map<string, Follower>();
   let cwd: string | undefined;
   let session: ExtensionContext | undefined;
@@ -118,10 +167,10 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
 
   return {
     look: () => watcher.look(),
-    onStarted: (listener) => { started.push(listener); },
-    onPieces: (listener) => { given.push(listener); },
-    onEnded: (listener) => { ended.push(listener); },
-    follow: (run, dir, heard) => {
+    onStarted: (listener: (run: RunStarted) => void) => { started.push(listener); },
+    onPieces: (listener: (typeof given)[number]) => { given.push(listener); },
+    onEnded: (listener: (run: RunEnded) => void) => { ended.push(listener); },
+    follow: (run: string, dir: string, heard: (event: ToolEvent) => void) => {
       if (followers.has(run)) return;
       const follower = new Follower(join(dir, "events.jsonl"), (event) => {
         const id = text(event["toolCallId"]);
@@ -133,10 +182,9 @@ export function helperRuns(pi: ExtensionAPI): Runs & { readonly look: () => void
       followers.set(run, follower);
       follower.start(dir);
     },
-    folder: folderOf,
-    pause: async (run) => (cwd === undefined ? false : pause(cwd, run)),
-    stop: async (run) => (cwd === undefined ? false : stop(cwd, run)),
-    resume: async (run, words) => {
+    pause: async (run: string) => (cwd === undefined ? false : pause(cwd, run)),
+    stop: async (run: string) => (cwd === undefined ? false : stop(cwd, run)),
+    resume: async (run: string, words: string) => {
       if (cwd === undefined) return false;
       const done = message(cwd, run, words, false, mindOf(pi, session));
       if (!done.ok && done.noModel === true) pi.sendMessage({ customType: "cx-helper-again", content: `The seller let a paused helper go on. ${done.words} It is 已暂停 still, so helper_message is what starts it again.`, display: false }, { triggerTurn: true, deliverAs: "followUp" });

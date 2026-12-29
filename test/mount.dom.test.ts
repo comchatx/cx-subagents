@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Window } from "happy-dom";
 import { afterEach, expect, it } from "vitest";
 import { cardText, type Card } from "../extensions/board-cards.js";
-import { ROOT } from "./world.js";
+import { CARD, ROW } from "./parts.js";
 
 const windows: Window[] = [];
 afterEach(async () => { for (const window of windows.splice(0)) await window.happyDOM.close(); });
@@ -20,10 +18,6 @@ const task = (id: string, name: string, runner: string): [string, string] => [`s
 }).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`];
 
 /** The two modules as the board puts them in a page of another package: cx-schedule's, with its part, then the card's. */
-const helpersPage = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
-const ROW_START = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
-const rowModule = helpersPage.slice(helpersPage.indexOf(ROW_START) + ROW_START.length, helpersPage.indexOf("\n/* task-row.js: end */"));
-const cardModule = readFileSync(join(ROOT, "page", "helper-card.js"), "utf8");
 
 /**
  * Another package's page, the Buy Box page, which requires cx Helpers: its own words around one element the card is mounted in. The
@@ -68,7 +62,7 @@ function host(helpers: Record<string, string>, reaches: unknown = ["helpers", "b
   const mount = by === "call"
     ? 'window.shown = window.cxHelperCard({ where: document.getElementById("buy"), agent: "buy-box", tab: "helpers" });'
     : 'const part = document.createElement("cx-subagents-helper-card"); part.setAttribute("agent", "buy-box"); document.getElementById("buy").append(part);';
-  const script = `${rowModule}\n${cardModule}\n${mount}`;
+  const script = `${ROW}\n${CARD}\n${mount}`;
   new Function("window", "document", "CSS", "setInterval", "queueMicrotask", "MutationObserver", "matchMedia", script)(window, window.document, window.CSS, () => 0, (run: () => void) => queueMicrotask(run), window.MutationObserver, () => ({ matches: true, addEventListener: () => {} }));
   const hear = async (name: string, value?: unknown) => { for (const one of heard.get(name) ?? []) one(value); await settle(); };
   const where = by === "call" ? window.document.getElementById("buy")! : window.document.querySelector("#buy > cx-subagents-helper-card")!;

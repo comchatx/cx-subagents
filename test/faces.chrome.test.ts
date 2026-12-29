@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
+import { pageWithParts } from "./parts.js";
 
 const at = chromeAt();
 const ROOT = join(import.meta.dirname, "..");
@@ -55,7 +56,7 @@ const bridge = (tab: "helpers" | "tasks") => `<script>
 </script>`;
 
 const pages = {
-  helpers: readFileSync(join(ROOT, "page", "helpers.html"), "utf8"),
+  helpers: pageWithParts(),
   tasks: readFileSync(join(ROOT, "node_modules", "@comchatx", "cx-schedule", "page", "tasks.html"), "utf8"),
 };
 let server: Server;

@@ -6,8 +6,7 @@ import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, noticed
 import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.js";
 import { helperDir, helperKey, rootOf } from "./helper-line.js";
-import { helperRuns, ownerOf } from "./helper-runs.js";
-import type { Runs, ToolEvent } from "./runs.js";
+import { folderOf, helperRuns, ownerOf } from "./helper-runs.js";
 import { takeIn } from "./take-in.js";
 
 /** Asked with `{ id, is }`, whose the conversation `id` is: where it is a helper's of this person, `is` is called at once with the helper's name, title and face. */
@@ -93,7 +92,7 @@ export type Card = {
 export type ReadCard = Omit<Card, "state" | "face"> & { readonly state?: State; readonly face?: number; readonly press?: Press };
 /** This boot of the computer, on Linux; none where the system gives none. */
 const linuxBoot = (): string | undefined => { try { return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || undefined; } catch { return undefined; } };
-type Options = { readonly now?: () => number; readonly boot?: () => string | undefined; readonly runs?: Runs };
+type Options = { readonly now?: () => number; readonly boot?: () => string | undefined };
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
@@ -272,10 +271,10 @@ export const newHelper = (person: string, agent: string, title: string | undefin
 export const SCHEDULE_READER = "@comchatx/cx-schedule/extensions/board-cards.ts";
 
 /** Ends each card at work whose run ended while no session heard it, from what its folder says, as its end would have written it. Answers the cards still at work. */
-export function endUnheard(person: string, runs: Pick<Runs, "folder">, boot: string | undefined = linuxBoot(), now: number = Date.now()): readonly ReadCard[] {
+export function endUnheard(person: string, boot: string | undefined = linuxBoot(), now: number = Date.now()): readonly ReadCard[] {
   return cardsIn(person).filter((card) => {
     if (card.state === undefined || !AT_WORK.has(card.state) || card.dir === undefined) return false;
-    const ended = runs.folder(card.dir, boot).ended;
+    const ended = folderOf(card.dir, boot).ended;
     if (ended === undefined) return true;
     const at = ended.at ?? now;
     const took = (card.ran ?? 0) + Math.max(0, Math.round((at - (card.since ?? at)) / 1000));
@@ -285,10 +284,10 @@ export function endUnheard(person: string, runs: Pick<Runs, "folder">, boot: str
 }
 
 /** A card still at work whose run a stop of cx's computer cut is marked `off` when a session starts. */
-export function markOff(person: string, runs: Runs, boot: string | undefined = linuxBoot()): number {
+export function markOff(person: string, boot: string | undefined = linuxBoot()): number {
   let marked = 0;
   for (const card of cardsIn(person)) {
-    if (card.state === undefined || !AT_WORK.has(card.state) || card.dir === undefined || !runs.folder(card.dir, boot).cut) continue;
+    if (card.state === undefined || !AT_WORK.has(card.state) || card.dir === undefined || !folderOf(card.dir, boot).cut) continue;
     write(person, { ...card, face: card.face ?? 0, state: "off" });
     marked += 1;
   }
@@ -298,7 +297,8 @@ export function markOff(person: string, runs: Runs, boot: string | undefined = l
 /** A tool a helper calls to ask cx, which waits for cx's answer (`in-helper.ts`). */
 const asksCx = (name: unknown, args: unknown): boolean => {
   const call = record(args);
-  if (name === "contact_supervisor") return call["reason"] === "need_decision" || call["reason"] === "interview_request";
+  // Up to 0.26.0 a note of progress, which waits for nothing, went by this tool too, with its reason.
+  if (name === "contact_supervisor") return call["reason"] !== "progress_update";
   return name === "intercom" && call["action"] === "ask";
 };
 
@@ -418,12 +418,12 @@ const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim();
  * its name, its face the next in order; waiting for cx's answer while it asks cx, and at work again when the answer comes; at its end,
  * done, stopped, paused, at its time limit or failed, with when and how long. A run continued (`resume`) goes on on its card. A session's
  * start marks `off` a card whose run was lost to a stop of cx's computer, and ends one whose run ended while no session heard it. The name
- * the seller writes on the card is kept, and what the seller presses on it is done: pause, go on, stop, remove.
+ * the seller writes on the card is kept, and what the seller presses on it is done: pause, go on, stop, remove. `look` reads the runs' folders now.
  */
-export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
+export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly look: () => void } {
   const now = options.now ?? Date.now;
   const boot = options.boot ?? linuxBoot;
-  const runs = options.runs ?? helperRuns(pi);
+  const runs = helperRuns(pi);
   /** The cards whose press is being done, so a second look at the tab does not do it twice. */
   const pressing = new Set<string>();
   /** What was added to a message for cx, by the message, so a message reads the same at every request. */
@@ -479,7 +479,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
   const follow = (person: string, run: string, dir: string): void => {
     const waits = new Set<string>(), old = oldSteps();
     const calls = new Map<string, { name: unknown; args: unknown }>();
-    runs.follow(run, dir, (event: ToolEvent) => {
+    runs.follow(run, dir, (event) => {
       const { id } = event;
       if (event.phase === "start" && ["write", "edit", "read", "fetch_content"].includes(String(event.name))) calls.set(id, { name: event.name, args: event.args });
       if (event.phase === "end" && calls.has(id)) {
@@ -549,8 +549,8 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     if (person === undefined) return;
     try { takeInOld(cwd, person); } catch { /* what is left is taken in at the next start */ }
     const booted = boot();
-    markOff(person, runs, booted);
-    for (const card of endUnheard(person, runs, booted, now())) follow(person, card.run, card.dir!);
+    markOff(person, booted);
+    for (const card of endUnheard(person, booted, now())) follow(person, card.run, card.dir!);
     mkdirSync(tabDir(person), { recursive: true });
     for (const [agent, title] of names) nameHelper(person, agent, title);
     try { tabWatch = watch(tabDir(person), () => { presses(person); tellHelpers(person); }); tabWatch.on("error", () => { tabWatch?.close(); tabWatch = undefined; }); } catch { /* no presses heard */ }
@@ -620,7 +620,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
     if (dir !== undefined) follow(person, run, dir);
   });
 
-  runs.onPieces?.((run, given) => {
+  runs.onPieces((run, given) => {
     const person = personDir(cwd);
     const card = person === undefined ? undefined : found(person, run);
     // The first lines of the last twenty: a card's head stays within what the board reads. Past twenty the page leaves the second one's name out.
@@ -646,6 +646,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): void {
       ...withReport(card?.files, end.reports, cwd), ...(card?.reads === undefined ? {} : { reads: card.reads }), ...(card?.steps === undefined ? {} : { steps: card.steps }), ...(card?.pieces === undefined ? {} : { pieces: card.pieces }),
     });
   });
+  return { look: runs.look };
 }
 
 export default function (pi: ExtensionAPI): void {
