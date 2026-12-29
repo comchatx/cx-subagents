@@ -2,6 +2,9 @@
 
 ## 0.26.0
 
+- cx is now told that more words to a helper whose last job is over are a new piece of work, and that their first line names it, as with a helper's first job. That line is the job's title on the card and in the work log.
+- A helper's card shown on another plugin's page reads that helper's own file alone, no longer every helper's.
+- A helper's card on another plugin's page no longer puts a sentence of its own over the scheduled tasks. What stands there now comes from cx-schedule, here 0.17.0.
 - The record files of a helper's run that is over go 30 days after its end. A paused run, one cut by the computer's stop and each helper's latest stay whole. Reports stay.
 
 ## 0.25.0
