@@ -4,12 +4,13 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { endUnheard, firstLine, newHelper, personDir, TAB } from "./board-cards.js";
 import { called, helpersIn, noticed, toStart } from "./helper-files.js";
-import { AT_WORK, items, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
+import { AT_WORK, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
 import { helperNames, meant, message, mindOf, openAsk, pause, settingUp, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
 import { folderOf, ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
 import { selfListed } from "./agents.js";
+import { clearOld, quietEnd, toldMark } from "./old-runs.js";
 import { watchRuns, type Status } from "./run-watch.js";
 
 /** The process a helper's own pi runs in, as the runner marks it: nothing of this package's runs there but what the helper loads itself. */
@@ -70,7 +71,7 @@ function helperLine(root: string, name: string, owner: string, shown: string): s
   const last = own.at(-1);
   if (last === undefined) return `- ${shown}: no work yet`;
   const given = pieces(last.dir).map((one: { title?: unknown; text?: unknown }) => firstLine(String(one.title ?? one.text)));
-  const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + pieces(one.dir).length, 0);
+  const done = own.filter((one) => one.status.state === "done").reduce((n, one) => n + (pieces(one.dir).length || (one.status.pieces ?? 0)), 0);
   const when = last.status.endedAt === undefined ? "" : `, ${new Date(last.status.endedAt).toISOString().slice(0, 16)}Z`;
   return `- ${shown}: ${standing(last.dir)}${settingUp(last.dir) && `.${SETTING_UP}`} · ${(given.length > 0 ? given : [firstLine(String(readJob(last.dir)?.title ?? readJob(last.dir)?.task ?? ""))]).map((one: string) => `“${one}”`).join(", ")}${when}; ${done} done`;
 }
@@ -125,6 +126,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     ui?.setWidget(WIDGET, line);
   };
   const keyed = new Map<string, string>();
+  /** When old runs were last cleared here. */
+  let cleared = 0;
 
   /** What pi was handed and the conversation does not hold yet, by its marker's path or, with no run of its own, a word; `again`, handed over twice. */
   const handed = new Map<string, { readonly send: (deliverAs: "steer" | "followUp" | "nextTurn") => void; again: boolean }>();
@@ -185,11 +188,10 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       if (state === "working") report(key, now.agent, "running", began, began);
       else if (ENDS.has(state) || state === "off") report(key, now.agent, state === "off" ? "failed" : state as RunState["state"], now.endedAt ?? Date.now(), began);
     }
-    // A run a stop of the computer cut is told as an end too, once a cut: its leg's start names it, a cut run having no end time.
-    const told = ENDS.has(state) && now.endedAt !== undefined ? `told-${now.endedAt}` : state === "off" ? `told-off-${now.startedAt ?? 0}` : undefined;
+    // A run a stop of the computer cut is told as an end too, once a cut. One without its job is an old run, cleared with its marker.
+    const told = existsSync(join(dir, "job.json")) ? toldMark(now) : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
-    const quiet = now.silent === true && items(join(dir, "pieces")).every((one: { key?: unknown }) => typeof one.key === "string");
-    if (told !== undefined && !quiet) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
+    if (told !== undefined && !quietEnd(dir, now)) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
     if (now.open?.since !== undefined) {
       tell(join(dir, `open-${now.open.since}`), OPEN, `${notice(now.agent ?? GENERAL, true)} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
     }
@@ -217,7 +219,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   questions.unref();
 
   // A run a stop of the computer cut is marked off before anything reads it, so every reader takes it as ended.
-  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd), ownerOf(ctx.cwd)); watcher.look(); });
+  pi.on("session_start", (_event, ctx) => { seen(ctx); settle(rootOf(ctx.cwd), ownerOf(ctx.cwd)); clearOld(rootOf(ctx.cwd), ownerOf(ctx.cwd)); cleared = Date.now(); watcher.look(); });
   pi.on("model_select", (_event, ctx) => { seen(ctx); });
   /** Whether the seller's list held this package as the session started: one pi loads from no list is never taken for removed. */
   let listed = false;
@@ -277,9 +279,9 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   pi.registerTool({
     name: "helper_message",
     label: "Message a helper",
-    description: "Words to a helper: your answer to its question, words it reads after its current step while it works, or its work going on with them once it has paused or ended.",
+    description: "Words to a helper: your answer to its question, words it reads after its current step while it works, what lets a paused one go on, or, once its last job is over, a new piece of work.",
     promptGuidelines: MESSAGE_GUIDE,
-    parameters: Type.Object({ agent: Type.String(), message: Type.String() }),
+    parameters: Type.Object({ agent: Type.String(), message: Type.String({ description: "The words. For a new piece of work, the first line names it, and the work follows." }) }),
     async execute(_id, params, _signal, _update, ctx) {
       seen(ctx);
       const { agent, title } = meant(ctx.cwd, ownerOf(ctx.cwd), params.agent), done = message(ctx.cwd, latest(ctx.cwd, agent), params.message, onRules(ctx, agent), mindOf(pi, ctx));
@@ -343,6 +345,8 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     const root = rootOf(cwd);
     // A run whose runner was killed says it is at work still.
     settle(root, owner());
+    // A computer kept on for a guard has no new session for weeks.
+    if (Date.now() - cleared > 86_400_000) { cleared = Date.now(); clearOld(root, owner()); }
     const onItsWay = runs(root).some((run) => { const status = readStatus(runDir(root, run)); return status !== undefined && (status.owner ?? "") === owner() && AT_WORK.has(status.state) && keysOf(runDir(root, run)).has(key); });
     if (onItsWay) return;
     const done = begin({ cwd, agent, task, key, owner: owner(), cli: options.cli, mind: mindOf(pi, last), ...(name === undefined ? {} : { title: name }) });

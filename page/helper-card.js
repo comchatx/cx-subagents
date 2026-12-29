@@ -245,7 +245,6 @@
         past: "工作记录", add: "添加帮手", added: "已添加帮手", rulesHere: "例如：负责查竞品的价格和差评，每次只列出有变化的",
         faceTip: "模型和思考强度", faceOf: (name) => `${name}：模型和思考强度`,
         unlist: "从列表中移除", unlisted: "已从列表中移除",
-        tasksLine: "定时任务只在 cx 的电脑开机时运行，即你正在使用 cx 时，或在「cx 的电脑」卡片里把「自动关机」设为「永不」之后。",
       },
       en: {
         seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
@@ -277,7 +276,6 @@
         past: "Past work", add: "Add helper", added: "Helper added", rulesHere: "For example: handle competitor prices and bad reviews, and list only what changed",
         faceTip: "Model and thinking level", faceOf: (name) => `${name}: Model and thinking level`,
         unlist: "Remove from list", unlisted: "Removed from list",
-        tasksLine: "Scheduled tasks run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never on cx's computer card.",
       },
     };
     const w = () => (zh() ? WORDS.zh : WORDS.en);
@@ -912,8 +910,7 @@
       if (!hasRow(part)) return h("div", { class: "unseen hc-bare" }, part);
       return h("section", { class: "hc-tasks", "aria-labelledby": id },
         h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, key === "tasks" ? rows.words().schedule : w().commands)),
-        // On another package's page the card says when its tasks run, in the words signed for it; the 帮手 page does not.
-        key === "tasks" && tab !== undefined && h("p", { class: "hc-note" }, w().tasksLine), part);
+        part);
     }
 
     /** A helper's card, what is happening now first: the head, the stretch at work with the commands it left running, then what stays, and at the foot what it did before. */
@@ -1245,7 +1242,7 @@
       let missed;
       const own = listed.filter((one) => !one.file.includes("/"));
       inTab = new Set(own.map((one) => one.file));
-      // Another package's page draws its own helper alone: another helper's runs are neither read nor counted there.
+      // Another package's page draws its own helper alone: another helper's file and runs are neither read nor counted there.
       const runs = own.filter((one) => OURS.test(one.file)).map((one) => ({ ...one, agent: helperIn(one.file) })).filter((one) => only === undefined || one.agent === undefined || one.agent === only);
       const newest = new Map();
       for (const one of runs) if (one.agent !== undefined) { if (!newest.has(one.agent)) newest.set(one.agent, []); newest.get(one.agent).push(one); }
@@ -1256,7 +1253,7 @@
       const readNow = new Set(toRead.map((one) => one.file));
       unread.clear();
       for (const one of runs) if (!readNow.has(one.file)) unread.set(one.file, { agent: one.agent });
-      const want = new Map([...own.filter((one) => HELPER_FILE.test(one.file)), ...toRead].map((one) => [one.file, one]));
+      const want = new Map([...own.filter((one) => (only === undefined ? HELPER_FILE.test(one.file) : one.file === `agent-${only}.md`)), ...toRead].map((one) => [one.file, one]));
       let changed = false;
       for (const file of [...cards.keys()]) if (!want.has(file)) { cards.delete(file); changed = true; }
       for (const [agent, one] of [...helpers]) if (!want.has(one.file)) { helpers.delete(agent); changed = true; }
