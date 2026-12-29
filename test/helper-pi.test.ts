@@ -241,35 +241,6 @@ it("tells cx two helpers' ends that come close together each once, in the order 
   expect(endedAt("gamma")).toBeLessThan(heldAt + 8_000);
 }, 180_000);
 
-it("tells cx a helper's structured interview with no words of its own, its questions and the shape asked, and hands the helper cx's answer, read as JSON", async () => {
-  const interview = { title: "Shipping", questions: [{ id: "ship", type: "single", question: "Compare with shipping?", options: ["yes", "no"] }] };
-  const { model, box } = await boxWith((body, last) => {
-    if (firstUser(body).includes(TASK)) {
-      if (last.startsWith("[contact_supervisor]")) return { role: "helper-after", answer: text("INTERVIEWED") };
-      return { role: "helper", answer: tool("contact_supervisor", { reason: "interview_request", interview }) };
-    }
-    if (userTexts(body).includes("INTERVIEWED")) return { role: "parent", answer: text("PARENT-RELAY") };
-    const asked = /(\S+) asks you/.exec(last);
-    if (asked !== null) return { role: "parent-asked", answer: tool("helper_message", { agent: asked[1], message: '```json\n{"ship": "yes"}\n```' }) };
-    if (last.startsWith("[helper_message]")) return { role: "parent", answer: text("PARENT-REPLIED") };
-    if (last.startsWith("[helper_start]")) return { role: "parent", answer: text("PARENT-HANDED") };
-    return { role: "parent", answer: tool("helper_start", { agent: "helper", task: `Rivals\n${TASK}: compare rivals.` }) };
-  });
-  box.prompt("Compare our rivals.");
-  await box.until(said("PARENT-RELAY"), 120_000);
-  // cx read the questions and the shape asked, though the helper wrote no words of its own.
-  const question = model.asked.find((one) => one.role === "parent-asked")!.last;
-  expect(question).toContain("Compare with shipping?");
-  expect(question).toContain('"id": "ship"');
-  // The helper had cx's answer as its tool's result, and the answer read as JSON beside it.
-  expect(model.asked.find((one) => one.role === "helper-after")!.last).toMatch(/\{\\"ship\\": \\"yes\\"\}[\s\S]*may have been changed since/);
-  const [run] = statuses(box);
-  const events = readFileSync(join(runsOf(box), run!.run, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-  const answered = events.find((one) => one["type"] === "tool_execution_end" && one["toolName"] === "contact_supervisor")!;
-  expect((answered["result"] as { details?: unknown }).details).toMatchObject({ reason: "interview_request", structuredReply: { ship: "yes" } });
-  expect((answered["result"] as { details: object }).details).not.toHaveProperty("structuredReplyParseError");
-}, 180_000);
-
 /** cx hands a piece of work out, then runs a long command of its own, behind which what the helper says waits in pi's line. */
 for (const [kind, words, helper, file] of [
   ["end", "HELPER-RESULT-77", text("HELPER-RESULT-77"), "result.md"],

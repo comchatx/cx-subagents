@@ -241,9 +241,8 @@ it("reads the question a run waits on, and writes cx's answer beside it, the run
   mkdirSync(join(dir, "asks"), { recursive: true });
   writeStatus(dir, { run: "r1", agent: "helper", state: "working", pid: process.pid });
   writeFileSync(join(dir, "job.json"), JSON.stringify({ helper: "helper", run: "r1", agent: "helper" }));
-  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "progress_update", message: "half" }));
   expect([openAsk(dir), standing(dir)]).toEqual([undefined, "正在处理"]);
-  writeFileSync(join(dir, "asks", "2.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(dir, "asks", "2.json"), JSON.stringify({ message: "With shipping?" }));
   expect([openAsk(dir), standing(dir)]).toEqual([{ n: 2, message: "With shipping?" }, "等待 cx 回答"]);
   expect(message(cwd, "r1", "Yes.")).toMatchObject({ ok: true });
   expect(JSON.parse(readFileSync(join(dir, "asks", "2.answer.json"), "utf8"))).toMatchObject({ text: "Yes." });

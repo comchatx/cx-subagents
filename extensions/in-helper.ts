@@ -10,20 +10,7 @@ export const RUN_ENV = "CX_HELPER_RUN";
 export const ASK_TOOL = "contact_supervisor";
 /** The length, in tokens, past which a helper's conversation is made short when a stretch of its work has ended. */
 const LONG = 100_000;
-const REASONS = ["need_decision", "interview_request", "progress_update"] as const;
-
-const PARAMS = Type.Object({
-  reason: Type.Union(REASONS.map((one) => Type.Literal(one))),
-  message: Type.Optional(Type.String()),
-  interview: Type.Optional(Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true })),
-});
-
-/** cx's answer to an interview, read as JSON, bare or in a ```json fence, as pi-subagents reads it. */
-function structured(answer: string): { readonly structuredReply: unknown } | { readonly structuredReplyParseError: string } {
-  const trimmed = answer.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1]?.trim();
-  try { return { structuredReply: JSON.parse(fenced ?? trimmed) as unknown }; } catch (error) { return { structuredReplyParseError: error instanceof Error ? `${error.name}: ${error.message}` : String(error) }; }
-}
+const PARAMS = Type.Object({ message: Type.String() });
 
 /** cx's answer to the question, when it is written beside it. */
 function answered(file: string, signal: AbortSignal | undefined): Promise<string | undefined> {
@@ -73,8 +60,8 @@ function keepShort(pi: ExtensionAPI): void {
 }
 
 /**
- * Inside a helper alone: `contact_supervisor` asks cx. A decision or an interview waits for cx's answer, which comes back as the tool's
- * result; a progress note is handed on and the helper goes on. The question is a file in the run's `asks/`, the answer one beside it.
+ * Inside a helper alone: `contact_supervisor` asks cx, and waits for cx's answer, which comes back as the tool's result. The question is a
+ * file in the run's `asks/`, the answer one beside it.
  */
 export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env[RUN_ENV]): void {
   if (dir === undefined || dir === "") return;
@@ -83,19 +70,18 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
   pi.registerTool({
     name: ASK_TOOL,
     label: "Ask cx",
-    description: "Contact cx, who handed you this work, for a blocking decision, a structured interview, or a progress update.",
+    description: "Ask cx, who handed you this work, for a decision you need to go on. The answer comes back as the result.",
     parameters: PARAMS,
     async execute(_id, params, signal) {
-      const message = params.message?.trim() ?? "";
-      if (message === "" && params.reason !== "interview_request") throw new Error("message is required for decisions and progress updates.");
+      const message = params.message.trim();
+      if (message === "") throw new Error("message is required.");
       const asks = join(dir, "asks");
       mkdirSync(asks, { recursive: true });
       const n = readdirSync(asks).filter((name) => /^\d+\.json$/.test(name)).length + 1;
-      writeWhole(join(asks, `${n}.json`), JSON.stringify({ reason: params.reason, message, ...(params.interview === undefined ? {} : { interview: params.interview }), at: Date.now() }));
-      if (params.reason === "progress_update") return { content: [{ type: "text", text: "cx was told." }], details: { asked: n, reason: params.reason } };
+      writeWhole(join(asks, `${n}.json`), JSON.stringify({ message, at: Date.now() }));
       const answer = await answered(join(asks, `${n}.answer.json`), signal);
       if (answer === undefined) throw new Error("The question was withdrawn before cx answered.");
-      return { content: [{ type: "text", text: `${givenAt()}\n\n**cx's answer:**\n${answer}\n\n${NOW}` }], details: { asked: n, reason: params.reason, ...(params.reason === "interview_request" ? structured(answer) : {}) } };
+      return { content: [{ type: "text", text: `${givenAt()}\n\n**cx's answer:**\n${answer}\n\n${NOW}` }], details: { asked: n } };
     },
   });
 }

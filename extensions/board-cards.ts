@@ -298,7 +298,8 @@ export function markOff(person: string, runs: Runs, boot: string | undefined = l
 /** A tool a helper calls to ask cx, which waits for cx's answer (`in-helper.ts`). */
 const asksCx = (name: unknown, args: unknown): boolean => {
   const call = record(args);
-  if (name === "contact_supervisor") return call["reason"] === "need_decision" || call["reason"] === "interview_request";
+  // Up to 0.26.0 a note of progress, which waits for nothing, went by this tool too, with its reason.
+  if (name === "contact_supervisor") return call["reason"] !== "progress_update";
   return name === "intercom" && call["action"] === "ask";
 };
 

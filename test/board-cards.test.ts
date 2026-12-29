@@ -163,7 +163,7 @@ it("says a helper waits for cx's answer while it asks cx, and is at work again o
   const state = () => s.card(FILE)?.state;
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: { path: "a.csv" } });
   run.event({ type: "tool_execution_end", toolCallId: "t1", toolName: "read" });
-  // A word to cx that waits for nothing: a progress note.
+  // A note of progress in an event file from before 0.27.0 waits for nothing.
   run.event({ type: "tool_execution_start", toolCallId: "t2", toolName: "contact_supervisor", args: { reason: "progress_update", message: "half way" } });
   run.event({ type: "tool_execution_end", toolCallId: "t2", toolName: "contact_supervisor" });
   await new Promise((done) => setTimeout(done, 200));
