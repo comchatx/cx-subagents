@@ -10,7 +10,7 @@ import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked 
 import { watchRuns } from "../extensions/run-watch.js";
 
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
-const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "FAKE_PI_EXIT", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR"] as const;
+const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "FAKE_PI_EXIT", "PI_CODING_AGENT_DIR"] as const;
 /** The helper `asked` starts, as its claim and its folder name it: one for each person. */
 const HELPER = "helper@acct_1";
 const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -199,15 +199,6 @@ it("writes a helper whose pi shut its pipe before it died down as failed, when w
   await new Promise((done) => setTimeout(done, 200));
   started(start(asked({ cli, task: "And these." })));
   expect(await ended(run)).toMatchObject({ state: "failed", error: "The helper's pi ended with code 1:" });
-}, 30_000);
-
-it("says once of a tool that stays open past its bound, and clears it when the tool ends", async () => {
-  process.env["CX_HELPER_OPEN_MS"] = "300";
-  script([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "done" }]);
-  const run = started(start(asked()));
-  const open = await until(() => status(run)["open"] as { tool?: string; since?: number } | undefined, (one) => one !== undefined);
-  expect(open?.tool).toBe("bash");
-  expect((await ended(run))["open"]).toBeUndefined();
 }, 30_000);
 
 it("lets a helper go whose run's runner is gone, marking the run off, so its next work starts", async () => {

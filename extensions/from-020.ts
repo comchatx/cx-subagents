@@ -12,6 +12,6 @@ export function endOld(root: string): void {
     const dir = runDir(root, run), status = readStatus(dir);
     if (readJob(dir)?.prompt === undefined || (status?.state === "working" && !cut(status, bootId()))) continue;
     rmSync(join(dir, "inbox"), { recursive: true, force: true });
-    if (["queued", "paused", "working"].includes(status?.state)) writeStatus(dir, { state: "stopped", byUpdate: true, endedAt: Date.now(), pid: null, open: null });
+    if (["queued", "paused", "working"].includes(status?.state)) writeStatus(dir, { state: "stopped", byUpdate: true, endedAt: Date.now(), pid: null });
   }
 }

@@ -21,7 +21,6 @@ export type Status = {
   readonly silent?: boolean;
   readonly byUpdate?: boolean;
   readonly result?: string;
-  readonly open?: { readonly tool?: string; readonly since?: number };
 };
 export type Change = (run: string, dir: string, now: Status, before: Status | undefined) => void;
 
