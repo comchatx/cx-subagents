@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { discover } from "./agents.js";
 import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, noticed, type HelperTitle } from "./helper-files.js";
-import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
+import { DUE_STATE, GENERAL } from "./one-job.js";
 import { endOld } from "./from-020.js";
 import { helperDir, helperKey, rootOf } from "./helper-line.js";
 import { folderOf, helperRuns, ownerOf } from "./helper-runs.js";
@@ -502,8 +502,8 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
   };
 
   /**
-   * Each helper's facts as last said on the bus, by name: its title, its face and whether it is paused go to cx-schedule (`RUN_STATE` and
-   * `DUE_STATE`, with no task) at each session start and when one changes, so a task's row draws the face of a helper that has not run yet,
+   * Each helper's facts as last said on the bus, by name: its title, its face and whether it is paused go to cx-schedule (`DUE_STATE`, with
+   * no task) at each session start and when one changes, so a task's row draws the face of a helper that has not run yet,
    * and names no next run where a pause keeps the task from running.
    */
   const told = new Map<string, string>();
@@ -514,7 +514,6 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
       const said = JSON.stringify(helper);
       if (told.get(agent) === said) continue;
       told.set(agent, said);
-      pi.events.emit(RUN_STATE, { version: 1, agent, helper });
       pi.events.emit(DUE_STATE, { version: 1, by: agent, helper });
     }
   };
