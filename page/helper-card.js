@@ -1,9 +1,8 @@
 /*
  * A helper's card, as the 帮手 page draws it: its face and name with the keys that act on it, what it has at work, the scheduled tasks it
- * runs, its instruction, and one line that opens what it did before; and the views a press opens in the cards' place. This file is the one
- * copy: cx Helpers' own page takes it in whole at the region marked `helper-card.js` (`scripts/fill-helper-card.mjs`), after cx-schedule's
- * `task-row.js`, and its tests hold the region to this file; the package hands it out as the part `cx-subagents-helper-card`
- * (`comchatx.parts`). It defines `window.cxHelperCard(host)` and that element, and draws only where `window.cxTaskRow` is on the page.
+ * runs, its instruction, and one line that opens what it did before; and the views a press opens in the cards' place. The package hands
+ * it out as the part `cx-subagents-helper-card` (`comchatx.parts`), which the board puts on this package's own page too. It defines
+ * `window.cxHelperCard(host)` and that element, and needs no other package's part.
  * A helper is one conversation that stays. What it does from starting to being idle again is one stretch, one file of the tab, which may
  * hold several pieces of work (`pieces`). Its scheduled tasks and background commands are cx-schedule's own parts, placed here.
  *
@@ -13,10 +12,28 @@
  */
 (() => {
   "use strict";
+  /**
+   * A helper's face is a number: the next of 108 ordered pairs of eleven colours. The colours stand round a ring in an order in which
+   * neighbours differ most; face n in the first round takes a colour and its neighbour, in the next round the colour two along, and so on.
+   * Forest with sand, either way round, is left out: forest left and sand right is cx.
+   */
+  const RING = ["lake", "rust", "sand", "lilac", "cobalt", "olive", "mauve", "forest", "jade", "plum", "rose"];
+  const OWN = new Set(["forest", "sand"]);
+  const PAIRS = RING.slice(1).flatMap((_, round) => RING.map((left, at) => [left, RING[(at + 1 + round) % RING.length]])).filter((two) => !two.every((one) => OWN.has(one)));
+  const token = (name) => (OWN.has(name) ? `var(--cx-${name})` : `var(--helper-${name})`);
+  const pair = (n) => PAIRS[((n % PAIRS.length) + PAIRS.length) % PAIRS.length];
   const STYLE = `
   /* The outline of what ended with no result, as the app's theme names it: the one value the board does not hand a page. */
   :root, [data-theme="light"] { --bad-line: #D8A398; }
   [data-theme="dark"] { --bad-line: #714F46; }
+  /* The faces' colours, as cx-schedule's task row has them for the same faces. */
+  :root, [data-theme="light"] {
+    --helper-lake: #2B85AA; --helper-plum: #792F67; --helper-lilac: #9478C4; --helper-cobalt: #274893; --helper-jade: #0D844C; --helper-rust: #6F2A00; --helper-mauve: #846375; --helper-rose: #C1628A; --helper-olive: #848F1E;
+  }
+  [data-theme="dark"] {
+    --helper-lake: #66B6DB; --helper-plum: #AF609A; --helper-lilac: #C0AAEC; --helper-cobalt: #5077CA; --helper-jade: #72D699; --helper-rust: #B66946; --helper-mauve: #A7919C; --helper-rose: #FF99C2; --helper-olive: #A2AE44;
+  }
+  .tk-bad { flex: 0 0 100%; margin: var(--space-2) 0 0; color: var(--bad); font-size: var(--size-small); line-height: var(--leading-small); }
   .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .hc-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
   /* On a wide board, columns of 40rem at the most, all as wide as one another; how many there are is the script's to say (WIDE). */
@@ -226,7 +243,8 @@
         named: (words, name) => `${words}“${name}”`,
         rename: "重命名", name: "名称",
         // 更多 is main's (`pl.head.more`); 删除 and 后台命令 are the 后台任务 page's words for the same things.
-        pause: "暂停", resume: "继续", stop: "停止", cancel: "取消", options: "更多", del: "删除", commands: "后台命令",
+        pause: "暂停", resume: "继续", stop: "停止", cancel: "取消", options: "更多", del: "删除", schedule: "定时任务", commands: "后台命令",
+        notDone: "没有成功，请重试。", failed: (at) => `${at} 失败`, yesterday: "昨天",
         // The question names what this helper has, in this order, and that its files stay where it has any.
         removeHelper: "删除帮手", removedHelper: "已删除帮手",
         removing: (name) => `正在删除“${name}”…`,
@@ -258,7 +276,8 @@
         off: "Interrupted",
         named: (words, name) => `${words} “${name}”`,
         rename: "Rename", name: "Name",
-        pause: "Pause", resume: "Resume", stop: "Stop", cancel: "Cancel", options: "More", del: "Delete", commands: "Background commands",
+        pause: "Pause", resume: "Resume", stop: "Stop", cancel: "Cancel", options: "More", del: "Delete", schedule: "Scheduled tasks", commands: "Background commands",
+        notDone: "That did not go through. Try again.", failed: (at) => `Failed · ${at}`, yesterday: "Yesterday",
         removeHelper: "Delete helper", removedHelper: "Helper deleted",
         removing: (name) => `Deleting “${name}”…`,
         removeAsk: (name, has) => {
@@ -377,7 +396,7 @@
     const draft = (markup) => { const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = markup; return svg; };
     /** A step's mark: a filled tick, the build's ring, a dashed round, a round with two bars where it was paused, a round with a bar where it was cut off. */
     function stepMark(state) {
-      if (state === "now") return h("span", { class: "hc-spin", "aria-hidden": "true" });
+      if (state === "now") return ring();
       if (state === "done") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
       if (state === "held") return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.4 5.6v4.8M9.6 5.6v4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>');
       if (state === "cut") return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.2 8h5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>');
@@ -425,18 +444,29 @@
       jobFailed.set(file, false);
       failedAt.set(file, reads);
       draw();
-      if (jobFailed.get(file) === false) say(rows.words().notDone);
+      if (jobFailed.get(file) === false) say(w().notDone);
     };
     const pressedAgain = (file) => { jobFailed.delete(file); failedAt.delete(file); };
     const changedSince = (file, mine) => { const since = failedAt.get(file); if (since !== undefined && mine > since) pressedAgain(file); };
     /** A file of the 帮手 tab as the board's calls name it: by its path on the module's own page, with the tab's name on another's. */
     const at = (file) => (tab === undefined ? file : { tab, file });
-    /** cx-schedule's row module: a face's colours, a time's words, a waiting key's ring and a refusal's line; it draws no row here. */
-    const rows = window.cxTaskRow({ h, icon, zh, state: {} });
+    const ring = () => h("span", { class: "hc-spin", "aria-hidden": "true" });
 
     /** A time since in the build's own words: seconds under a minute, then minutes, then hours and minutes. */
     const span = (seconds) => seconds < 60 ? w().seconds(Math.max(1, Math.floor(seconds))) : seconds < 3600 ? w().minutes(Math.floor(seconds / 60)) : w().hoursMinutes(Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
     const clock = (ms) => { const at = new Date(ms); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
+    const dayKey = (at) => `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`;
+    /** A past time as a task's row says a run's: the clock alone for today's, the day before it for any other. */
+    function rowTime(ms) {
+      const at = new Date(ms), today = new Date(Date.now()), yesterday = new Date(Date.now());
+      if (dayKey(at) === dayKey(today)) return clock(ms);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const year = at.getFullYear() !== today.getFullYear();
+      const day = dayKey(at) === dayKey(yesterday) ? w().yesterday
+        : zh() ? `${year ? `${at.getFullYear()}年` : ""}${at.getMonth() + 1}月${at.getDate()}日 ${new Intl.DateTimeFormat("zh-CN", { weekday: "short" }).format(at)}`
+          : new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) }).format(at);
+      return `${day}${zh() ? " " : ", "}${clock(ms)}`;
+    }
     const atWork = (card) => card.state === "working" || card.state === "waiting" || card.state === "paused";
 
     /** The line that says how it stands or how it ended. */
@@ -446,10 +476,10 @@
       if (card.state === "waiting") return [w().waiting];
       if (card.state === "paused") return [w().paused];
       // A job kept from another day says its day, as the 后台任务 page says a run's (main's row time).
-      if (card.state === "done") return [w().done(rows.rowTime(end), span(card.took ?? Math.round((end - card.at) / 1000)))];
-      if (card.state === "stopped") return [w().stopped(rows.rowTime(end))];
+      if (card.state === "done") return [w().done(rowTime(end), span(card.took ?? Math.round((end - card.at) / 1000)))];
+      if (card.state === "stopped") return [w().stopped(rowTime(end))];
       // A failed run says the task row's word for a failed run, so one state reads one way on the card and the row.
-      return [alertIcon(), card.state === "timeout" ? w().limit(rows.rowTime(end)) : card.state === "failed" ? rows.words().didAt(rows.words().did.error, rows.rowTime(end)) : w().off];
+      return [alertIcon(), card.state === "timeout" ? w().limit(rowTime(end)) : card.state === "failed" ? w().failed(rowTime(end)) : w().off];
     }
 
     /** A face: cx's figure, as the board hands it, in the card's two colours. At work it works, waiting or ended well it rests, ended badly it sleeps. */
@@ -458,8 +488,8 @@
       const state = card.state === "working" ? "analysing" : card.state === "done" || card.state === "waiting" ? "ready" : "sleeping";
       // A board that hands no figure leaves the face's place empty; the card stands as it is.
       if (window.CxCharacter !== undefined) queueMicrotask(() => window.CxCharacter.mount(fig, { size: 28, state, motion: "auto" }));
-      const [left, right] = rows.pair(card.face);
-      return h("span", { class: "hc-face", "aria-hidden": "true", "data-face": `${left}-${right}`, style: `--a: ${rows.token(left)}; --b: ${rows.token(right)};` }, fig);
+      const [left, right] = pair(card.face);
+      return h("span", { class: "hc-face", "aria-hidden": "true", "data-face": `${left}-${right}`, style: `--a: ${token(left)}; --b: ${token(right)};` }, fig);
     }
     /** The helper a job was handed to; one the tab holds no file for is drawn in the job's face. */
     const helperOf = (one) => helpers.get(one.agent) ?? { agent: one.agent, face: one.face, rules: [], file: undefined };
@@ -757,7 +787,7 @@
       return h("div", { class: "hc-more" },
         h("button", { type: "button", class: "hc-mark", "data-act": "options", title, ...(waits ? { "aria-label": title, "aria-disabled": "true", "aria-busy": "true" } : { "aria-label": w().named(title, nameOf_(helper)), "aria-haspopup": "menu", "aria-expanded": String(open) }),
           onclick: () => { if (menuFor === agent) shutMenu(true); else show(); },
-          onkeydown: (event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); show(); } } }, waits ? rows.ring() : icon(...PATHS.more)),
+          onkeydown: (event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); show(); } } }, waits ? ring() : icon(...PATHS.more)),
         open && h("div", { class: "hc-menu", role: "menu", "aria-label": w().options, onkeydown: (event) => {
           if (["Escape", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) event.preventDefault();
           // From the key, so Tab goes on from it, as main's.
@@ -883,7 +913,7 @@
       const said = jobFailed.get(file);
       if (said === undefined) return null;
       jobFailed.set(file, true);
-      return h("p", { class: "tk-bad", role: said ? undefined : "alert" }, rows.words().notDone);
+      return h("p", { class: "tk-bad", role: said ? undefined : "alert" }, w().notDone);
     }
 
     // ---- 定时任务 and 后台命令 on a helper's card ----
@@ -909,7 +939,7 @@
       const part = placed.get(agent)[key], id = `${key}-${agent}`;
       if (!hasRow(part)) return h("div", { class: "unseen hc-bare" }, part);
       return h("section", { class: "hc-tasks", "aria-labelledby": id },
-        h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, key === "tasks" ? rows.words().schedule : w().commands)),
+        h("div", { class: "hc-rules-head" }, h("h4", { class: "hc-rules-name", id }, key === "tasks" ? w().schedule : w().commands)),
         part);
     }
 
@@ -1044,7 +1074,7 @@
       name.placeholder = w().name;
       name.setAttribute("aria-label", w().name);
       rules.placeholder = w().rulesHere;
-      key.replaceChildren(w().add, isAdding ? rows.ring() : "");
+      key.replaceChildren(w().add, isAdding ? ring() : "");
       if (isAdding) key.setAttribute("aria-busy", "true"); else key.removeAttribute("aria-busy");
       ready();
       return fresh;

@@ -7,7 +7,7 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 - **For cx:** `extensions/board-cards.ts` writes the cards, `extensions/helpers.ts` holds the tools, the messages cx is told and the bus. **For a helper alone:** `in-helper.ts`, loaded by the runner, and `steps.ts` and `own-folder.ts`, named in `agents/helper.md`. The runner marks a helper's process `PI_SUBAGENT_CHILD=1`; in it the two for cx return at once.
 - **The runner,** `helper-runner.mjs`, is a detached process in a group of its own, so it outlives a reload of cx's pi and the steward's stop of cx's process group. It and what it shares with the extensions are plain JavaScript, because Node strips no types from a file under `node_modules`.
 - **A file Node keeps is named by what it holds.** After an update pi reads `.ts` files anew, but an `.mjs` once loaded stays in memory under its name until pi ends. So the shared file is `helper-line-<hash>.mjs`, taken through `helper-line.ts` alone; a change to it is a new name, which `test/update.test.ts` gives.
-- **The page,** `page/helpers.html`, holds no code of its own: `npm run fill` writes cx-schedule's `task-row.js` and this package's `helper-card.js` into its two regions, and `test/package.test.ts` holds each region equal to its file. A new cx-schedule row is taken in by raising the pin and running it.
+- **The page,** `page/helpers.html`, holds no code but the call that draws it. The board puts this package's part, `helper-card.js`, and cx-schedule's into its head, as into the page of a package that names this one; `test/package.test.ts` is red where the page holds a copy of either.
 
 ## Why it is so
 
@@ -32,7 +32,7 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 - **Whose a conversation is.** `pi.events.emit("cx-sources:whose-conversation:v1", { id, is })`: where `id` is the session of one of this person's helpers, `is({ agent, title, face })` is called before `emit` returns; else nothing answers.
 - **How a job stands, and a helper's facts,** go out on `cx-subagents:run:v1:state` (`agent`) and `cx-schedule:run:v1:state` (`by`). A state is `running`, an end or `not-started`, `off` said as `failed`. Facts carry no key: `helper: { title: { zh, en }, face, paused? }`, at each session start and when one changes.
 - **The card on another package's page.** `comchatx.parts` hands out `<cx-subagents-helper-card agent="buy-box">`, for a package that names this one in `comchatx.builds`. The page:
-  - names cx-schedule too, whose part brings `window.cxTaskRow`, without which the card draws nothing, and declares the commands `cron` and `cx-background`, and `cx-subagents` where its helper is not a plugin's own and so can be removed;
+  - names cx-schedule too, where the card is to show the helper's tasks and commands, and declares the commands `cron` and `cx-background`, and `cx-subagents` where its helper is not a plugin's own and so can be removed;
   - restyles no `.hc-*` or `.tk-*` class;
   - uses no id `said` or `whole-name`, and none that begins `helper-`, `rules-`, `list-`, `reads-`, `files-`, `view-`, `part-`, `whole-`, `tasks-`, `commands-` or `schedule-`.
 - **Tasks and commands on a card** are cx-schedule's own parts, `<cx-schedule-tasks>` and `<cx-schedule-commands>`, placed where the page reaches the tab `background-tasks`. They need cx-schedule 0.15.0: an earlier one draws a paused helper's next run, and commands that have ended.

@@ -30,14 +30,12 @@
     "agents",
     "extensions",
     "page",
-    "scripts/fill-helper-card.mjs",
     "prompts",
     "skills",
     "README.zh-CN.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "fill": "node node_modules/@comchatx/cx-schedule/scripts/fill-task-row.mjs page/helpers.html --from node_modules/@comchatx/cx-schedule/page/task-row.js && node scripts/fill-helper-card.mjs",
     "test": "vitest run"
   },
   "comchatx": {

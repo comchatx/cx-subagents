@@ -1,10 +1,8 @@
-import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { cardText, type Card } from "../extensions/board-cards.js";
 import { chrome, chromeAt } from "./chrome.js";
-import { ROOT } from "./world.js";
+import { pageWithParts } from "./parts.js";
 
 const at = chromeAt();
 const T0 = Date.UTC(2026, 10, 19, 8, 0, 0);
@@ -85,7 +83,7 @@ const TASKS = `<script>
 let server: Server;
 let address = "";
 beforeAll(async () => {
-  const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
+  const html = pageWithParts();
   const page = (cards: readonly Card[], more = "") => html.replace('<body class="kit">', `<body class="kit">${bridge(cards)}${more}`);
   // `/same`: the page holds a height the cards and a helper's list both stand within, so the way back changes no height.
   const SAME = '<style>html { min-height: 6000px; }</style>';

@@ -6,7 +6,7 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { cardText, newHelper, runFile, TAB, type Card } from "../extensions/board-cards.js";
 import { faceOf } from "../extensions/helper-files.js";
 import { namedHelper } from "../extensions/one-job.js";
-import { ROOT } from "./world.js";
+import { CARD, PAGE, pageWithParts, ROW } from "./parts.js";
 
 const windows: Window[] = [];
 afterEach(async () => { for (const window of windows.splice(0)) await window.happyDOM.close(); });
@@ -21,12 +21,13 @@ const card = (file: string, more: Partial<Card>): Card => ({ file, name: file, f
  * The package's page as the board loads it, with the board's bridge stood in for: the tab's files, read and written, and what it hears.
  * The board hands the figure, the app's own, which draws a picture: here it is stood in for, or not handed at all.
  */
+/** Whether cx-schedule is installed beside this package. */
+let row = true;
 function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Record<string, unknown> = {}, extra: Record<string, string> = {}, wide = 0) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
-  const html = readFileSync(join(ROOT, "page", "helpers.html"), "utf8");
+  const html = pageWithParts(row);
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
-  expect(scripts).toHaveLength(1);
   window.document.write(html.replace(/<script>[\s\S]*?<\/script>/g, ""));
   window.document.documentElement.dataset["locale"] = locale;
   const store = new Map([...files.map((one, n): [string, { text: string; modified: number }] => [one.file, { text: cardText(one), modified: 1000 + n }]),
@@ -78,7 +79,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", figure = true, who: Rec
   // The browser's word that an element came into view: here what the page watches is told so when the test says.
   const watched: { seen: (entries: { isIntersecting: boolean }[]) => void; on: unknown[] }[] = [];
   class Watch { readonly on: unknown[] = []; constructor(readonly seen: (entries: { isIntersecting: boolean }[]) => void) { watched.push(this); } observe(one: unknown) { this.on.push(one); } disconnect() { this.on.length = 0; } }
-  new Function("window", "document", "CSS", "setInterval", "queueMicrotask", "IntersectionObserver", "MutationObserver", "matchMedia", scripts[0]!)(window, window.document, window.CSS, (tick: () => void) => { ticks.push(tick); return 0; }, (run: () => void) => queueMicrotask(run), Watch, window.MutationObserver, (query: string) => { const one = { matches: Number(/([\d.]+)rem/.exec(query)![1]) <= wide / 16, addEventListener: (_: string, run: () => void) => { widths.push(() => { one.matches = Number(/([\d.]+)rem/.exec(query)![1]) <= wide / 16; run(); }); } }; return one; });
+  new Function("window", "document", "CSS", "setInterval", "queueMicrotask", "IntersectionObserver", "MutationObserver", "matchMedia", scripts.join("\n;\n"))(window, window.document, window.CSS, (tick: () => void) => { ticks.push(tick); return 0; }, (run: () => void) => queueMicrotask(run), Watch, window.MutationObserver, (query: string) => { const one = { matches: Number(/([\d.]+)rem/.exec(query)![1]) <= wide / 16, addEventListener: (_: string, run: () => void) => { widths.push(() => { one.matches = Number(/([\d.]+)rem/.exec(query)![1]) <= wide / 16; run(); }); } }; return one; });
   const seeEnd = async () => { for (const one of watched) if (one.on.length > 0) one.seen([{ isIntersecting: true }]); await settle(); };
   const hear = async (name: string, given?: unknown) => { for (const one of heard.get(name) ?? []) (one as (given?: unknown) => void)(given); await settle(); };
   const change = async (one: Card) => { store.set(one.file, { text: cardText(one), modified: (store.get(one.file)?.modified ?? 0) + 1 }); await hear("files"); };
@@ -95,7 +96,7 @@ const helperFile = (agent: string, title: unknown, face: number, since: number, 
 const helperCards = (document: Window["document"]) => [...document.querySelectorAll(".hc-helper")].map((one) => [one.querySelector(".hc-top .hc-name")?.textContent, one.querySelector(".hc-state .hc-line")?.textContent ?? null,
   [...one.querySelectorAll(".hc-job")].flatMap((job) => [...job.querySelectorAll(".hc-lines .hc-name, .hc-lines input")].map((name) => (name as unknown as Field).value ?? name.textContent)), one.querySelector('[data-act="jobs"]')?.textContent ?? null]);
 /** The pair of colours a face's number stands for, as cx-schedule's row module gives it. */
-function helperFaceOf(n: number): string { const window = {} as { cxTaskRow?: (host: unknown) => { pair(face: number): string[] } }; new Function("window", "document", readFileSync(join(ROOT, "node_modules/@comchatx/cx-schedule/page/task-row.js"), "utf8"))(window, { currentScript: null, getElementById: () => ({}) }); return window.cxTaskRow!({ h: () => ({}), icon: () => ({}), zh: () => true, state: {} }).pair(n).join("-"); }
+function helperFaceOf(n: number): string { const window = {} as { cxTaskRow?: (host: unknown) => { pair(face: number): string[] } }; new Function("window", "document", ROW)(window, { currentScript: null, getElementById: () => ({}) }); return window.cxTaskRow!({ h: () => ({}), icon: () => ({}), zh: () => true, state: {} }).pair(n).join("-"); }
 const at = (p: ReturnType<typeof page>, selector: string) => p.document.querySelector(selector) as unknown as Press & { focus(): void };
 /** The keyboard's press: the key has the keyboard, then is pressed. */
 const press = (p: ReturnType<typeof page>, selector: string) => { const one = at(p, selector); one.focus(); one.click(); };
@@ -290,6 +291,24 @@ it("says a helper stopped at its time limit so in English, naming no length of t
   }
 });
 
+it("stands without cx-schedule: every card, its face, its times and its refusals, and no block of tasks", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(T0 + 90_000_000);
+  const drawn = async (with_: boolean) => {
+    row = with_;
+    const p = page([card("d-subagent-1.md", { name: "One", state: "failed", at: T0, ended: T0 + 60_000 }), card("d-subagent-2.md", { name: "Two", state: "stopped", at: T0, ended: T0 + 60_000 })]);
+    await settle();
+    (p.document.querySelector('[data-act="jobs"]') as unknown as Press).click();
+    await settle();
+    return p.document.getElementById("page")!.innerHTML;
+  };
+  try {
+    const alone = await drawn(false);
+    expect(alone).toContain("昨天");
+    expect(alone).toMatch(/data-face="[a-z]+-[a-z]+"/);
+    expect(alone).toBe(await drawn(true));
+  } finally { row = true; now.mockRestore(); }
+});
+
 it("says with no helper that cx adds them when needed, over the line that adds one, in both languages", async () => {
   for (const [locale, empty, add] of [["zh", "cx 会在需要时添加帮手。", "添加帮手"], ["en", "cx adds helpers when needed.", "Add helper"]] as const) {
     const p = page([], locale);
@@ -411,7 +430,7 @@ it("draws cx's figure in each helper's face where the board hands it, and leaves
   expect(faces(none.document)).toEqual([["lake-rust", 0, "helper"], ["rust-sand", 0, "reviews"]]);
   expect(none.figures).toEqual([]);
   // The page carries no figure of its own.
-  expect(readFileSync(join(ROOT, "page", "helpers.html"), "utf8")).not.toMatch(/CxCharacter\s*=|function \(root, factory\)/);
+  expect(PAGE + CARD).not.toMatch(/CxCharacter\s*=|function \(root, factory\)/);
 });
 
 it("writes a name as it was typed, `$&`, `$1`, `$$` and their kin as the characters they are, as one string on the title line", async () => {
