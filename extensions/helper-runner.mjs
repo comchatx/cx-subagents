@@ -13,10 +13,16 @@ const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.en
 const COMMANDS = "cx-helpers.commands";
 /** What a card reads of a tool's arguments, by the tool. Everything else of a call stands in the helper's own session, and nowhere twice. */
 const READ = { write: ["path"], edit: ["path"], read: ["path"], fetch_content: ["url", "urls"], intercom: ["action"] };
+/** What a card reads of a `todo`'s result, in the result's own shape: each step's id, state and words, which step was updated, and how many a call made. */
+function listOf({ action, params, tasks, error } = {}) {
+  if (error !== undefined || !Array.isArray(tasks)) return { error: true };
+  const made = Array.isArray(params?.tasks) ? { tasks: params.tasks.map(() => null) } : {};
+  return { action, params: { id: params?.id, ...made }, tasks: tasks.map(({ id, status, subject }) => ({ id, status, subject })) };
+}
 /** A tool's start or end as the card reads it: its name, whether it failed, the arguments above, and the list a `todo` leaves. */
 function kept({ type, toolCallId, toolName, args, result, isError }) {
   if (type === "tool_execution_start") return { type, toolCallId, toolName, args: Object.fromEntries((READ[toolName] ?? []).map((key) => [key, args?.[key]])) };
-  if (type === "tool_execution_end") return { type, toolCallId, toolName, isError, ...(toolName === "todo" ? { result: { details: result?.details } } : {}) };
+  if (type === "tool_execution_end") return { type, toolCallId, toolName, isError, ...(toolName === "todo" ? { result: { details: listOf(result?.details) } } : {}) };
 }
 
 const dir = process.argv[2];

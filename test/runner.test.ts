@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { oldSteps, stepsOf } from "../extensions/board-cards.js";
 import { alive, claim, clearStale, helperDir, holder, NOW, readStatus, release, rootOf, runDir, writeStatus } from "../extensions/helper-line.js";
 import { message, openAsk, PAGE_STATE, pause, standing, start, stop, type Asked } from "../extensions/helper-ops.js";
 import { watchRuns } from "../extensions/run-watch.js";
@@ -62,7 +63,8 @@ const ended = (run: string) => until(() => status(run), (one) => one["endedAt"] 
 const started = (done: ReturnType<typeof start>): string => { if (!done.ok) throw new Error(done.words); return done.run; };
 
 it("runs a piece of work in a runner of its own: the helper's pi on the helper's own conversation, its tools' calls kept, its last words the result", async () => {
-  const list = { action: "create", tasks: [{ id: 1, subject: "Read them", status: "completed" }] };
+  const step = { id: 1, subject: "Read them", status: "completed" };
+  const list = { action: "create", params: { action: "create", subject: "Read them", description: "THE-ORDERS" }, tasks: [{ ...step, description: "THE-ORDERS", metadata: { rows: "THE-ORDERS" } }] };
   script([{ tools: [
     { id: "t1", name: "write", args: { path: "a.md", content: "THE-WHOLE-FILE" }, result: { content: [{ type: "text", text: "WROTE-IT" }] } },
     { id: "t2", name: "bash", args: { command: "cat orders.csv" }, result: { content: [{ type: "text", text: "A-SELLERS-ORDERS" }] }, isError: true },
@@ -80,7 +82,7 @@ it("runs a piece of work in a runner of its own: the helper's pi on the helper's
   expect(readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((one) => JSON.parse(one) as unknown)).toEqual([
     { type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "a.md" } }, { type: "tool_execution_end", toolCallId: "t1", toolName: "write", isError: false },
     { type: "tool_execution_start", toolCallId: "t2", toolName: "bash", args: {} }, { type: "tool_execution_end", toolCallId: "t2", toolName: "bash", isError: true },
-    { type: "tool_execution_start", toolCallId: "t3", toolName: "todo", args: {} }, { type: "tool_execution_end", toolCallId: "t3", toolName: "todo", isError: false, result: { details: list } },
+    { type: "tool_execution_start", toolCallId: "t3", toolName: "todo", args: {} }, { type: "tool_execution_end", toolCallId: "t3", toolName: "todo", isError: false, result: { details: { action: "create", params: {}, tasks: [step] } } },
   ]);
   // Started as pi in RPC mode, the helper's own words appended, no skills where the helper takes none, on its own session; marked a helper's pi.
   const own = helperDir(rootOf(cwd), HELPER);
@@ -94,6 +96,27 @@ it("runs a piece of work in a runner of its own: the helper's pi on the helper's
   expect(readFileSync(join(own, "agent.md"), "utf8")).toBe("Do the task.\n");
   // The runner lets its helper go just after it writes its end.
   await until(() => holder(rootOf(cwd), HELPER), (one) => one === undefined);
+}, 30_000);
+
+it("keeps of a helper's lists what draws the same steps as the whole results: steps of an earlier stretch, several made at once, one taken up again, a refusal, a cleared list", async () => {
+  const task = (id: number, status: string) => ({ id, status, subject: `Step ${String(id)}`, description: "THE-ORDERS", metadata: { rows: "THE-ORDERS" } });
+  const old = [task(1, "completed"), task(2, "pending")], made = [task(3, "in_progress"), task(4, "pending")];
+  const lists = [
+    { action: "create", params: { tasks: [{ subject: "Step 3" }, { subject: "Step 4" }] }, tasks: [...old, ...made] },
+    { action: "update", params: { id: 2, status: "in_progress", description: "THE-ORDERS" }, tasks: [old[0], task(2, "in_progress"), ...made] },
+    { action: "update", params: { id: 9 }, tasks: [...old, ...made], error: "THE-ORDERS: no step 9" },
+    { action: "clear", params: {}, tasks: [] },
+    { action: "create", params: { subject: "Step 1" }, tasks: [task(1, "pending")] },
+  ];
+  script([{ tools: [...lists.map((details, at) => ({ id: `t${String(at)}`, name: "todo", args: {}, result: { details } })), { id: "t9", name: "todo", args: {}, result: { content: [] }, isError: true }], say: "Done." }]);
+  const run = started(start(asked()));
+  await ended(run);
+  const events = readFileSync(join(runDir(rootOf(cwd), run), "events.jsonl"), "utf8");
+  expect(events).not.toContain("THE-ORDERS");
+  const drawn = (results: readonly unknown[]) => { const past = oldSteps(); return results.map((result) => stepsOf(result, past(result))?.map((one) => one.words)); };
+  const kept = events.trim().split("\n").map((one) => JSON.parse(one) as { type: string; result?: unknown }).filter((one) => one.type === "tool_execution_end").map((one) => one.result);
+  expect(drawn(kept)).toEqual([["Step 3", "Step 4"], ["Step 2", "Step 3", "Step 4"], undefined, [], ["Step 1"], undefined]);
+  expect(drawn(kept)).toEqual(drawn([...lists.map((details) => ({ details })), { content: [] }]));
 }, 30_000);
 
 it("puts work for a helper at work into the same stretch at once, and starts another helper, or another person's of the same name, beside it", async () => {
