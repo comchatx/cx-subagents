@@ -6,7 +6,7 @@ import { endUnheard, firstLine, newHelper, personDir, TAB } from "./board-cards.
 import { called, helpersIn, noticed, toStart } from "./helper-files.js";
 import { AT_WORK, pieces, readJob, readStatus, rootOf, runDir, runs, settle } from "./helper-line.js";
 import { helperNames, meant, message, mindOf, openAsk, pause, settingUp, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
-import { folderOf, ownerOf, QUESTION } from "./helper-runs.js";
+import { ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
 import { selfListed } from "./agents.js";
@@ -223,7 +223,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (reason !== "reload" || !listed || cwd === undefined || selfListed(cwd)) return;
     for (const run of await stopAll(cwd)) for (const key of keysOf(runDir(rootOf(cwd), run)).keys()) report(key, String(readStatus(runDir(rootOf(cwd), run))?.agent), "stopped", Date.now());
     const person = personDir(cwd);
-    if (person !== undefined) endUnheard(person, { folder: folderOf });
+    if (person !== undefined) endUnheard(person);
     atWork.clear();
     count();
   });

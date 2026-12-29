@@ -9,8 +9,6 @@ import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardsIn, cardTe
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
 import { claim, put, readStatus, release, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
 import { helperNames, start } from "../extensions/helper-ops.js";
-import { helperRuns } from "../extensions/helper-runs.js";
-import type { RunEnded, Runs, RunStarted, ToolEvent } from "../extensions/runs.js";
 
 const scratches: string[] = [];
 const sessions: (() => void)[] = [];
@@ -48,8 +46,7 @@ function session(people: readonly string[] = ["acct_1"], facts?: (cwd: string) =
   const { pi, handlers, bus, fire } = piOf(cwd);
   const before = process.env["CX_PERSON_FACTS"];
   if (facts === undefined) delete process.env["CX_PERSON_FACTS"]; else process.env["CX_PERSON_FACTS"] = facts(cwd);
-  const runs = helperRuns(pi);
-  boardCards(pi, { now: () => clock.at, boot: () => boot, runs });
+  const runs = boardCards(pi, { now: () => clock.at, boot: () => boot });
   sessions.push(() => { fire("session_shutdown", { type: "session_shutdown" }); if (before === undefined) delete process.env["CX_PERSON_FACTS"]; else process.env["CX_PERSON_FACTS"] = before; });
   const person = personDir(cwd) ?? join(cwd, "board", people[0] ?? "none");
   const owner = basename(person);
@@ -191,7 +188,7 @@ it("goes on reading a run at work from where its file is when a new session star
   // The session ends; the runner goes on, and the next session in the same tree reads the run its card names.
   for (const end of sessions.splice(0)) end();
   const next = piOf(s.cwd);
-  boardCards(next.pi, { boot: () => BOOT, runs: helperRuns(next.pi) });
+  boardCards(next.pi, { boot: () => BOOT });
   next.fire("session_start", { type: "session_start" });
   sessions.push(() => next.fire("session_shutdown", { type: "session_shutdown" }));
   run.event({ type: "tool_execution_start", toolCallId: "t1", toolName: "contact_supervisor", args: { reason: "interview_request" } });
@@ -441,63 +438,6 @@ it("reads a card with no state as done, as the page does: a press it cannot do w
   s.start();
   expect(s.card(file)).toMatchObject({ state: "done" });
   expect(readFileSync(join(s.tab, file), "utf8")).not.toMatch(/^press: /m);
-});
-
-it("draws a card from any source of runs: its start, its tools' calls, a press and its end", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "cx-subagents-runs-"));
-  scratches.push(cwd);
-  mkdirSync(join(cwd, "board", "acct_1"), { recursive: true });
-  const tab = join(cwd, "board", "acct_1", TAB);
-  const handlers = new Map<string, Handler[]>();
-  const pi = { on: (name: string, handler: Handler) => { handlers.set(name, [...(handlers.get(name) ?? []), handler]); }, events: { on: () => () => undefined, emit: () => undefined }, sendMessage: (message: { content: string }, how: unknown) => { told.push([message.content, how]); } } as unknown as ExtensionAPI;
-  const told: unknown[] = [];
-  let start: ((run: RunStarted) => void) | undefined;
-  let end: ((run: RunEnded) => void) | undefined;
-  let heard: ((event: ToolEvent) => void) | undefined;
-  const pressed: string[] = [];
-  const runs: Runs = {
-    onStarted: (listener) => { start = listener; },
-    onEnded: (listener) => { end = listener; },
-    follow: (_run, _dir, listener) => { heard = listener; },
-    folder: () => ({ cut: false }),
-    pause: async (run) => { pressed.push(`pause ${run}`); return true; },
-    stop: async () => false,
-    resume: async (run) => { pressed.push(`resume ${run}`); return true; },
-  };
-  const before = process.env["CX_PERSON_FACTS"];
-  delete process.env["CX_PERSON_FACTS"];
-  sessions.push(() => { if (before !== undefined) process.env["CX_PERSON_FACTS"] = before; });
-  boardCards(pi, { now: () => T0, runs });
-  for (const handler of handlers.get("session_start") ?? []) handler({ type: "session_start" }, { cwd });
-
-  start!({ run: "r1", at: T0, dir: join(cwd, "r1"), agent: "helper", task: "Three titles\nWrite three titles." });
-  const name = readdirSync(tab).find((one) => one.endsWith("-subagent-r1.md"))!;
-  const card = () => readCard(name, readFileSync(join(tab, name), "utf8"))!;
-  expect(card()).toMatchObject({ agent: "helper", name: "Three titles", state: "working", run: "r1", dir: join(cwd, "r1") });
-
-  heard!({ phase: "start", id: "c1", name: "write", args: { path: "titles.md" } });
-  heard!({ phase: "end", id: "c1", name: "write", isError: false });
-  heard!({ phase: "start", id: "c2", name: "contact_supervisor", args: { reason: "need_decision" } });
-  expect(card()).toMatchObject({ files: ["titles.md"], state: "waiting" });
-  heard!({ phase: "end", id: "c2", name: "contact_supervisor" });
-  expect(card().state).toBe("working");
-
-  writeFileSync(join(tab, name), readFileSync(join(tab, name), "utf8").replace("---\n\n", "press: \"pause\"\n---\n\n"));
-  for (const handler of handlers.get("session_start") ?? []) handler({ type: "session_start" }, { cwd });
-  await eventually(() => pressed, (all) => all.length > 0);
-  expect(pressed).toEqual(["pause r1"]);
-
-  // 继续 is done once, looked at again before the run has started, and told to cx without a turn.
-  end!({ run: "r1", state: "paused", at: T0 + 30_000, reports: [] });
-  writeFileSync(join(tab, name), readFileSync(join(tab, name), "utf8").replace("---\n\n", "press: \"resume\"\n---\n\n"));
-  for (let look = 0; look < 2; look += 1) { for (const handler of handlers.get("session_start") ?? []) handler({ type: "session_start" }, { cwd }); await new Promise((done) => setTimeout(done, 50)); }
-  expect(pressed).toEqual(["pause r1", "resume r1"]);
-  expect(card()).toMatchObject({ state: "working", since: T0 });
-  expect(card().press).toBeUndefined();
-  expect(told).toEqual([["The seller let helper go on, and it is 正在处理 again.", { triggerTurn: false }]]);
-
-  end!({ run: "r1", state: "done", at: T0 + 90_000, reports: [join(cwd, "out", "titles-report.md")] });
-  expect(card()).toMatchObject({ state: "done", took: 120, files: ["out/titles-report.md", "titles.md"] });
 });
 
 it("loads as pi loads it: the default export takes pi's events, and draws nothing in a helper's own pi", () => {

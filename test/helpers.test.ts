@@ -138,9 +138,9 @@ it("tells cx each question once, and a long-open tool once, and hands cx's answe
   const dir = runDir(rootOf(cwd), run);
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(join(dir, "asks"), { recursive: true });
-  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ reason: "need_decision", message: "With shipping?", at: Date.now() }));
+  writeFileSync(join(dir, "asks", "1.json"), JSON.stringify({ message: "With shipping?", at: Date.now() }));
   const asked = await until(() => one.sent.filter((sent) => sent.customType === QUESTION), (list) => list.length === 1);
-  expect(asked[0]).toMatchObject({ display: false, details: { run, reason: "need_decision" } });
+  expect(asked[0]).toMatchObject({ display: false, details: { run } });
   expect(asked[0]!.content).toBe("helper asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message.");
   expect((await one.call("helper_status", { agent: "helper" })).content[0]!.text).toBe(`helper: 等待 cx 回答.\nIts question: With shipping?`);
   expect((await one.call("helper_message", { agent: "helper", message: "Yes." })).content[0]!.text).toBe("Your answer reached helper, which goes on.");
@@ -248,7 +248,7 @@ it("counts a helper as waiting only while cx is at rest and has left its questio
   await now("running");
   // The question wakes cx, so no message of the seller's is needed yet.
   mkdirSync(asks, { recursive: true });
-  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), message: "With shipping?" }));
   await until(() => one.sent, (list) => list.length === 1);
   one.fire("agent_start");
   expect(String(one.widget.at(-1))).toBe(String(widgetLine(["running"])));
@@ -271,7 +271,7 @@ it("keeps a helper counted at work where its question, not read before the turn 
   await until(() => one.widget.at(-1), (lines) => lines !== undefined);
   await until(() => status(run)["state"], (state) => state === "working");
   mkdirSync(asks, { recursive: true });
-  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), reason: "need_decision", message: "With shipping?" }));
+  writeFileSync(join(asks, "1.json"), JSON.stringify({ at: Date.now(), message: "With shipping?" }));
   await until(() => one.sent, (list) => list.length === 1);
   one.fire("agent_settled", { aborted: false });
   expect(one.sent).toHaveLength(2);
