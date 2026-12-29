@@ -1,5 +1,5 @@
 // One run of a helper: a detached process that owns one `pi --mode rpc` child, so the run outlives a reload of
-// cx's pi and the steward's stop of its process group. It writes the run's `status.json`, appends pi's own events of the helper's tools to
+// cx's pi and the steward's stop of its process group. It writes the run's `status.json`, appends what the card draws of the helper's tools to
 // `events.jsonl`, takes the seller's and cx's words from `inbox/`, and at its end lets its helper go. The session is its helper's, which every run of the helper goes on.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
@@ -11,8 +11,13 @@ import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readSt
 const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;
 /** The widget the helper's pi says its running commands with. */
 const COMMANDS = "cx-helpers.commands";
-/** The events of pi's a card reads, appended as pi sends them; a run's other events are its session's own. */
-const KEPT = new Set(["tool_execution_start", "tool_execution_end", "agent_start", "agent_end"]);
+/** What a card reads of a tool's arguments, by the tool. Everything else of a call stands in the helper's own session, and nowhere twice. */
+const READ = { write: ["path"], edit: ["path"], read: ["path"], fetch_content: ["url", "urls"], intercom: ["action"] };
+/** A tool's start or end as the card reads it: its name, whether it failed, the arguments above, and the list a `todo` leaves. */
+function kept({ type, toolCallId, toolName, args, result, isError }) {
+  if (type === "tool_execution_start") return { type, toolCallId, toolName, args: Object.fromEntries((READ[toolName] ?? []).map((key) => [key, args?.[key]])) };
+  if (type === "tool_execution_end") return { type, toolCallId, toolName, isError, ...(toolName === "todo" ? { result: { details: result?.details } } : {}) };
+}
 
 const dir = process.argv[2];
 const job = readJob(dir);
@@ -142,7 +147,8 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     if (commands === 0) setTimeout(rest, 5_000).unref();
     return;
   }
-  if (KEPT.has(event.type)) appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(event)}\n`);
+  const drawn = kept(event);
+  if (drawn !== undefined) appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(drawn)}\n`);
   if (event.type === "agent_start") { streaming = true; awaiting = false; drain(); }
   if (event.type === "tool_execution_start") open.set(event.toolCallId, { tool: event.toolName, since: Date.now() });
   if (event.type === "tool_execution_end") {

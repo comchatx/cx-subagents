@@ -62,7 +62,12 @@ const ended = (run: string) => until(() => status(run), (one) => one["endedAt"] 
 const started = (done: ReturnType<typeof start>): string => { if (!done.ok) throw new Error(done.words); return done.run; };
 
 it("runs a piece of work in a runner of its own: the helper's pi on the helper's own conversation, its tools' calls kept, its last words the result", async () => {
-  script([{ tools: [{ id: "t1", name: "write", args: { path: "a.md" } }], say: "Three titles are thin." }]);
+  const list = { action: "create", tasks: [{ id: 1, subject: "Read them", status: "completed" }] };
+  script([{ tools: [
+    { id: "t1", name: "write", args: { path: "a.md", content: "THE-WHOLE-FILE" }, result: { content: [{ type: "text", text: "WROTE-IT" }] } },
+    { id: "t2", name: "bash", args: { command: "cat orders.csv" }, result: { content: [{ type: "text", text: "A-SELLERS-ORDERS" }] }, isError: true },
+    { id: "t3", name: "todo", args: { action: "create" }, result: { content: [{ type: "text", text: "THE-LIST-IN-WORDS" }], details: list } },
+  ], say: "Three titles are thin." }]);
   const done = start(asked());
   expect(done).toMatchObject({ ok: true, words: expect.stringContaining("正在处理") });
   const run = started(done);
@@ -71,8 +76,12 @@ it("runs a piece of work in a runner of its own: the helper's pi on the helper's
   expect(end).toMatchObject({ run, agent: "helper", owner: "acct_1", state: "done", result: "result.md" });
   expect(end["startedAt"]).toBe(end["firstAt"]);
   expect(readFileSync(join(dir, "result.md"), "utf8")).toBe("Three titles are thin.\n");
-  const kinds = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((one) => (JSON.parse(one) as { type: string }).type);
-  expect(kinds).toEqual(["agent_start", "tool_execution_start", "tool_execution_end", "agent_end"]);
+  // What the card draws and no more: the contents of a call stand in the helper's session alone.
+  expect(readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((one) => JSON.parse(one) as unknown)).toEqual([
+    { type: "tool_execution_start", toolCallId: "t1", toolName: "write", args: { path: "a.md" } }, { type: "tool_execution_end", toolCallId: "t1", toolName: "write", isError: false },
+    { type: "tool_execution_start", toolCallId: "t2", toolName: "bash", args: {} }, { type: "tool_execution_end", toolCallId: "t2", toolName: "bash", isError: true },
+    { type: "tool_execution_start", toolCallId: "t3", toolName: "todo", args: {} }, { type: "tool_execution_end", toolCallId: "t3", toolName: "todo", isError: false, result: { details: list } },
+  ]);
   // Started as pi in RPC mode, the helper's own words appended, no skills where the helper takes none, on its own session; marked a helper's pi.
   const own = helperDir(rootOf(cwd), HELPER);
   const [first] = logged();
@@ -161,9 +170,9 @@ it("ends a run failed, with pi's own last line, where the helper's pi ends or it
 
 it("writes a helper whose pi shut its pipe before it died down as failed, when words came for it in between", async () => {
   const cli = join(cwd, "shuts.cjs");
-  writeFileSync(cli, 'console.log(JSON.stringify({ type: "agent_start" })); require("fs").closeSync(0); setTimeout(() => process.exit(1), 2_000);');
+  writeFileSync(cli, 'console.log(JSON.stringify({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash" })); require("fs").closeSync(0); setTimeout(() => process.exit(1), 2_000);');
   const run = started(start(asked({ cli })));
-  await until(() => { try { return readFileSync(join(runDir(rootOf(cwd), run), "events.jsonl"), "utf8"); } catch { return ""; } }, (all) => all.includes("agent_start"));
+  await until(() => { try { return readFileSync(join(runDir(rootOf(cwd), run), "events.jsonl"), "utf8"); } catch { return ""; } }, (all) => all.includes("tool_execution_start"));
   await new Promise((done) => setTimeout(done, 200));
   started(start(asked({ cli, task: "And these." })));
   expect(await ended(run)).toMatchObject({ state: "failed", error: "The helper's pi ended with code 1:" });

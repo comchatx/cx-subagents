@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { alive, readStatus, rootOf, runDir } from "../extensions/helper-line.js";
+import { alive, helperDir, helperKey, readStatus, rootOf, runDir } from "../extensions/helper-line.js";
 import { message, pause, start, stop } from "../extensions/helper-ops.js";
 import { ROOT, scriptedModel, type Answer } from "./world.js";
 
@@ -32,7 +32,8 @@ afterEach(async () => {
 
 const status = (): Record<string, unknown> => ({ ...readStatus(runDir(rootOf(cwd), run)) });
 const result = (): string => readFileSync(join(runDir(rootOf(cwd), run), "result.md"), "utf8").trim();
-const events = (): string => { try { return readFileSync(join(runDir(rootOf(cwd), run), "events.jsonl"), "utf8"); } catch { return ""; } };
+/** The helper's own conversation, as pi keeps it. */
+const session = (): string => { const folder = join(helperDir(rootOf(cwd), helperKey("helper", "acct_1")), "session"); try { return readdirSync(folder).map((name) => readFileSync(join(folder, name), "utf8")).join(""); } catch { return ""; } };
 async function until(test: () => boolean, boundMs = 60_000): Promise<void> {
   const end = Date.now() + boundMs;
   while (!test()) {
@@ -95,7 +96,7 @@ it("names no result for a job that said nothing, where the one before it had one
 
 it("hands the helper words that come while pi waits to try again, in its next attempt", async () => {
   const bodies = await job([busy(503), say("Both read.")], SLOW_RETRY);
-  await until(() => events().includes('"agent_end"'));
+  await until(() => session().includes('"stopReason":"error"'));
   const { startedAt } = status();
   expect(message(cwd, run, "MID-WORDS-7c").ok).toBe(true);
   await ended();
@@ -108,7 +109,7 @@ it("hands the helper words that come while pi waits to try again, in its next at
 
 it.each([["paused", pause], ["stopped", stop]] as const)("ends a job %s that is pressed while pi waits to try again, with no further attempt", async (state, press) => {
   const bodies = await job([busy(503), say("Not asked for.")], SLOW_RETRY);
-  await until(() => events().includes('"agent_end"'));
+  await until(() => session().includes('"stopReason":"error"'));
   press(cwd, run);
   await ended();
   expect(status()).toMatchObject({ state });
