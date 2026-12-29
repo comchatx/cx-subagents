@@ -211,7 +211,7 @@ it("hands a helper cx's message at its next step, the tool it is in finished unc
   expect(model.asked.filter((one) => one.role === "helper")).toHaveLength(1);
 }, 180_000);
 
-it("tells cx two helpers' ends that come close together each once, in the order they ended, and a third that ends mid-turn as a steer", async () => {
+it("tells cx two helpers' ends that come close together each once, before a third's, and that third that ends mid-turn as a steer", async () => {
   const own = (name: string): string => `---\nname: ${name}\ndescription: ${name}\n---\nYou are ${name}.\n`;
   let heldAt = 0;
   const { box } = await boxWith((body, last) => {
@@ -234,8 +234,8 @@ it("tells cx two helpers' ends that come close together each once, in the order 
   const drawn = ends(box);
   for (const job of ["ALPHA", "BETA", "GAMMA"]) expect(drawn.filter((one) => one.includes(`${job}-DONE`))).toHaveLength(1);
   const endedAt = (agent: string): number => statuses(box).find((one) => one.agent === agent)!.endedAt!;
-  const byEnd = ["ALPHA", "BETA"].sort((a, b) => endedAt(a.toLowerCase()) - endedAt(b.toLowerCase()));
-  expect(byEnd.map((job) => drawn.findIndex((one) => one.includes(`${job}-DONE`)))).toEqual([0, 1]);
+  // Either may come first: a run takes its end's time a moment before it writes its status, so of two ends within milliseconds the later can be read first.
+  expect(["ALPHA", "BETA"].map((job) => drawn.findIndex((one) => one.includes(`${job}-DONE`))).sort()).toEqual([0, 1]);
   // The third ended while cx was answering the two, and reached cx at its next request, not lost.
   expect(endedAt("gamma")).toBeGreaterThan(heldAt);
   expect(endedAt("gamma")).toBeLessThan(heldAt + 8_000);
