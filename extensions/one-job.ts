@@ -1,24 +1,15 @@
 /**
- * What another package sends on the session's bus to have a named helper do a job, as cx-schedule does for a task whose first line
- * names one: `key` is the task's id, and `name`, where given, the task's own name, the job's title in its helper's list. The bus calls each listener before `emit` returns, so the request comes back with `taken` set where
- * this package is installed, and the sender, finding it unset, gives the work to cx itself.
- */
-export const RUN = "cx-subagents:run:v1";
-export type RunRequest = { readonly version: 1; readonly agent: string; readonly task: string; readonly key?: string; readonly name?: string; taken?: boolean };
-
-/**
- * How a job another package asked for stands, sent on the session's bus under its key: `running` since its run's start, or since it went into a run at
+ * How a job another package asked for stands, said under its key: `running` since its run's start, or since it went into a run at
  * work; its run's end at `at`, with `started`; or `not-started`, dropped at `at`.
  */
-export const RUN_STATE = "cx-subagents:run:v1:state";
 export type EndState = "done" | "failed" | "stopped" | "paused" | "timeout";
 export type RunState = { readonly version: 1; readonly key: string; readonly agent: string; readonly state: "running" | "not-started" | EndState; readonly at: number; readonly started?: number };
 
 /**
  * cx-schedule's word that a task is due, `{ version: 1, key, name?, prompt }`, its contract and its names. A prompt whose first line is
  * `helper: <agent>` is taken here: the request comes back with `taken: { by }`, and the rest of the prompt is the helper's job. Any other
- * is left as it came, and cx-schedule gives it to cx. The states of a job taken from either event are said on both channels, `RUN_STATE`
- * and cx-schedule's `DUE_STATE`, with `by` the helper that runs it.
+ * is left as it came, and cx-schedule gives it to cx. Its states are said on
+ * cx-schedule's `DUE_STATE`, with `by` the helper that runs it.
  */
 export const DUE = "cx-schedule:due:v1";
 export const DUE_STATE = "cx-schedule:run:v1:state";

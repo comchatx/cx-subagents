@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, expect, it, onTestFinished } from "vitest";
-import { DUE_STATE, RUN_STATE } from "../extensions/one-job.js";
+import { DUE_STATE } from "../extensions/one-job.js";
 import boardCardsDefault, { arrival, boardCards, CARD_MAX_BYTES, cardsIn, cardText, LISTS_MAX_BYTES, oldSteps, personDir, readCard, runFile, STEPS_MAX_BYTES, stepsOf, TAB, WHOSE, withArrival, withReport, type Card } from "../extensions/board-cards.js";
 import { HELPER_NAME, pluginOf } from "../extensions/helper-files.js";
 import { claim, put, readStatus, release, rootOf, runDir as folderOf, writeStatus } from "../extensions/helper-line.js";
@@ -375,24 +375,22 @@ it("tells each helper's title and face at the session's start, with no task, and
   writeFileSync(join(s.tab, "agent-buy-box.md"), file("Buy Box guard"));
   writeFileSync(join(s.tab, "agent-helper.md"), `---\nkind: "agent"\nagent: "helper"\ntitle: "helper"\nface: 0\n---\n`);
   const told: unknown[] = [];
-  s.bus.on(RUN_STATE, (data) => told.push(data));
-  const toldSchedule: unknown[] = [];
-  s.bus.on(DUE_STATE, (data) => toldSchedule.push(data));
+  s.bus.on(DUE_STATE, (data) => told.push(data));
   s.start();
   // One message a helper, in the order the folder lists them.
   expect([...told].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual([
-    { version: 1, agent: "buy-box", helper: { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 } },
-    { version: 1, agent: "helper", helper: { title: { zh: "helper", en: "helper" }, face: 0 } },
+    { version: 1, by: "buy-box", helper: { title: { zh: "Buy Box guard", en: "Buy Box guard" }, face: 4 } },
+    { version: 1, by: "helper", helper: { title: { zh: "helper", en: "helper" }, face: 0 } },
   ]);
   writeFileSync(join(s.tab, "agent-buy-box.md"), file("Featured offer"));
   await eventually(() => told.length, (n) => n === 3);
-  expect(told[2]).toEqual({ version: 1, agent: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4 } });
+  expect(told[2]).toEqual({ version: 1, by: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4 } });
   // A helper paused is said to be, and said again once it is not.
   const card = join(s.tab, "20261214-080000-buy-box-subagent-r1.md");
   const run = (state: string) => `---\nkind: "helper"\nagent: "buy-box"\ntitle: "x"\nface: 4\nstate: "${state}"\nat: "2026-12-14T08:00:00.000Z"\nrun: "r1"\n---\n\nx\n`;
   writeFileSync(card, run("paused"));
   await eventually(() => told.length, (n) => n === 4);
-  expect(told[3]).toEqual({ version: 1, agent: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4, paused: true } });
+  expect(told[3]).toEqual({ version: 1, by: "buy-box", helper: { title: { zh: "Featured offer", en: "Featured offer" }, face: 4, paused: true } });
   writeFileSync(card, run("done"));
   await eventually(() => told.length, (n) => n === 5);
   expect(told[4]).toEqual(told[2]);
@@ -400,8 +398,6 @@ it("tells each helper's title and face at the session's start, with no task, and
   writeFileSync(join(s.tab, "notes.md"), "# mine\n");
   await new Promise((done) => setTimeout(done, 300));
   expect(told).toHaveLength(5);
-  // cx-schedule's own channel hears the same facts, under the helper that runs its task.
-  expect(toldSchedule).toEqual(told.map((one) => { const { agent, ...rest } = one as { agent: string }; return { ...rest, by: agent }; }));
 });
 
 it("tells cx the run of the card a seller's message was written on, read from the board's own mark, where two cards bear one name", () => {

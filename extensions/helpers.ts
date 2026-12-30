@@ -8,7 +8,7 @@ import { AT_WORK, pieces, readJob, readStatus, rootOf, runDir, runs, settle } fr
 import { helperNames, meant, message, mindOf, openAsk, pause, settingUp, standing, start, stop, unknownRun, type Asked, type Done } from "./helper-ops.js";
 import { ownerOf, QUESTION } from "./helper-runs.js";
 import { removeHelper, stopAll } from "./remove-helper.js";
-import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
+import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, type DueRequest, type RunState } from "./one-job.js";
 import { selfListed } from "./agents.js";
 import { clearOld, quietEnd, toldMark } from "./old-runs.js";
 import { watchRuns, type Status } from "./run-watch.js";
@@ -149,7 +149,6 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   });
   const report = (key: string, agent: string, state: RunState["state"], at: number, started?: number): void => {
     const said = { version: 1, key, agent, state, at, ...(started === undefined ? {} : { started }) } satisfies RunState;
-    pi.events.emit(RUN_STATE, said);
     pi.events.emit(DUE_STATE, { ...said, by: agent });
   };
 
@@ -345,13 +344,6 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     // cx can mend a model that is gone, and then this time of the task is not lost.
     tell(`job ${key}`, "cx-subagents-job", done.noModel === true ? `The scheduled task ${name === undefined ? `with id ${key}` : `“${name}” (id ${key})`} did not run: ${done.words} Started again, the helper is handed this time's work with helper_start:\n${task}` : notStarted(job, done.words, done.gone), {}, "followUp");
   };
-  pi.events.on(RUN, (data) => {
-    const request = data as RunRequest;
-    const agent = text(request?.agent)?.trim();
-    if (request?.version !== 1 || agent === undefined || typeof request.task !== "string") return;
-    request.taken = true;
-    take(agent, request.task, text(request.key) ?? request.task, text(request.name)?.trim());
-  });
   pi.events.on(DUE, (data) => {
     const request = data as DueRequest;
     const named = request?.version === 1 && typeof request.key === "string" ? namedHelper(request.prompt) : undefined;

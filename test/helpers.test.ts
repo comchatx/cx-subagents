@@ -11,7 +11,7 @@ import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
 import { standing, start, tidy } from "../extensions/helper-ops.js";
 import { SCHEDULE_READER } from "../extensions/board-cards.js";
 import { removeHelper } from "../extensions/remove-helper.js";
-import { DUE, DUE_STATE, notStarted, RUN, RUN_STATE, type RunState } from "../extensions/one-job.js";
+import { DUE, DUE_STATE, notStarted, type RunState } from "../extensions/one-job.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 /** The models that can be asked: a provider with its own, and one that sells other makers'. */
@@ -183,28 +183,26 @@ it("runs a job another package asks for on the bus, says its states under its ke
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 1_000 }], say: "checked" }]);
   const one = cx();
   const states: RunState[] = [];
-  const due: unknown[] = [];
-  one.bus.on(RUN_STATE, (data: RunState) => states.push(data));
-  one.bus.on(DUE_STATE, (data) => due.push(data));
-  const request = { version: 1, agent: "lister", task: "Check.", key: "t1", name: "Buy Box guard" } as Record<string, unknown>;
-  one.bus.emit(RUN, request);
-  one.bus.emit(RUN, { ...request });
-  expect(request["taken"]).toBe(true);
+  one.bus.on(DUE_STATE, (data: RunState) => states.push(data));
+  const request = { version: 1, prompt: "helper: lister\nCheck.", key: "t1", name: "Buy Box guard" } as Record<string, unknown>;
+  one.bus.emit(DUE, request);
+  one.bus.emit(DUE, { ...request });
+  expect(request["taken"]).toEqual({ by: "cx-subagents" });
   await until(() => states.map((one) => one.state), (list) => list.includes("done"));
   expect(states.map((one) => [one.key, one.agent, one.state])).toEqual([["t1", "lister", "running"], ["t1", "lister", "done"]]);
-  expect(due).toEqual(states.map((one) => ({ ...one, by: "lister" })));
+  expect(states[0]).toMatchObject({ by: "lister" });
   const runs = readdirSync(join(rootOf(cwd), "runs"));
   expect(runs).toHaveLength(1);
   expect(JSON.parse(readFileSync(join(runDir(rootOf(cwd), runs[0]!), "job.json"), "utf8"))).toMatchObject({ title: "Buy Box guard" });
   // A due task goes into the stretch of a helper at work at once, and is said to run; one whose helper is paused is not started, and nothing is said of it.
-  one.bus.emit(RUN, { ...request, key: "t4", task: "Long." });
-  one.bus.emit(RUN, { ...request, key: "t5", task: "Beside it." });
+  one.bus.emit(DUE, { ...request, key: "t4", prompt: "helper: lister\nLong." });
+  one.bus.emit(DUE, { ...request, key: "t5", prompt: "helper: lister\nBeside it." });
   await until(() => states.filter((each) => each.key === "t5").map((each) => each.state), (list) => list.length === 1);
   expect(states.at(-1)).toMatchObject({ key: "t5", state: "running" });
   expect(readdirSync(join(rootOf(cwd), "runs"))).toHaveLength(2);
   await one.call("helper_pause", { agent: "lister" });
   await until(() => states.filter((each) => each.state === "paused").map((each) => each.key).sort(), (list) => list.length === 2);
-  one.bus.emit(RUN, { ...request, key: "t6" });
+  one.bus.emit(DUE, { ...request, key: "t6" });
   expect(states.filter((each) => each.key === "t6")).toEqual([]);
   expect(readdirSync(join(rootOf(cwd), "runs"))).toHaveLength(2);
   // cx-schedule's due time, for a helper its first line names; one no plugin brings is not started, and cx is told.
@@ -570,7 +568,7 @@ it("starts no helper of a removed plugin's, by the mark in its own file once the
   file("de-ads");
   const one = cx();
   const states: RunState[] = [];
-  one.bus.on(RUN_STATE, (data: RunState) => states.push(data));
+  one.bus.on(DUE_STATE, (data: RunState) => states.push(data));
   one.bus.emit(DUE, { version: 1, key: "t1", name: "Guard", prompt: "helper: buy-box\nCheck." });
   expect(states.at(-1)).toMatchObject({ key: "t1", state: "not-started" });
   expect(one.sent.at(-1)!.content).toBe(notStarted({ key: "t1", agent: "buy-box", name: "Guard" }, "", { name: "@comchatx/cx-featured-offer", off: false }));
