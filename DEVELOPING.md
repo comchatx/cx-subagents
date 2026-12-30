@@ -21,7 +21,6 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 - **The faces are numbered in two places,** the page's `nextFace` and `board-cards.ts`'s, since each makes helpers. One test holds the two together.
 - **A new run shows none of the last one's steps.** rpiv-todo keeps one list with the conversation, so `oldSteps` leaves out what stood there before the run's first list. `steps.ts` registers `todo` only where no other extension gave one, because pi refuses to start with one tool twice and a seller may have rpiv-todo too.
 - **Told means read.** What waits behind cx's work is in pi's memory alone, and pi's `clear_queue` empties it at a Stop and names nothing. So a marker is made in the run's folder only at pi's `message_end`; what cx has not read when it rests is handed over once more, after a Stop for the seller's next message; and the rest at the next session's start.
-- **A long conversation is made short by an asked-for compaction,** in `agent_settled`, because billion-context cancels every compaction pi makes by itself.
 - **The time opens every piece, and a sentence says that files may have changed** (`givenAt`, `NOW`): a helper has no clock, and its conversation shows a file as it was when read.
 - **What 0.20.x and 0.21.0 left unfinished** is ended by `from-020.ts`, whose head says when it goes. `take-in.ts` moves the folders of the name before 0.14.0, 帮手, at each session start.
 
@@ -47,7 +46,7 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 - A `/command` sent to a helper at work is refused by pi, and the run ends `failed`.
 - An answer of cx's that lands as a pause does may not reach the helper, which reads that its question was withdrawn.
 - A pause or a stop pressed between a run's claim and its runner's first write is lost; the seller presses again.
-- A tool open thirty minutes is told to cx once. Nothing stops it, so the computer stays on, and billed, until it ends or the run is stopped.
+- Nothing stops a tool that never returns, and cx is not told, so the computer stays on, and billed, until it ends or the run is stopped. The card shows the work and its time.
 - The note that a job could not start has no run and so no marker: in line as the computer goes off, it is lost.
 - A reload of pi between a Stop and the next message tells an end twice.
 - A helper started with `fork: true`, and one a plugin brings, is told no folder of its own.

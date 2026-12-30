@@ -26,7 +26,6 @@ export const widgetLine = (states: readonly ("running" | "queued")[]): string[] 
 
 /** An end reaches the chat as the helpers' own message, which the plugin names 帮手的消息 (`comchatx.notices`). */
 export const END = "subagent-notify";
-export const OPEN = "cx-helper-open";
 /** The most of a run's result cx is handed in the message that tells its end; the whole is in the run's `result.md`. */
 const RESULT_MAX = 40_000;
 const ENDS: ReadonlySet<string> = new Set(["done", "failed", "stopped", "paused"]);
@@ -90,7 +89,7 @@ export function endWords(status: Status, dir: string, shown: string = status.age
 }
 
 /**
- * cx's side of the helpers: the five tools; each run's end, each question a run asks and each tool open long, told to cx once, at the next
+ * cx's side of the helpers: the five tools; each run's end and each question a run asks, told to cx once, at the next
  * session where none was open, by a marker made in the run's folder once cx's conversation holds it; the steward's count of helpers at work; and the jobs
  * another package asks for on the bus. Nothing of it runs inside a helper.
  */
@@ -184,9 +183,6 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     const told = existsSync(join(dir, "job.json")) ? toldMark(now) : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
     if (told !== undefined && !quietEnd(dir, now)) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
-    if (now.open?.since !== undefined) {
-      tell(join(dir, `open-${now.open.since}`), OPEN, `${notice(now.agent ?? GENERAL, true)} has had one tool, ${now.open.tool ?? "a tool"}, open for 30 minutes, and is still 正在处理. helper_status shows it, and helper_stop stops it.`, { run });
-    }
   });
   /** The words a seller gave a helper they added are its first work. Refused, they stand in its 指令 and it rests, and cx is told with them, as at any start refused. */
   const added = (cwd: string, person: string): void => {

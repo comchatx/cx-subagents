@@ -6,7 +6,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { alive, helperDir, helperKey, pieces, readStatus, rootOf, runDir, runs, writeStatus } from "../extensions/helper-line.js";
-import helpersDefault, { END, endWords, helpers, OPEN, WIDGET, widgetLine } from "../extensions/helpers.js";
+import helpersDefault, { END, endWords, helpers, WIDGET, widgetLine } from "../extensions/helpers.js";
 import { ownerOf, QUESTION } from "../extensions/helper-runs.js";
 import { standing, start, tidy } from "../extensions/helper-ops.js";
 import { SCHEDULE_READER } from "../extensions/board-cards.js";
@@ -17,7 +17,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 /** The models that can be asked: a provider with its own, and one that sells other makers'. */
 const OFFERED = ["google/gemini-3.6-flash", "google/gemini-3.6-pro", "balance/deepseek/deepseek-v5", "balance/qwen/qwen-4"];
 const FAKE = resolve(import.meta.dirname, "fixtures", "fake-pi.mjs");
-const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "CX_HELPER_OPEN_MS", "PI_CODING_AGENT_DIR", "CX_PERSON_FACTS", "PI_SUBAGENT_CHILD"] as const;
+const KEYS = ["FAKE_PI_SCRIPT", "FAKE_PI_LOG", "PI_CODING_AGENT_DIR", "CX_PERSON_FACTS", "PI_SUBAGENT_CHILD"] as const;
 const kept = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 const ends: (() => void)[] = [];
 let cwd = "";
@@ -130,9 +130,8 @@ it("starts a helper on cx's model, tells cx its end once with what it returned, 
   expect([one.sent.filter((sent) => sent.customType === END).length, two.sent.length]).toEqual([1, 0]);
 }, 30_000);
 
-it("tells cx each question once, and a long-open tool once, and hands cx's answer back", async () => {
+it("tells cx each question once, and hands cx's answer back", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 3_000 }], say: "done" }]);
-  process.env["CX_HELPER_OPEN_MS"] = "300";
   const one = cx();
   const run = String((await one.call("helper_start", { agent: "helper", task: "Rivals\nCompare." })).details["run"]);
   const dir = runDir(rootOf(cwd), run);
@@ -144,11 +143,9 @@ it("tells cx each question once, and a long-open tool once, and hands cx's answe
   expect(asked[0]!.content).toBe("helper asks you, and is 等待 cx 回答:\nWith shipping?\nAnswer with helper_message.");
   expect((await one.call("helper_status", { agent: "helper" })).content[0]!.text).toBe(`helper: 等待 cx 回答.\nIts question: With shipping?`);
   expect((await one.call("helper_message", { agent: "helper", message: "Yes." })).content[0]!.text).toBe("Your answer reached helper, which goes on.");
-  const open = await until(() => one.sent.filter((sent) => sent.customType === OPEN), (list) => list.length === 1);
-  expect(open[0]!.content).toContain("bash");
   await ended(run);
   await new Promise((done) => setTimeout(done, 1_200));
-  expect([one.sent.filter((sent) => sent.customType === QUESTION).length, one.sent.filter((sent) => sent.customType === OPEN).length]).toEqual([1, 1]);
+  expect(one.sent.filter((sent) => sent.customType === QUESTION)).toHaveLength(1);
 }, 30_000);
 
 it("lists the helpers, each with what it is doing and what it did last, makes one of a name no helper has, and says what a press on a run that ended did not do", async () => {

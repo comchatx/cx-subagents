@@ -7,8 +7,6 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line-be6921c3.mjs";
 
-/** How long one tool may be open before the run says so, once: a `bash` or an MCP call that never returns keeps a run at work for good. */
-const OPEN_MS = Number(process.env["CX_HELPER_OPEN_MS"]) > 0 ? Number(process.env["CX_HELPER_OPEN_MS"]) : 30 * 60_000;
 /** The widget the helper's pi says its running commands with. */
 const COMMANDS = "cx-helpers.commands";
 /** What a card reads of a tool's arguments, by the tool. Everything else of a call stands in the helper's own session, and nowhere twice. */
@@ -32,7 +30,7 @@ if (job?.helper === undefined) process.exit(1);
 const root = dirname(dirname(dir));
 const before = readStatus(dir) ?? {};
 const startedAt = Date.now();
-writeStatus(dir, { state: "working", pid: process.pid, boot: bootId(), startedAt, firstAt: before.firstAt ?? startedAt, open: null, error: null, endedAt: null });
+writeStatus(dir, { state: "working", pid: process.pid, boot: bootId(), startedAt, firstAt: before.firstAt ?? startedAt, error: null, endedAt: null });
 
 const { folder: sessionDir, id: sessionId } = conversation(dir, job);
 const hasSession = existsSync(sessionDir) && readdirSync(sessionDir).some((name) => name.endsWith(".jsonl"));
@@ -66,8 +64,6 @@ let answered = false;
 let lastStop;
 let lastError;
 let finished = false;
-const open = new Map();
-const told = new Set();
 
 const finish = (failure) => {
   if (finished) return;
@@ -78,7 +74,7 @@ const finish = (failure) => {
   // Let go before its end is written: a run that ended may be cleared by whoever gives the next work, and two would remove one claim.
   release(root, job.helper, job.run);
   writeStatus(dir, {
-    state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null, open: null,
+    state, endedAt: now, ran: (before.ran ?? 0) + Math.max(0, Math.round((now - startedAt) / 1000)), pid: null,
     error: state === "failed" ? (failure ?? lastError ?? "The helper's model ended with an error.") : null,
     // A pause ends the helper's pi and its commands with it: the helper is told when it goes on.
     commandsCut: state === "paused" && commands > 0 ? commands : null,
@@ -126,14 +122,6 @@ const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };
 try { watch(inbox, () => drain()).on("error", () => undefined); } catch { /* the poll below reads it */ }
 setInterval(drain, 1_000).unref();
 
-setInterval(() => {
-  for (const [id, call] of open) {
-    if (told.has(id) || Date.now() - call.since < OPEN_MS) continue;
-    told.add(id);
-    writeStatus(dir, { open: { tool: call.tool, since: call.since } });
-  }
-}, Math.min(30_000, OPEN_MS)).unref();
-
 createInterface({ input: child.stdout }).on("line", (line) => {
   let event;
   try { event = JSON.parse(line); } catch { return; }
@@ -156,11 +144,6 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   const drawn = kept(event);
   if (drawn !== undefined) appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(drawn)}\n`);
   if (event.type === "agent_start") { streaming = true; awaiting = false; drain(); }
-  if (event.type === "tool_execution_start") open.set(event.toolCallId, { tool: event.toolName, since: Date.now() });
-  if (event.type === "tool_execution_end") {
-    open.delete(event.toolCallId);
-    if (told.delete(event.toolCallId)) writeStatus(dir, { open: null });
-  }
   if (event.type === "message_end" && event.message?.role === "assistant") {
     const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");
     if (lastStop === "error") said = saidBefore;

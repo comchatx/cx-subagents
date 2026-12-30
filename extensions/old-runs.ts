@@ -8,6 +8,7 @@ import type { Status } from "./run-watch.js";
 /** How long a run's record is kept once it is over. */
 const KEPT = 30 * 86_400_000;
 const JOB = "job.json", FOLDERS = ["asks", "inbox", "pieces"];
+/** `open-…` is the marker 0.27.0 and before made when a tool had been open for thirty minutes. */
 const OURS = /^(?:job\.json|events\.jsonl|told-(?:off-)?\d+|open-\d+|(?:inbox|pieces)\/\d+-[a-z0-9]+\.json|asks\/\d+(?:\.json|\.answer\.json|\.told))$/;
 
 /** Whether a run's end gives cx no turn: due scheduled work alone, with nothing to say. It takes proof: at least one piece, every one of them read, and each with a task's key. */

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.0
+
+- cx is no longer told when one of a helper's tools has been open for thirty minutes. The helper's card still shows the work and its time, and Stop still stops it.
+- This package no longer shortens a helper's conversation once it is past 100,000 tokens. Where billion-context is installed, it asks the helper to shorten it. Without it, pi's own setting decides.
+
 ## 0.27.0
 
 - The helpers' page no longer carries its own copy of the card and of cx-schedule's task row: the board hands it both. It looks as before and is about 30 % lighter.
