@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { full, room } from "./headroom.js";
 import { base, CX, discover, notHelper, type Agent, type Gone } from "./agents.js";
 import { personDir, TAB } from "./board-cards.js";
 import { choiceOf, helperFile, helpersIn, pluginOf } from "./helper-files.js";
@@ -76,7 +77,9 @@ function mindArgs(cwd: string, agent: string, cx: Mind): { readonly args: readon
   return { args: [...(model === undefined ? [] : ["--model", model]), ...(thinking === undefined ? [] : ["--thinking", thinking])] };
 }
 
+export type Giver = { readonly run: string; readonly agent: string; readonly request: string; readonly review?: { readonly file: string; readonly revision: string } };
 export type Asked = {
+  readonly giver?: Giver;
   readonly cwd: string;
   readonly agent: string;
   readonly task: string;
@@ -155,6 +158,12 @@ export function start(asked: Asked): Done {
   const own = helperDir(root, key);
   if (asked.fork !== undefined && existsSync(join(own, "session"))) return { ok: false, words: forkedAlready(agent.name) };
   if (pausedRun(root, key) !== undefined) return { ok: false, words: pausedHelper(agent.name), paused: true };
+  if (asked.giver) {
+    if (holder(root, key)) return { ok: false, words: "Busy. Ask the helper instead of starting a second assignment." };
+    const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
+    if (last && readStatus(runDir(root, last))?.state === "stopped") return { ok: false, words: "Stopped. A helper cannot restart it." };
+  }
+  if (!holder(root, key) && !room(root)) return full;
   const mind = mindArgs(asked.cwd, agent.name, asked.mind ?? {});
   if ("refused" in mind) return mind.refused;
   mkdirSync(own, { recursive: true });
@@ -167,7 +176,7 @@ export function start(asked: Asked): Done {
   ];
   const at = holder(root, key), before = at === undefined ? "" : settingUp(runDir(root, at));
   const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
-    (dir: string) => put(dir, { kind: "piece", text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
+    (dir: string) => put(dir, { kind: "piece", giver: asked.giver, text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
   const run = place(root, mine);
   return { ok: true, run, made, words: run === mine
     ? `${agent.name} has started, 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
@@ -211,6 +220,7 @@ export function message(cwd: string, run: string, text: string, rules = false, c
   const held = pausedRun(root, key);
   if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent), paused: true };
   // It goes on with the model and level that hold now, in place of those its start had.
+  if (!room(root)) return full;
   const mind = cx === undefined ? undefined : mindArgs(cwd, agent, cx);
   if (mind !== undefined && "refused" in mind) return mind.refused;
   const args = mind === undefined ? job.args : [...mind.args, ...job.args.slice(job.args.indexOf("--append-system-prompt"))];

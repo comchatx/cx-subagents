@@ -93,6 +93,7 @@ mkdirSync(inbox, { recursive: true });
 /** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
 const say = (text) => {
   if (!began && before.commandsCut > 0) text += `\n\n(Your pause ended ${before.commandsCut === 1 ? "the command you had" : `the ${before.commandsCut} commands you had`} running in the background, unfinished.)`;
+  if (existsSync(join(dir, "waiting"))) rmSync(join(dir, "waiting"), { force: true });
   began = true;
   if (!streaming) awaiting = true;
   send({ type: streaming ? "steer" : "prompt", message: text });
@@ -114,11 +115,16 @@ const drain = () => {
     // pi takes no second prompt while the first begins: the rest goes in at its `agent_start`.
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
+    if (one.settle) rmSync(join(dir, "peers", one.settle), { force: true });
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
     say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"));
   }
 };
-const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };
+const rest = () => {
+  if (streaming || awaiting || commands > 0) return;
+  if (items(join(dir, "peers")).length) writeWhole(join(dir, "waiting"), "");
+  else finish();
+};
 try { watch(inbox, () => drain()).on("error", () => undefined); } catch { /* the poll below reads it */ }
 setInterval(drain, 1_000).unref();
 
@@ -143,7 +149,10 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   }
   const drawn = kept(event);
   if (drawn !== undefined) appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(drawn)}\n`);
-  if (event.type === "agent_start") { streaming = true; awaiting = false; drain(); }
+  if (event.type === "agent_start") {
+    if (!existsSync(join(dir, "ready"))) writeWhole(join(dir, "ready"), "");
+    streaming = true; awaiting = false; drain();
+  }
   if (event.type === "message_end" && event.message?.role === "assistant") {
     const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");
     if (lastStop === "error") said = saidBefore;

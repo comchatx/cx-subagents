@@ -1,10 +1,39 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { NOW } from "../extensions/helper-line.js";
 import { Box, firstUser, said, scriptedModel, SELLER_PLUGIN, type Answer } from "./world.js";
 
 const TASK = "HELPER-TASK-4d2";
+
+it("returns findings to the maker, a revision verdict to cx and one end after the maker replies", async () => {
+  const seen: string[] = [];
+  const { box, model } = await boxWith((body, last) => {
+    const first = firstUser(body);
+    if (first.includes("REVIEW-WORK")) {
+      if (last.startsWith("[peer]")) return { role: "reviewer", answer: text("PRIVATE-FINDINGS") };
+      if (last.startsWith("[contact_supervisor]")) return { role: "reviewer", answer: tool("peer", { op: "approve" }) };
+      return { role: "reviewer", answer: tool("contact_supervisor", { message: "WHICH-UNIT?" }) };
+    }
+    if (first.includes("MAKE-WORK")) {
+      const ticket = /ticket (\S+) reaches/.exec(last)?.[1];
+      if (ticket) return { role: "maker", answer: tool("peer", { op: "reply", ticket, text: "CENTS" }) };
+      if (last.includes("PRIVATE-FINDINGS")) return { role: "maker", answer: text("MAKER-DONE") };
+      if (last.startsWith("[peer]")) return { role: "maker", answer: text("WAITING") };
+      return { role: "maker", answer: tool("peer", { op: "start", to: "reviewer", text: "REVIEW-WORK", review: "quote" }) };
+    }
+    seen.push(userTexts(body));
+    if (last.includes("MAKER-DONE")) return { role: "cx", answer: text("FINAL") };
+    return { role: "cx", answer: last.startsWith("[helper_start]") ? text("HANDED") : tool("helper_start", { agent: "maker", task: "MAKE-WORK" }) };
+  }, { agents: Object.fromEntries(["maker", "reviewer"].map(n => [n, `---\nname: ${n}\ndescription: Check\n---\nCheck.`])) });
+  writeFileSync(join(box.home, "tenant", "quote"), "version one");
+  box.prompt("Begin");
+  await box.until(said("FINAL"), 45_000);
+  expect(seen.at(-1)).toMatch(/Helper reviewer.*\nApproved: quote at SHA-256 [0-9a-f]{64}/);
+  expect(seen.join("")).not.toMatch(/WHICH-UNIT|PRIVATE-FINDINGS|WAITING/);
+  expect(model.asked.find(x => x.last.includes("CENTS"))?.last).toContain("Helper maker, not the seller");
+  expect(ends(box)).toHaveLength(1);
+}, 55_000);
 const boxes: Box[] = [];
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
