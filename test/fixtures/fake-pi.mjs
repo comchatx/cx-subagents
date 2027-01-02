@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 const log = process.env.FAKE_PI_LOG;
 const note = (one) => { if (log) appendFileSync(log, `${JSON.stringify(one)}\n`); };
 const script = JSON.parse(process.env.FAKE_PI_SCRIPT ?? "[]");
-note({ started: process.argv.slice(2), child: process.env.PI_SUBAGENT_CHILD, run: process.env.CX_HELPER_RUN });
+note({ started: process.argv.slice(2), cwd: process.cwd(), child: process.env.PI_SUBAGENT_CHILD, run: process.env.CX_HELPER_RUN });
 if (process.env.FAKE_PI_EXIT !== undefined) process.exit(Number(process.env.FAKE_PI_EXIT));
 
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);

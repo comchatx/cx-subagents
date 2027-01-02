@@ -360,6 +360,8 @@ it("cuts a card's words where the whole file would pass what the board reads", (
 
 it("names a file by its path in cx's folder, and lists none outside it nor any address that is not a web page's", () => {
   expect(arrival("write", { path: "a/b.md" }, "/tenant")).toEqual({ files: ["a/b.md"], reads: [] });
+  expect(arrival("write", { path: "a/b.md" }, "/tenant", "/worktree").files).toEqual([]);
+  expect(arrival("read", { path: "@a/b.md" }, "/tenant", "/tenant/project").reads).toEqual(["project/a/b.md"]);
   expect(arrival("edit", { path: "/tenant/a/../c.md" }, "/tenant")).toEqual({ files: ["c.md"], reads: [] });
   expect(arrival("read", { path: "@notes/x.md" }, "/tenant")).toEqual({ files: [], reads: ["notes/x.md"] });
   expect(arrival("read", { path: "../etc/passwd" }, "/tenant")).toEqual({ files: [], reads: [] });

@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, receipt, release, textOf, writeStatus, writeWhole } from "./helper-line-9dff3463.mjs";
+import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, receipt, release, textOf, writeStatus, writeWhole } from "./helper-line-bafbda3c.mjs";
 
 /** The widget the helper's pi says its running commands with. */
 const COMMANDS = "cx-helpers.commands";
@@ -36,7 +36,7 @@ const { folder: sessionDir, id: sessionId } = conversation(dir, job);
 const hasSession = existsSync(sessionDir) && readdirSync(sessionDir).some((name) => name.endsWith(".jsonl"));
 mkdirSync(sessionDir, { recursive: true });
 const args = [job.cli, "--mode", "rpc", ...job.args, "--session-dir", sessionDir, "--session-id", sessionId, ...(job.fork !== undefined && !hasSession ? ["--fork", job.fork] : [])];
-const child = spawn(job.node, args, { cwd: job.cwd, env: { ...process.env, PI_SUBAGENT_CHILD: "1", CX_HELPER_RUN: dir }, stdio: ["pipe", "pipe", "pipe"] });
+const child = spawn(job.node, args, { cwd: job.workDir ?? job.cwd, env: { ...process.env, PI_SUBAGENT_CHILD: "1", CX_HELPER_RUN: dir }, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
 child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-4000); });
 // A write to a pi that has shut its pipe fails here, after the call: unheard, it would end this runner and leave the run at work for good.

@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { full, room } from "./headroom.js";
@@ -81,6 +81,7 @@ export type Giver = { readonly run: string; readonly agent: string; readonly req
 export type Asked = {
   readonly giver?: Giver;
   readonly cwd: string;
+  readonly workDir?: string | undefined;
   readonly agent: string;
   readonly task: string;
   /** Whose pi asks: the person whose board holds the card; "" where the computer names none. */
@@ -158,9 +159,15 @@ export function start(asked: Asked): Done {
   const own = helperDir(root, key);
   if (asked.fork !== undefined && existsSync(join(own, "session"))) return { ok: false, words: forkedAlready(agent.name) };
   if (pausedRun(root, key) !== undefined) return { ok: false, words: pausedHelper(agent.name), paused: true };
+  // pi looks up even an explicit session id by working folder. Moving it silently starts a second conversation.
+  const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
+  const previous = last === undefined ? undefined : readJob(runDir(root, last));
+  const home = previous === undefined ? undefined : previous.workDir ?? asked.cwd;
+  const workDir = asked.workDir === undefined ? home ?? asked.cwd : resolve(asked.cwd, asked.workDir);
+  if (home !== undefined && workDir !== home) return { ok: false, words: `${agent.name} works in ${home}. Name another helper for a different folder.` };
+  if (asked.workDir === "" || !statSync(workDir, { throwIfNoEntry: false })?.isDirectory()) return { ok: false, words: `Not a working folder: ${workDir}. Give an existing directory.` };
   if (asked.giver) {
     if (holder(root, key)) return { ok: false, words: "Busy. Ask the helper instead of starting a second assignment." };
-    const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
     if (last && readStatus(runDir(root, last))?.state === "stopped") return { ok: false, words: "Stopped. A helper cannot restart it." };
     if (!room(root)) return full;
   }
@@ -177,9 +184,10 @@ export function start(asked: Asked): Done {
   const at = holder(root, key), before = at === undefined ? "" : settingUp(runDir(root, at));
   const person = asked.giver && personDir(asked.cwd);
   const from = asked.giver && person ? helpersIn(join(person, TAB)).get(asked.giver.agent)?.title : undefined;
-  const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
+  const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, workDir: workDir === asked.cwd ? undefined : workDir, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
     (dir: string) => put(dir, { kind: "piece", giver: asked.giver, from, text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
-  const run = place(root, mine);
+  const run = place(root, mine, workDir);
+  if (run === undefined) return { ok: false, words: `${agent.name} is busy in a different working folder. Wait or choose another helper.` };
   return { ok: true, run, made, words: run === mine
     ? `${agent.name} has started, 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
     : `${agent.name} is at work and reads this after its current step.${before} Its end wakes you.` };

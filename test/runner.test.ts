@@ -62,6 +62,19 @@ async function until<T>(read: () => T, test: (value: T) => boolean, boundMs = 15
 const ended = (run: string) => until(() => status(run), (one) => one["endedAt"] !== undefined && !alive(one["pid"]));
 const started = (done: ReturnType<typeof start>): string => { if (!done.ok) throw new Error(done.words); return done.run; };
 
+it("starts a helper that works with cx again after cx's folder moves", async () => {
+  script([{ say: "done" }]);
+  const first = started(start(asked()));
+  await ended(first);
+  fs.renameSync(cwd, `${cwd}-moved`);
+  cwd += "-moved";
+  process.env["PI_CODING_AGENT_DIR"] = join(cwd, "agent");
+  process.env["FAKE_PI_LOG"] = log = join(cwd, "next.log");
+  const next = started(start(asked()));
+  expect(await ended(next)).toMatchObject({ state: "done" });
+  expect(logged()[0]).toMatchObject({ cwd });
+});
+
 it("runs a piece of work in a runner of its own: the helper's pi on the helper's own conversation, its tools' calls kept, its last words the result", async () => {
   const step = { id: 1, subject: "Read them", status: "completed" };
   const list = { action: "create", params: { action: "create", subject: "Read them", description: "THE-ORDERS" }, tasks: [{ ...step, description: "THE-ORDERS", metadata: { rows: "THE-ORDERS" } }] };

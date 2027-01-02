@@ -106,6 +106,33 @@ it("gives cx the five tools, and nothing inside a helper's own pi", () => {
   expect(seen).toEqual([]);
 });
 
+it("starts pi in the requested folder, keeps the result with cx and refuses to hand work across folders", async () => {
+  const one = cx(), log = join(cwd, "calls"), work = join(cwd, "work here");
+  mkdirSync(work);
+  process.env["FAKE_PI_LOG"] = log;
+  process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 500 }], say: "ready" }]);
+  const startIn = (folder: string) => one.call("helper_start", { agent: "helper", task: "Write", cwd: folder });
+  const run = String((await startIn("work here")).details["run"]);
+  const other = await startIn(cwd);
+  await ended(run);
+  expect(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!)).toMatchObject({ cwd: work, run: runDir(rootOf(cwd), run) });
+  expect(other.details).toMatchObject({ refused: true });
+  const after = await startIn(cwd);
+  expect(after.details).toMatchObject({ refused: true });
+  expect(after.content[0]!.text).toContain(work);
+  expect(runs(rootOf(cwd))).toEqual([run]);
+  expect(readFileSync(join(runDir(rootOf(cwd), run), "result.md"), "utf8")).toBe("ready\n");
+  expect(readdirSync(work)).toEqual([]);
+});
+
+it("refuses a missing working folder without creating it or a run", async () => {
+  const answer = await cx().call("helper_start", { agent: "helper", task: "Write", cwd: "missing" });
+  expect(answer.details).toMatchObject({ refused: true });
+  expect(answer.content[0]!.text).toContain("missing");
+  expect(existsSync(join(cwd, "missing"))).toBe(false);
+  expect(runs(rootOf(cwd))).toEqual([]);
+});
+
 it("starts a helper on cx's model, tells cx its end once with what it returned, and counts it for the steward while it works", async () => {
   process.env["FAKE_PI_SCRIPT"] = JSON.stringify([{ tools: [{ id: "t1", name: "bash", ms: 1_500 }], say: "B0A and B0C have thin titles." }]);
   const one = cx();
