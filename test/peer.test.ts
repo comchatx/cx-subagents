@@ -114,5 +114,8 @@ it("binds a verdict to a file revision and reconciles an interrupted receipt", (
   notices(pi)(ctx, "other"); expect(entries).toHaveLength(0);
   notices(pi)(ctx, "one"); notices(pi)(ctx, "one");
   expect(entries).toEqual([expect.objectContaining({ content: expect.stringMatching(/Helper beta.*\nApproved: work at SHA-256 [a-f0-9]{64}/) })]);
-  expect(readdirSync(join(root, "notices", "sent"))).toHaveLength(1);
+  const folder = join(root, "notices");
+  expect(readdirSync(folder)).toEqual(["sent"]);
+  expect(readdirSync(join(folder, "sent"))).toEqual([`${b}.json`]);
+  expect(JSON.parse(readFileSync(join(folder, "sent", `${b}.json`), "utf8"))).toEqual({ owner: "one", id: b });
 });

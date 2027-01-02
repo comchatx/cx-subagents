@@ -32,6 +32,13 @@ export function writeWhole(file, text) {
   writeFileSync(temp, text);
   renameSync(temp, file);
 }
+/** Keep the receipt, not another copy of the report. A restart can finish the move by the missing text. */
+export function receipt(folder, name) {
+  const path = join(folder, name), notice = readJson(path);
+  if (!notice) return;
+  if (notice.text !== undefined) writeWhole(path, JSON.stringify({ owner: notice.owner, id: notice.id }));
+  move(folder, join(folder, "sent"), name);
+}
 export const readStatus = (dir) => readJson(join(dir, "status.json"));
 export const readJob = (dir) => readJson(join(dir, "job.json"));
 /** A run's status with a change made to it. */

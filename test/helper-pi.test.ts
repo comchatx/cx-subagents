@@ -36,6 +36,10 @@ it.each([true, false])("returns findings once to the maker and a revision verdic
   const results = model.asked.filter(x => x.role === "maker" && x.last.includes("PRIVATE-FINDINGS"));
   expect(results).toHaveLength(1);
   expect(results[0]?.last.startsWith("[peer]")).toBe(!question);
+  const notices = join(runsOf(box), "..", "notices");
+  for (const file of readdirSync(notices, { recursive: true, withFileTypes: true })) if (file.isFile()) {
+    expect(readFileSync(join(file.parentPath, file.name), "utf8")).not.toContain("PRIVATE-FINDINGS");
+  }
   expect(ends(box)).toHaveLength(1);
 }, 55_000);
 it.each(["write", "early", "shorten", "pause maker", "pause reviewer", "stop", "remove", "kill"])("releases a review call on %s", async action => {
