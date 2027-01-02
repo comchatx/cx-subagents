@@ -81,7 +81,10 @@ export function routeEnd(root: string, dir: string, text: string): boolean {
   if (!g) return true;
   const parent = runDir(root, g.run), job = readJob(dir);
   if (readStatus(parent)?.owner !== readStatus(dir).owner || !(live(parent) || readStatus(parent)?.state === "paused")) return true;
-  if (state === "paused") return true;
+  if (state === "paused") {
+    post(parent, `paused-${job.run}-${readStatus(dir).endedAt}.json`, stamp(job.agent, "Paused. Only cx can resume this work."));
+    return true;
+  }
   const id = `end-${job.run}`, body = stamp(job.agent, text);
   notice(root, readStatus(dir).owner, id, body, g.run);
   post(parent, `${id}.json`, body, g.request);
@@ -151,7 +154,7 @@ export function dispatch(cwd: string, owner: string, run: string, begin: (a: Ask
         const done = found ? { ok: true as const, run: found, words: "Already started." } : begin({ cwd, owner, agent: to, task: stamp(agent, text) + extra, giver: source });
         if (!done.ok) return done.words;
         writeWhole(file, JSON.stringify({ ...q, target: done.run }));
-        answer(dir, q, `${to} started. Its answer will arrive here automatically; no follow-up request is needed.`, true);
+        if (!review) answer(dir, q, `${to} started. Its answer will arrive here automatically; no follow-up request is needed.`, true);
         return;
       }
       const target = to === "giver" ? g?.run : holder(root, helperKey(to, owner));

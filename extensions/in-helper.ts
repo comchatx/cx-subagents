@@ -71,7 +71,7 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
   };
   pi.registerTool({
     name: "peer", label: "Work with another helper",
-    description: "List helpers, start one by name with text, ask a busy one, or reply by ticket. A start includes automatic delivery of the result. A review names a workspace file; only a final decision goes to cx.",
+    description: "List helpers, start one by name with text, ask a busy one, or reply by ticket. Start returns immediately unless review names a workspace file: then it returns the review or yields to incoming messages. Only a final decision goes to cx.",
     parameters: Type.Object({
       op: Type.Union([Type.Literal("list"), Type.Literal("start"), Type.Literal("ask"), Type.Literal("reply"), Type.Literal("approve"), Type.Literal("final_reject")]),
       to: Type.Optional(Type.String()), text: Type.Optional(Type.String()), ticket: Type.Optional(Type.String()), review: Type.Optional(Type.String()),

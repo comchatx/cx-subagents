@@ -91,7 +91,7 @@ const finish = (failure) => {
   setTimeout(() => process.exit(0), 3_500).unref();
 };
 
-const returns = new Map();
+const returns = new Map(), released = new Set();
 const inbox = join(dir, "inbox");
 mkdirSync(inbox, { recursive: true });
 /** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
@@ -115,7 +115,16 @@ const drain = () => {
     if (!streaming) finish();
     return;
   }
+  // pi cannot read a steer until its current tool returns. Any incoming work releases a review call.
+  if (all.length) for (const q of items(join(dir, "peers"))) {
+    if (q.op !== "start" || !q.review || q.at < startedAt || released.has(q.name)) continue;
+    const end = all.find(one => one.settle === q.name);
+    released.add(q.name);
+    writeWhole(join(dir, "peers", `${q.name}.ack`), JSON.stringify({ text: end?.text ?? "New correspondence. Review results will arrive separately." }));
+    if (end) returns.set(end.name, end.text);
+  }
   for (const one of all) {
+    if (returns.has(one.name)) continue;
     // pi takes no second prompt while the first begins: the rest goes in at its `agent_start`.
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
@@ -163,8 +172,10 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     if (!existsSync(join(dir, "ready"))) writeWhole(join(dir, "ready"), "");
     streaming = true; awaiting = false; drain();
   }
-  if (event.type === "message_end" && event.message?.role === "user") {
+  if (event.type === "message_end" && ["user", "toolResult"].includes(event.message?.role)) {
     for (const [file, text] of returns) if (textOf(event.message.content).includes(text)) {
+      const end = items(inbox).find(one => one.name === file);
+      if (end?.settle && move(inbox, join(dir, "pieces"), file)) rmSync(join(dir, "peers", end.settle), { force: true });
       move(join(root, "notices"), join(root, "notices", "sent"), file);
       returns.delete(file);
     }

@@ -1,18 +1,19 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { NOW } from "../extensions/helper-line.js";
+import { pause, stop } from "../extensions/helper-ops.js";
 import { Box, firstUser, said, scriptedModel, SELLER_PLUGIN, type Answer } from "./world.js";
 
 const TASK = "HELPER-TASK-4d2";
 
-it("returns findings to the maker, a revision verdict to cx and one end after the maker replies", async () => {
+it.each([true, false])("returns findings once to the maker and a revision verdict to cx (question: %s)", async question => {
   const seen: string[] = [];
   const { box, model } = await boxWith((body, last) => {
     const first = firstUser(body);
     if (first.includes("REVIEW-WORK")) {
       if (last.startsWith("[peer]")) return { role: "reviewer", answer: text("PRIVATE-FINDINGS") };
-      if (last.startsWith("[contact_supervisor]")) return { role: "reviewer", answer: tool("peer", { op: "approve" }) };
+      if (!question || last.startsWith("[contact_supervisor]")) return { role: "reviewer", answer: tool("peer", { op: "approve" }) };
       return { role: "reviewer", answer: tool("contact_supervisor", { message: "WHICH-UNIT?" }) };
     }
     if (first.includes("MAKE-WORK")) {
@@ -31,9 +32,51 @@ it("returns findings to the maker, a revision verdict to cx and one end after th
   await box.until(said("FINAL"), 45_000);
   expect(seen.at(-1)).toMatch(/Helper reviewer.*\nApproved: quote at SHA-256 [0-9a-f]{64}/);
   expect(seen.join("")).not.toMatch(/WHICH-UNIT|PRIVATE-FINDINGS|WAITING/);
-  expect(model.asked.find(x => x.last.includes("CENTS"))?.last).toContain("Helper maker, not the seller");
+  if (question) expect(model.asked.find(x => x.last.includes("CENTS"))?.last).toContain("Helper maker, not the seller");
+  const results = model.asked.filter(x => x.role === "maker" && x.last.includes("PRIVATE-FINDINGS"));
+  expect(results).toHaveLength(1);
+  expect(results[0]?.last.startsWith("[peer]")).toBe(!question);
   expect(ends(box)).toHaveLength(1);
 }, 55_000);
+it.each(["write", "pause maker", "pause reviewer", "stop", "remove", "kill"])("releases a review call on %s", async action => {
+  const { box, model } = await boxWith((body, last) => {
+    const first = firstUser(body);
+    if (first.includes("CONTROL-REVIEW")) return { role: "reviewer", answer: { ...text("PRIVATE-RETURN"), holdMs: 8_000 } };
+    if (first.includes("CONTROL-MAKE") || last.includes("READ-NOW") || last.includes("PRIVATE-RETURN")) {
+      if (last.includes("CONTROL-MAKE") && !last.includes("READ-NOW")) return { role: "maker", answer: tool("peer", { op: "start", to: "reviewer", text: "CONTROL-REVIEW", review: "quote" }) };
+      return { role: "returned", answer: text("SEEN-RETURN") };
+    }
+    if (last === "WRITE-NOW") return { role: "cx", answer: tool("helper_message", { agent: "maker", message: "READ-NOW" }) };
+    return { role: "cx", answer: last.includes("BEGIN-CONTROL") ? tool("helper_start", { agent: "maker", task: "CONTROL-MAKE" }) : text("HANDLED") };
+  }, { agents: Object.fromEntries(["maker", "reviewer"].map(n => [n, `---\nname: ${n}\ndescription: Check\n---\nCheck.`])) });
+  const cwd = join(box.home, "tenant");
+  writeFileSync(join(cwd, "quote"), "test"); box.prompt("BEGIN-CONTROL");
+  await poll(() => model.asked.find(x => x.role === "reviewer"), 30_000);
+  const maker = statuses(box).find(x => x.agent === "maker")!, reviewer = statuses(box).find(x => x.agent === "reviewer")!;
+  if (action === "kill") process.kill(-reviewer.pid!, "SIGKILL");
+  if (action === "remove") {
+    renameSync(join(box.home, "agent/agents/reviewer.md"), join(box.home, "retired"));
+    box.prompt("/cx-subagents remove reviewer");
+    await poll(() => !existsSync(join(runsOf(box), reviewer.run)) || undefined, 6_000);
+  }
+  if (action === "stop") expect(stop(cwd, reviewer.run)).toBe(true);
+  if (action === "pause reviewer") expect(pause(cwd, reviewer.run)).toBe(true);
+  if (action === "pause maker") {
+    expect(pause(cwd, maker.run)).toBe(true);
+    await poll(() => statuses(box).find(s => s.run === maker.run && s.state === "paused"), 10_000);
+  }
+  if (action === "write" || action === "pause maker") {
+    box.prompt("WRITE-NOW");
+    await poll(() => model.asked.find(x => x.role === "returned" && x.last.includes("READ-NOW")), 6_000);
+    await poll(() => model.asked.find(x => x.role === "returned" && x.last.includes("PRIVATE-RETURN")), 15_000);
+  } else {
+    const seen = await poll(() => model.asked.find(x => x.role === "returned"), 15_000);
+    expect(seen.last).not.toContain("PRIVATE-RETURN");
+    if (action === "pause reviewer") await poll(() => model.asked.find(x => x.last.includes("Paused.")), 5_000);
+  }
+  if (action !== "pause reviewer") await poll(() => statuses(box).find(s => s.run === maker.run && s.state === "done"), 10_000);
+}, 65_000);
+
 const boxes: Box[] = [];
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
