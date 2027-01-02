@@ -91,11 +91,12 @@ const finish = (failure) => {
   setTimeout(() => process.exit(0), 3_500).unref();
 };
 
-const returns = new Map(), released = new Set();
+const returns = new Map(), released = new Set(), unread = [];
 const inbox = join(dir, "inbox");
 mkdirSync(inbox, { recursive: true });
 /** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
-const say = (text) => {
+const say = (text, receipts = []) => {
+  unread.push(receipts);
   if (!began && before.commandsCut > 0) text += `\n\n(Your pause ended ${before.commandsCut === 1 ? "the command you had" : `the ${before.commandsCut} commands you had`} running in the background, unfinished.)`;
   if (existsSync(join(dir, "waiting"))) rmSync(join(dir, "waiting"), { force: true });
   began = true;
@@ -116,24 +117,21 @@ const drain = () => {
     return;
   }
   // pi cannot read a steer until its current tool returns. Any incoming work releases a review call.
-  if (all.length) for (const q of items(join(dir, "peers"))) {
+  if (all.length || unread.length) for (const q of items(join(dir, "peers"))) {
     if (q.op !== "start" || !q.review || q.at < startedAt || released.has(q.name)) continue;
     const end = all.find(one => one.settle === q.name);
     released.add(q.name);
     writeWhole(join(dir, "peers", `${q.name}.ack`), JSON.stringify({ text: end?.text ?? "New correspondence. Review results will arrive separately." }));
-    if (end) returns.set(end.name, end.text);
+    if (end) returns.set(end.name, q.call);
   }
   for (const one of all) {
     if (returns.has(one.name)) continue;
     // pi takes no second prompt while the first begins: the rest goes in at its `agent_start`.
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
-    if (one.settle) {
-      returns.set(one.name, one.text);
-      rmSync(join(dir, "peers", one.settle), { force: true });
-    }
+    if (one.settle) rmSync(join(dir, "peers", one.settle), { force: true });
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
-    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"));
+    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"), one.settle ? [one.name] : []);
   }
 };
 const rest = () => {
@@ -153,7 +151,9 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   if (event.type === "response") {
     if (event.command === "clear_queue" && !streaming && asked === undefined) {
       const late = event.data?.steering ?? [];
-      if (late.length > 0) say(late.join("\n\n"));
+      if (late.length > 0) {
+        say(late.join("\n\n"), unread.splice(-late.length).flat());
+      }
       drain();
       rest();
     }
@@ -172,8 +172,11 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     if (!existsSync(join(dir, "ready"))) writeWhole(join(dir, "ready"), "");
     streaming = true; awaiting = false; drain();
   }
-  if (event.type === "message_end" && ["user", "toolResult"].includes(event.message?.role)) {
-    for (const [file, text] of returns) if (textOf(event.message.content).includes(text)) {
+  if (event.type === "message_end" && event.message?.role === "user") {
+    for (const file of unread.shift() ?? []) move(join(root, "notices"), join(root, "notices", "sent"), file);
+  }
+  if (event.type === "message_end" && event.message?.role === "toolResult") {
+    for (const [file, call] of returns) if (call === event.message.toolCallId) {
       const end = items(inbox).find(one => one.name === file);
       if (end?.settle && move(inbox, join(dir, "pieces"), file)) rmSync(join(dir, "peers", end.settle), { force: true });
       move(join(root, "notices"), join(root, "notices", "sent"), file);

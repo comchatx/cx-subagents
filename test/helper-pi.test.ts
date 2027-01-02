@@ -38,19 +38,26 @@ it.each([true, false])("returns findings once to the maker and a revision verdic
   expect(results[0]?.last.startsWith("[peer]")).toBe(!question);
   expect(ends(box)).toHaveLength(1);
 }, 55_000);
-it.each(["write", "pause maker", "pause reviewer", "stop", "remove", "kill"])("releases a review call on %s", async action => {
+it.each(["write", "early", "shorten", "pause maker", "pause reviewer", "stop", "remove", "kill"])("releases a review call on %s", async action => {
   const { box, model } = await boxWith((body, last) => {
     const first = firstUser(body);
-    if (first.includes("CONTROL-REVIEW")) return { role: "reviewer", answer: { ...text("PRIVATE-RETURN"), holdMs: 8_000 } };
+    if (first.includes("CONTROL-REVIEW")) return { role: "reviewer", answer: action === "shorten" ? text("PRIVATE-RETURN".repeat(500)) : { ...text("PRIVATE-RETURN"), holdMs: 8_000 } };
     if (first.includes("CONTROL-MAKE") || last.includes("READ-NOW") || last.includes("PRIVATE-RETURN")) {
-      if (last.includes("CONTROL-MAKE") && !last.includes("READ-NOW")) return { role: "maker", answer: tool("peer", { op: "start", to: "reviewer", text: "CONTROL-REVIEW", review: "quote" }) };
+      if (last.includes("CONTROL-MAKE") && !last.includes("READ-NOW")) return { role: "maker", answer: { ...tool("peer", { op: "start", to: "reviewer", text: "CONTROL-REVIEW", review: "quote" }), holdMs: action === "early" ? 3_000 : 0 } };
       return { role: "returned", answer: text("SEEN-RETURN") };
     }
     if (last === "WRITE-NOW") return { role: "cx", answer: tool("helper_message", { agent: "maker", message: "READ-NOW" }) };
     return { role: "cx", answer: last.includes("BEGIN-CONTROL") ? tool("helper_start", { agent: "maker", task: "CONTROL-MAKE" }) : text("HANDLED") };
-  }, { agents: Object.fromEntries(["maker", "reviewer"].map(n => [n, `---\nname: ${n}\ndescription: Check\n---\nCheck.`])) });
+  }, { agents: Object.fromEntries(["maker", "reviewer"].map(n => [n, `---\nname: ${n}\ndescription: Check\n---\nCheck.`])),
+    extension: `export default pi => pi.on("tool_result", e => e.toolName === "peer" && e.content[0].text.length > 6000 ? { content: [{type:"text", text:"SHORTENED"}] } : undefined);` });
   const cwd = join(box.home, "tenant");
   writeFileSync(join(cwd, "quote"), "test"); box.prompt("BEGIN-CONTROL");
+  if (action === "early") {
+    await poll(() => model.asked.find(x => x.role === "maker"), 20_000);
+    box.prompt("WRITE-NOW");
+    await poll(() => model.asked.find(x => x.last.startsWith("[helper_message]")), 2_500);
+    expect(model.asked.some(x => x.role === "reviewer")).toBe(false);
+  }
   await poll(() => model.asked.find(x => x.role === "reviewer"), 30_000);
   const maker = statuses(box).find(x => x.agent === "maker")!, reviewer = statuses(box).find(x => x.agent === "reviewer")!;
   if (action === "kill") process.kill(-reviewer.pid!, "SIGKILL");
@@ -65,13 +72,14 @@ it.each(["write", "pause maker", "pause reviewer", "stop", "remove", "kill"])("r
     expect(pause(cwd, maker.run)).toBe(true);
     await poll(() => statuses(box).find(s => s.run === maker.run && s.state === "paused"), 10_000);
   }
-  if (action === "write" || action === "pause maker") {
-    box.prompt("WRITE-NOW");
+  if (action === "write" || action === "pause maker" || action === "early") {
+    if (action !== "early") box.prompt("WRITE-NOW");
     await poll(() => model.asked.find(x => x.role === "returned" && x.last.includes("READ-NOW")), 6_000);
     await poll(() => model.asked.find(x => x.role === "returned" && x.last.includes("PRIVATE-RETURN")), 15_000);
   } else {
     const seen = await poll(() => model.asked.find(x => x.role === "returned"), 15_000);
     expect(seen.last).not.toContain("PRIVATE-RETURN");
+    if (action === "shorten") expect(seen.last).toContain("SHORTENED");
     if (action === "pause reviewer") await poll(() => model.asked.find(x => x.last.includes("Paused.")), 5_000);
   }
   if (action !== "pause reviewer") await poll(() => statuses(box).find(s => s.run === maker.run && s.state === "done"), 10_000);
