@@ -106,7 +106,7 @@ it("binds a verdict to a file revision and reconciles an interrupted receipt", (
   writeFileSync(join(cwd, "work"), "changed"); send(b, "old", { op: "approve" });
   expect(ack(b, "old")).toContain("changed");
   writeFileSync(join(cwd, "work"), "first"); send(b, "yes", { op: "approve" });
-  send(b, "second", { op: "reject" }); expect(ack(b, "second")).toContain("already");
+  send(b, "second", { op: "final_reject" }); expect(ack(b, "second")).toContain("already");
   rmSync(dir(b), { recursive: true });
   const entries: unknown[] = [];
   const pi = { on() {}, sendMessage: (m: object) => entries.push({ ...m, type: "custom_message" }) } as unknown as ExtensionAPI;

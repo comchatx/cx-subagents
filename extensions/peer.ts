@@ -6,7 +6,7 @@ import { AT_WORK, bootId, clearStale, cut, helperKey, holder, items, move, piece
 import { helperNames, type Asked, type Done, type Giver } from "./helper-ops.js";
 
 export type Request = {
-  readonly op: "list" | "start" | "ask" | "reply" | "approve" | "reject";
+  readonly op: "list" | "start" | "ask" | "reply" | "approve" | "final_reject";
   readonly to?: string | undefined;
   readonly text?: string | undefined;
   readonly ticket?: string | undefined;
@@ -124,7 +124,7 @@ export function dispatch(cwd: string, owner: string, run: string, begin: (a: Ask
     const act = () => {
       const text = q.text?.trim() ?? "";
       if (q.op === "list") return helperNames(cwd, owner).filter(n => n !== agent).join(", ") || "No other helpers.";
-      if (q.op === "approve" || q.op === "reject") {
+      if (q.op === "approve" || q.op === "final_reject") {
         if (!g?.review) return "No file was assigned for review.";
         const { file, revision: hash } = g.review;
         if (revision(cwd, file).revision !== hash) return "The file changed. No verdict sent.";
@@ -146,12 +146,12 @@ export function dispatch(cwd: string, owner: string, run: string, begin: (a: Ask
         if (to === agent) return "You already have this conversation.";
         const review = q.review ? revision(cwd, q.review) : undefined;
         const source = { agent, run, request: q.name, ...(review ? { review } : {}) };
-        const extra = review ? `\nReview ${review.file} at SHA-256 ${review.revision}. Send findings back in your answer. For a final verdict use peer approve or reject.` : "";
+        const extra = review ? `\nReview ${review.file} at SHA-256 ${review.revision}. Your answer returns findings directly to the maker. For revisions needing fixes, that is all. Only a final decision goes to cx via peer approve or final_reject.` : "";
         const found = runs(root).find((id: string) => readStatus(runDir(root, id))?.owner === owner && giver(runDir(root, id))?.request === q.name);
         const done = found ? { ok: true as const, run: found, words: "Already started." } : begin({ cwd, owner, agent: to, task: stamp(agent, text) + extra, giver: source });
         if (!done.ok) return done.words;
         writeWhole(file, JSON.stringify({ ...q, target: done.run }));
-        answer(dir, q, "Started. Its result comes back to you.", true);
+        answer(dir, q, `${to} started. Its answer will arrive here automatically; no follow-up request is needed.`, true);
         return;
       }
       const target = to === "giver" ? g?.run : holder(root, helperKey(to, owner));
