@@ -11,6 +11,8 @@ Install it in your own pi with `pi install npm:@comchatx/cx-subagents`. What the
 
 ## Why it is so
 
+- **`helper_start.cwd` changes where the helper's pi works, not where its records live.** Name an existing folder, absolute or relative to cx. The child inherits cx's OS permissions (the seller's user in the box); no folder or worktree is created. A new run defaults to cx's folder; a busy helper keeps its folder and refuses an explicitly different one. Continuing a run keeps its working folder. Sessions, cards, questions and results stay with cx. Peer review paths still resolve against the supervisor workspace, not the helper's working folder.
+
 - **One helper, one conversation.** Whoever asks, the work goes to the helper: it starts a run where the helper rests, and goes into the run where it is at work. A run is one stretch, from start to rest.
 - **A piece of work is one file that only moves by a rename,** so of two that try, one does. The helper's conversation is the one record of what pi read (`giveBack`).
 - **cx reads a helper's name, never a run's id,** and beside it the name on the helper's card (`called`), since the seller knows it by no other.

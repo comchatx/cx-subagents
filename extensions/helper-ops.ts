@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { full, room } from "./headroom.js";
@@ -81,6 +81,7 @@ export type Giver = { readonly run: string; readonly agent: string; readonly req
 export type Asked = {
   readonly giver?: Giver;
   readonly cwd: string;
+  readonly workDir?: string | undefined;
   readonly agent: string;
   readonly task: string;
   /** Whose pi asks: the person whose board holds the card; "" where the computer names none. */
@@ -145,6 +146,10 @@ export function standing(dir: string): string | undefined {
  */
 export function start(asked: Asked): Done {
   if (asked.agent === CX) return { ok: false, words: notHelper };
+  const workDir = asked.workDir === undefined ? undefined : resolve(asked.cwd, asked.workDir);
+  if (workDir !== undefined && (!asked.workDir || !statSync(workDir, { throwIfNoEntry: false })?.isDirectory())) {
+    return { ok: false, words: `Not a working folder: ${asked.workDir}. Give an existing directory.` };
+  }
   const found = discover(asked.cwd);
   const gone = goneOf(asked.cwd, found, asked.agent);
   if (gone !== undefined) return { ok: false, words: goneHelper(asked.agent, gone), gone };
@@ -175,9 +180,10 @@ export function start(asked: Asked): Done {
     "-e", IN_HELPER, ...agent.only.flatMap((path) => ["-e", path]),
   ];
   const at = holder(root, key), before = at === undefined ? "" : settingUp(runDir(root, at));
-  const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
+  const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, workDir, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
     (dir: string) => put(dir, { kind: "piece", giver: asked.giver, text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
-  const run = place(root, mine);
+  const run = place(root, mine, workDir);
+  if (run === undefined) return { ok: false, words: `${agent.name} is busy in a different working folder. Wait or choose another helper.` };
   return { ok: true, run, made, words: run === mine
     ? `${agent.name} has started, 正在处理.${made ? " It is a new helper." : ""} Its end wakes you.`
     : `${agent.name} is at work and reads this after its current step.${before} Its end wakes you.` };

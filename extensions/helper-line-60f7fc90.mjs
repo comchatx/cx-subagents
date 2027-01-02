@@ -164,7 +164,7 @@ export function clearStale(root, key, boot = bootId()) {
 }
 
 /** Starts a run whose helper is free; one whose helper is at work goes into the stretch there. Answers the run its work is in. A claim naming no run is what a cut left of one let go. */
-export function place(root, run) {
+export function place(root, run, workDir) {
   const dir = runDir(root, run);
   const key = readJob(dir).helper;
   for (;;) {
@@ -176,6 +176,13 @@ export function place(root, run) {
     const there = holder(root, key);
     if (there === run) return run;
     if (there === undefined) { release(root, key, run); continue; }
+    if (workDir !== undefined) {
+      const active = readJob(runDir(root, there));
+      if ((active?.workDir ?? active?.cwd) !== workDir) {
+        rmSync(dir, { recursive: true, force: true });
+        return undefined;
+      }
+    }
     hand(dir, runDir(root, there));
     if (readStatus(dir)?.firstAt === undefined) rmSync(dir, { recursive: true, force: true });
     return carry(root, there) ?? there;
