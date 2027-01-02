@@ -5,7 +5,7 @@ import { discover } from "./agents.js";
 import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, noticed, type HelperTitle } from "./helper-files.js";
 import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.js";
-import { helperDir, helperKey, rootOf } from "./helper-line.js";
+import { helperDir, helperKey, readJob, rootOf } from "./helper-line.js";
 import { folderOf, helperRuns, ownerOf } from "./helper-runs.js";
 import { takeIn } from "./take-in.js";
 
@@ -305,15 +305,15 @@ const asksCx = (name: unknown, args: unknown): boolean => {
 /**
  * What one of the four tools a card lists hands it when the call ends well: `write` and `edit` a file it wrote, `read` a file it read,
  * `fetch_content` the pages it read (`url`, or each of `urls`). A file is named by its path in cx's folder (`tree`), the folder the board
- * opens files from, a relative path read against it; a file outside it is no file the board can show and is not listed. A file read in a
+ * opens files from, a relative path read against the helper's working folder; a file outside it is no file the board can show and is not listed. A file read in a
  * folder whose name begins with a dot, pi's and the packages' own (`.pi/npm`, the sessions), is not the seller's and is not listed either;
  * a file of the seller's whose own name begins with a dot is.
  */
-export function arrival(tool: unknown, args: unknown, tree: string): { readonly files: readonly string[]; readonly reads: readonly string[] } {
+export function arrival(tool: unknown, args: unknown, tree: string, workDir = tree): { readonly files: readonly string[]; readonly reads: readonly string[] } {
   const call = record(args);
   const inTree = (path: unknown): string[] => {
     if (typeof path !== "string" || path.trim() === "") return [];
-    const at = relative(tree, resolve(tree, path.replace(/^@/, "")));
+    const at = relative(tree, resolve(workDir, path.replace(/^@/, "")));
     return at === "" || at.startsWith("..") || isAbsolute(at) ? [] : [at];
   };
   if (tool === "write" || tool === "edit") return { files: inTree(call["path"]), reads: [] };
@@ -477,6 +477,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
   const presses = (person: string): void => { for (const card of cardsIn(person)) if (card.press !== undefined) void doPress(person, card); };
 
   const follow = (person: string, run: string, dir: string): void => {
+    const workDir = readJob(dir)?.workDir;
     const waits = new Set<string>(), old = oldSteps();
     const calls = new Map<string, { name: unknown; args: unknown }>();
     runs.follow(run, dir, (event) => {
@@ -485,7 +486,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
       if (event.phase === "end" && calls.has(id)) {
         const call = calls.get(id)!;
         calls.delete(id);
-        if (event.isError !== true) update(person, run, (card) => withArrival(card, arrival(call.name, call.args, cwd)));
+        if (event.isError !== true) update(person, run, (card) => withArrival(card, arrival(call.name, call.args, cwd, workDir)));
       }
       if (event.phase === "end" && event.name === "todo" && event.isError !== true) {
         const steps = stepsOf(event.result, old(event.result));
