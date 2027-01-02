@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -32,6 +32,19 @@ const names = (run: string): string[] => { try { return readdirSync(runDir(root,
 /** The runs whose record stands. */
 const whole = (): string[] => runs(root).filter((run: string) => existsSync(join(runDir(root, run), "job.json")));
 const LEFT = ["result.md", "status.json"], report = (run: string): string => readFileSync(join(runDir(root, run), "result.md"), "utf8");
+
+it("clears old peer letters and delivered receipts, not pending or another person's", () => {
+  ran("before", 32); ran("latest", 1);
+  const dir = runDir(root, "before"), sent = join(root, "notices", "sent"), id = "20270102-132200-abcdef.json";
+  mkdirSync(sent, { recursive: true }); mkdirSync(join(dir, "peers"));
+  for (const file of ["ready", "waiting", "peers/56683c4e-5be6-4794-a4f6-b0a287f60fc1.json.ack", `pieces/end-${id}`]) writeFileSync(join(dir, file), "");
+  for (const [file, owner] of [[join(sent, id), ME], [join(sent, `end-${id}`), "other"], [join(sent, "..", id), ME]] as const) {
+    writeFileSync(file, JSON.stringify({ owner })); utimesSync(file, 1, 1);
+  }
+  clearOld(root, ME, NOW);
+  expect(names("before")).toEqual(LEFT);
+  expect(readdirSync(sent)).toEqual([`end-${id}`]); expect(existsSync(join(sent, "..", id))).toBe(true);
+});
 
 it("leaves of a run that ended 30 days ago its report and its status, untouched; what can go on is never cleared", () => {
   ran("done-29", 29); ran("done-30", 30); ran("failed-31", 31, { state: "failed" }, { report: false }); ran("stopped-31", 31, { state: "stopped" }, { report: false });

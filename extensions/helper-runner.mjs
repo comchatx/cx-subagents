@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line-be6921c3.mjs";
+import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, receipt, release, textOf, writeStatus, writeWhole } from "./helper-line-9dff3463.mjs";
 
 /** The widget the helper's pi says its running commands with. */
 const COMMANDS = "cx-helpers.commands";
@@ -70,6 +70,9 @@ const finish = (failure) => {
   finished = true;
   const now = Date.now();
   const state = asked === "pause" ? "paused" : asked === "stop" ? "stopped" : failure !== undefined || lastStop === "error" ? "failed" : "done";
+  if (state === "paused") for (const q of items(join(dir, "peers"))) {
+    if (q.op !== "start") rmSync(join(dir, "peers", q.name), { force: true });
+  }
   if (said.length > 0) writeWhole(join(dir, "result.md"), `${said.join("\n\n")}\n`);
   // Let go before its end is written: a run that ended may be cleared by whoever gives the next work, and two would remove one claim.
   release(root, job.helper, job.run);
@@ -88,11 +91,14 @@ const finish = (failure) => {
   setTimeout(() => process.exit(0), 3_500).unref();
 };
 
+const returns = new Map(), released = new Set(), unread = [];
 const inbox = join(dir, "inbox");
 mkdirSync(inbox, { recursive: true });
 /** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
-const say = (text) => {
+const say = (text, receipts = []) => {
+  unread.push(receipts);
   if (!began && before.commandsCut > 0) text += `\n\n(Your pause ended ${before.commandsCut === 1 ? "the command you had" : `the ${before.commandsCut} commands you had`} running in the background, unfinished.)`;
+  if (existsSync(join(dir, "waiting"))) rmSync(join(dir, "waiting"), { force: true });
   began = true;
   if (!streaming) awaiting = true;
   send({ type: streaming ? "steer" : "prompt", message: text });
@@ -110,17 +116,34 @@ const drain = () => {
     if (!streaming) finish();
     return;
   }
+  // pi cannot read a steer until its current tool returns. Any incoming work releases a review call.
+  if (all.length || unread.length) for (const q of items(join(dir, "peers"))) {
+    if (q.op !== "start" || !q.review || q.at < startedAt || released.has(q.name)) continue;
+    const end = all.find(one => one.settle === q.name);
+    released.add(q.name);
+    writeWhole(join(dir, "peers", `${q.name}.ack`), JSON.stringify({ text: end?.text ?? "New correspondence. Review results will arrive separately." }));
+    if (end) returns.set(end.name, q.call);
+  }
   for (const one of all) {
+    if (returns.has(one.name)) continue;
     // pi takes no second prompt while the first begins: the rest goes in at its `agent_start`.
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
+    if (one.settle) rmSync(join(dir, "peers", one.settle), { force: true });
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
-    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"));
+    say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"), one.settle ? [one.name] : []);
   }
 };
-const rest = () => { if (!streaming && !awaiting && commands === 0) finish(); };
+const rest = () => {
+  if (streaming || awaiting || commands > 0) return;
+  if (items(join(dir, "peers")).length) writeWhole(join(dir, "waiting"), "");
+  else finish();
+};
 try { watch(inbox, () => drain()).on("error", () => undefined); } catch { /* the poll below reads it */ }
-setInterval(drain, 1_000).unref();
+setInterval(() => {
+  drain();
+  if (!finished && existsSync(join(dir, "waiting")) && !items(join(dir, "peers")).length) rest();
+}, 1_000).unref();
 
 createInterface({ input: child.stdout }).on("line", (line) => {
   let event;
@@ -128,7 +151,9 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   if (event.type === "response") {
     if (event.command === "clear_queue" && !streaming && asked === undefined) {
       const late = event.data?.steering ?? [];
-      if (late.length > 0) say(late.join("\n\n"));
+      if (late.length > 0) {
+        say(late.join("\n\n"), unread.splice(-late.length).flat());
+      }
       drain();
       rest();
     }
@@ -143,7 +168,21 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   }
   const drawn = kept(event);
   if (drawn !== undefined) appendFileSync(join(dir, "events.jsonl"), `${JSON.stringify(drawn)}\n`);
-  if (event.type === "agent_start") { streaming = true; awaiting = false; drain(); }
+  if (event.type === "agent_start") {
+    if (!existsSync(join(dir, "ready"))) writeWhole(join(dir, "ready"), "");
+    streaming = true; awaiting = false; drain();
+  }
+  if (event.type === "message_end" && event.message?.role === "user") {
+    for (const file of unread.shift() ?? []) receipt(join(root, "notices"), file);
+  }
+  if (event.type === "message_end" && event.message?.role === "toolResult") {
+    for (const [file, call] of returns) if (call === event.message.toolCallId) {
+      const end = items(inbox).find(one => one.name === file);
+      if (end?.settle && move(inbox, join(dir, "pieces"), file)) rmSync(join(dir, "peers", end.settle), { force: true });
+      receipt(join(root, "notices"), file);
+      returns.delete(file);
+    }
+  }
   if (event.type === "message_end" && event.message?.role === "assistant") {
     const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");
     if (lastStop === "error") said = saidBefore;

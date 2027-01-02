@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, watch } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { giver, ORPHAN, type Request } from "./peer.js";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -53,14 +55,44 @@ function tellCommands(pi: ExtensionAPI): void {
 export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env[RUN_ENV]): void {
   if (dir === undefined || dir === "") return;
   tellCommands(pi);
+  const parent = giver(dir);
+  const send = async (q: Request, signal?: AbortSignal, call?: string) => {
+    const folder = join(dir, "peers");
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, `${randomUUID()}.json`);
+    writeWhole(file, JSON.stringify({ ...q, call, at: Date.now() }));
+    const text = await answered(`${file}.ack`, signal);
+    if (text === undefined) {
+      if (q.op !== "start") rmSync(file, { force: true });
+      throw new Error("Interrupted.");
+    }
+    rmSync(`${file}.ack`, { force: true });
+    return text;
+  };
+  pi.registerTool({
+    name: "peer", label: "Work with another helper",
+    description: "List helpers, start one by name with text, ask a busy one, or reply by ticket. Start returns immediately unless review names a workspace file: then it returns the review or yields to incoming messages. Only a final decision goes to cx.",
+    parameters: Type.Object({
+      op: Type.Union([Type.Literal("list"), Type.Literal("start"), Type.Literal("ask"), Type.Literal("reply"), Type.Literal("approve"), Type.Literal("final_reject")]),
+      to: Type.Optional(Type.String()), text: Type.Optional(Type.String()), ticket: Type.Optional(Type.String()), review: Type.Optional(Type.String()),
+    }, { additionalProperties: false }),
+    async execute(_id, { op, to, text, ticket, review }, signal) {
+      const result = await send({ op, to, text, ticket, review }, signal, _id);
+      return { content: [{ type: "text", text: result }], details: {} };
+    },
+  });
   pi.registerTool({
     name: ASK_TOOL,
     label: "Ask cx",
-    description: "Ask cx, who handed you this work, for a decision you need to go on. The answer comes back as the result.",
+    description: "Ask whoever handed you this work for a decision. Only cx can ask the seller.",
     parameters: PARAMS,
     async execute(_id, params, signal) {
       const message = params.message.trim();
       if (message === "") throw new Error("message is required.");
+      if (parent) {
+        const reply = await send({ op: "ask", to: "giver", text: message }, signal);
+        if (reply !== ORPHAN) return { content: [{ type: "text", text: reply }], details: { asked: 0 } };
+      }
       const asks = join(dir, "asks");
       mkdirSync(asks, { recursive: true });
       const n = readdirSync(asks).filter((name) => /^\d+\.json$/.test(name)).length + 1;

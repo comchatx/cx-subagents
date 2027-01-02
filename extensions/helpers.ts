@@ -11,6 +11,7 @@ import { removeHelper, stopAll } from "./remove-helper.js";
 import { DUE, DUE_STATE, GENERAL, namedHelper, notStarted, RUN, RUN_STATE, type DueRequest, type RunRequest, type RunState } from "./one-job.js";
 import { selfListed } from "./agents.js";
 import { clearOld, quietEnd, toldMark } from "./old-runs.js";
+import { dispatch, notices, routeEnd } from "./peer.js";
 import { watchRuns, type Status } from "./run-watch.js";
 
 /** The process a helper's own pi runs in, as the runner marks it: nothing of this package's runs there but what the helper loads itself. */
@@ -124,6 +125,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     counted = String(line);
     ui?.setWidget(WIDGET, line);
   };
+  const receive = notices(pi);
   const keyed = new Map<string, string>();
   /** When old runs were last cleared here. */
   let cleared = 0;
@@ -162,6 +164,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       try { ask = record(JSON.parse(readFileSync(join(dir, "asks", name), "utf8"))); } catch { continue; }
       const mark = join(dir, "asks", name.replace(/\.json$/, ".told"));
       if (existsSync(mark)) continue;
+      pi.events.emit(QUESTION, { run });
       tell(mark, QUESTION, `${notice(agent, true)} asks you, and is 等待 cx 回答:\n${String(ask["message"] ?? "")}\nAnswer with helper_message.`, { run });
     }
   };
@@ -182,7 +185,10 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     // A run a stop of the computer cut is told as an end too, once a cut. One without its job is an old run, cleared with its marker.
     const told = existsSync(join(dir, "job.json")) ? toldMark(now) : undefined;
     // Due scheduled work alone that ended with nothing to say gives cx no turn.
-    if (told !== undefined && !quietEnd(dir, now)) tell(join(dir, told), END, endWords(now, dir, notice(now.agent ?? GENERAL)), { run, state });
+    if (told === undefined || !cwd || quietEnd(dir, now) || existsSync(join(dir, told))) return;
+    const text = endWords(now, dir, notice(now.agent ?? GENERAL));
+    if (routeEnd(rootOf(cwd), dir, text)) tell(join(dir, told), END, text, { run, state });
+    else once(join(dir, told));
   });
   /** The words a seller gave a helper they added are its first work. Refused, they stand in its 指令 and it rests, and cx is told with them, as at any start refused. */
   const added = (cwd: string, person: string): void => {
@@ -199,8 +205,10 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
     if (person !== undefined) added(cwd, person);
     for (const run of atWork) {
       const dir = runDir(root, run);
+      dispatch(cwd, owner(), run, a => begin({ ...a, cli: options.cli, mind: mindOf(pi, last) }));
       if (existsSync(join(dir, "asks"))) asks(run, dir, String(readJob(dir)?.agent ?? GENERAL));
     }
+    if (last) receive(last, owner());
     // An answer changes no run's status, so the watcher does not hear it.
     count();
   }, 1_000);
@@ -239,7 +247,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
   const startTool = (here: readonly string[]): void => pi.registerTool({
     name: "helper_start",
     label: "Start a helper",
-    description: "Hands a piece of work to a helper, which does it in the background on its card on the 帮手 tab of the seller's 看板; a name no helper has makes a new helper.",
+    description: "Hands a piece of work to a helper, which does it in the background on its card on the 帮手 tab of the seller's 看板; a name no helper has makes a new helper. Helpers can ask or start one another, which adds cost without benefit for simple independent tasks.",
     promptSnippet: "Hand a piece of work to a helper in the background",
     promptGuidelines: [...START_GUIDE, ...here],
     parameters: Type.Object({
