@@ -56,11 +56,11 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
   if (dir === undefined || dir === "") return;
   tellCommands(pi);
   const parent = giver(dir);
-  const send = async (q: Request, signal?: AbortSignal) => {
+  const send = async (q: Request, signal?: AbortSignal, call?: string) => {
     const folder = join(dir, "peers");
     mkdirSync(folder, { recursive: true });
     const file = join(folder, `${randomUUID()}.json`);
-    writeWhole(file, JSON.stringify({ ...q, at: Date.now() }));
+    writeWhole(file, JSON.stringify({ ...q, call, at: Date.now() }));
     const text = await answered(`${file}.ack`, signal);
     if (text === undefined) {
       if (q.op !== "start") rmSync(file, { force: true });
@@ -77,7 +77,7 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
       to: Type.Optional(Type.String()), text: Type.Optional(Type.String()), ticket: Type.Optional(Type.String()), review: Type.Optional(Type.String()),
     }, { additionalProperties: false }),
     async execute(_id, { op, to, text, ticket, review }, signal) {
-      const result = await send({ op, to, text, ticket, review }, signal);
+      const result = await send({ op, to, text, ticket, review }, signal, _id);
       return { content: [{ type: "text", text: result }], details: {} };
     },
   });
