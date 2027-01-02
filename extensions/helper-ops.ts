@@ -182,8 +182,10 @@ export function start(asked: Asked): Done {
     "-e", IN_HELPER, ...agent.only.flatMap((path) => ["-e", path]),
   ];
   const at = holder(root, key), before = at === undefined ? "" : settingUp(runDir(root, at));
+  const person = asked.giver && personDir(asked.cwd);
+  const from = asked.giver && person ? helpersIn(join(person, TAB)).get(asked.giver.agent)?.title : undefined;
   const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, workDir: workDir === asked.cwd ? undefined : workDir, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
-    (dir: string) => put(dir, { kind: "piece", giver: asked.giver, text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
+    (dir: string) => put(dir, { kind: "piece", giver: asked.giver, from, text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
   const run = place(root, mine, workDir);
   if (run === undefined) return { ok: false, words: `${agent.name} is busy in a different working folder. Wait or choose another helper.` };
   return { ok: true, run, made, words: run === mine

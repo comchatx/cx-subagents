@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { NOW } from "../extensions/helper-line.js";
+import { cardsIn } from "../extensions/board-cards.js";
 import { pause, stop } from "../extensions/helper-ops.js";
 import { Box, firstUser, said, scriptedModel, SELLER_PLUGIN, type Answer } from "./world.js";
 
@@ -27,6 +28,10 @@ it.each([true, false])("returns findings once to the maker and a revision verdic
     if (last.includes("MAKER-DONE")) return { role: "cx", answer: text("FINAL") };
     return { role: "cx", answer: last.startsWith("[helper_start]") ? text("HANDED") : tool("helper_start", { agent: "maker", task: "MAKE-WORK" }) };
   }, { agents: Object.fromEntries(["maker", "reviewer"].map(n => [n, `---\nname: ${n}\ndescription: Check\n---\nCheck.`])) });
+  const person = join(box.home, "tenant", "board", "acct_1"), tab = join(person, "helpers");
+  mkdirSync(tab, { recursive: true });
+  const giverFile = join(tab, "agent-maker.md"), from = { zh: "选品", en: "Product research" };
+  writeFileSync(giverFile, `---\nkind: "agent"\nagent: "maker"\ntitle: ${JSON.stringify(from)}\nface: 1\n---\n`);
   writeFileSync(join(box.home, "tenant", "quote"), "version one");
   box.prompt("Begin");
   await box.until(said("FINAL"), 45_000);
@@ -41,6 +46,10 @@ it.each([true, false])("returns findings once to the maker and a revision verdic
     expect(readFileSync(join(file.parentPath, file.name), "utf8")).not.toContain("PRIVATE-FINDINGS");
   }
   expect(ends(box)).toHaveLength(1);
+  renameSync(giverFile, join(box.home, "retired"));
+  const reviewed = await poll(() => cardsIn(person).find(c => c.agent === "reviewer" && c.state === "done"), 5_000);
+  expect(reviewed).toMatchObject({ from, name: "REVIEW-WORK" });
+  expect(cardsIn(person).find(c => c.agent === "maker")?.from).toBeUndefined();
 }, 55_000);
 it.each(["write", "early", "shorten", "pause maker", "pause reviewer", "stop", "remove", "kill"])("releases a review call on %s", async action => {
   const { box, model } = await boxWith((body, last) => {

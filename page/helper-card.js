@@ -116,6 +116,9 @@
      above and under its words is the key's border and not its padding, so a name past two lines is cut at the second. */
   .hc-lines { --row: calc(var(--space-7) + var(--space-2)); display: flex; flex-direction: column; min-width: 0; }
   .hc-lines > .hc-name { flex: none; }
+  .hc-giver { display: flex; min-width: 0; white-space: pre; padding-block: var(--space-2); color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); font-weight: var(--weight-regular); }
+  .hc-quoted { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: bottom; white-space: nowrap; }
+  .hc-quoted bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .hc-name > button { max-width: calc(100% + var(--space-2)); margin-inline-start: calc(var(--space-2) * -1); padding: 0 var(--space-2); border: none; border-block: var(--space-2) solid transparent; border-radius: var(--radius-small); background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
   .hc-lines > .entry-field, .hc-add .hc-id > .entry-field { --row: calc(var(--space-7) + var(--space-2)); width: calc(100% + 2 * var(--space-2)); height: var(--row); margin-inline-start: calc(var(--space-2) * -1 - 1px); padding: 0 var(--space-2); border-radius: var(--radius-small); font-size: var(--size-body); font-weight: var(--weight-strong); line-height: var(--leading-small); }
   .hc-job .hc-name, .hc-job .hc-lines > .entry-field { font-size: var(--size-small); }
@@ -234,7 +237,7 @@
         seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
         now: { sent: "正在处理" },
         ran: (t) => `已运行 ${t}`,
-        waiting: "等待 cx 回答",
+        waiting: "等待 cx 回答", from: (name) => [name, "交代的"], waitingFor: (name) => ["等待", name, "回答"],
         paused: "已暂停",
         done: (at, t) => `${at} 完成，用时 ${t}`,
         stopped: (at) => `${at} 已停止`,
@@ -268,7 +271,7 @@
         seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
         now: { sent: "Working on it" },
         ran: (t) => `Running for ${t}`,
-        waiting: "Waiting for cx's answer",
+        waiting: "Waiting for cx's answer", from: (name) => ["From ", name], waitingFor: (name) => ["Waiting for ", name, " to answer"],
         paused: "Paused",
         done: (at, t) => `Done in ${t} · ${at}`,
         stopped: (at) => `Stopped · ${at}`,
@@ -351,7 +354,8 @@
       const steps = Array.isArray(facts.steps) ? facts.steps.filter((one) => typeof one?.words === "string" && one.words !== "" && ["done", "now", "todo"].includes(one.state)) : [];
       const list = (value) => (Array.isArray(value) ? value.filter((one) => typeof one === "string" && one !== "") : []);
       const pieces = list(facts.pieces);
-      return pressedAs({ file, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, pieces: pieces.length > 0 ? pieces : [String(facts.title ?? "")], face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads).filter(isRead), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
+      const from = facts.from?.[zh() ? "zh" : "en"];
+      return pressedAs({ file, from: typeof from === "string" && from ? facts.from : undefined, waitsForGiver: facts.waitsForGiver === true, agent: typeof facts.agent === "string" && facts.agent !== "" ? facts.agent : GENERAL, pieces: pieces.length > 0 ? pieces : [String(facts.title ?? "")], face: Number.isInteger(facts.face) ? facts.face : 0, state: String(facts.state ?? "done"), at, ended: Number.isFinite(ended) ? ended : undefined, took: typeof facts.took === "number" ? facts.took : undefined, ran: typeof facts.ran === "number" ? facts.ran : 0, since: Number.isFinite(since) ? since : undefined, files: list(facts.files), reads: list(facts.reads).filter(isRead), steps, press: typeof facts.press === "string" ? facts.press : undefined, startedBy: typeof facts.startedBy === "string" ? facts.startedBy : undefined });
     }
     /** A stretch's pieces in one breath, for a name a screen reader hears. */
     const namesOf = (one) => one.pieces.join(zh() ? "、" : ", ");
@@ -470,10 +474,11 @@
     const atWork = (card) => card.state === "working" || card.state === "waiting" || card.state === "paused";
 
     /** The line that says how it stands or how it ended. */
+    const quoted = (title) => h("span", { class: "hc-quoted" }, zh() ? "「" : "“", h("bdi", {}, nameOf_({ title })), zh() ? "」" : "”");
     function nowLine(card) {
       const end = card.ended ?? card.at;
       if (card.state === "working") return [h("span", { class: "kit-working" }, w().now.sent)];
-      if (card.state === "waiting") return [w().waiting];
+      if (card.state === "waiting") return card.waitsForGiver && card.from ? w().waitingFor(quoted(card.from)) : [w().waiting];
       if (card.state === "paused") return [w().paused];
       // A job kept from another day says its day, as the 后台任务 page says a run's (main's row time).
       if (card.state === "done") return [w().done(rowTime(end), span(card.took ?? Math.round((end - card.at) / 1000)))];
@@ -746,7 +751,8 @@
         h("button", { type: "button", "data-act": "name", "data-line": String(n), title: w().rename, "aria-label": w().named(w().rename, title),
           onclick: () => { naming.add(key); draw(); const input = page.querySelector(`[data-act="name-field"][data-key="${CSS.escape(key)}"]`); input?.focus(); input?.select(); } }, title));
     }
-    const linesOf = (one, tag) => h("div", { class: "hc-lines" }, one.pieces.map((_, n) => lineOf(one, n, tag)));
+    const linesOf = (one, tag) => h("div", { class: "hc-lines" },
+      one.from && h("div", { class: "hc-giver" }, w().from(quoted(one.from))), one.pieces.map((_, n) => lineOf(one, n, tag)));
 
     // ---- The helper's own keys, in its head ----
     const PATHS = { tell: ["M5 6h14v10h-7.5L7.5 19.5V16H5z"], pause: ["M9 5.5v13", "M15 5.5v13"], resume: ["M8 5.5v13l10.5-6.5z"], stop: ["M6.5 6.5h11v11h-11z"], more: ["M12 6v.01M12 12v.01M12 18v.01"] };

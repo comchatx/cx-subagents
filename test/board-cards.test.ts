@@ -101,6 +101,24 @@ async function eventually<T>(read: () => T, test: (value: T) => boolean, boundMs
 
 const FILE = "20261105-093000-helper-subagent-run-1.md";
 
+it("keeps the giver's display names after removal and switches only the wait to cx", async () => {
+  const s = session(), from = { zh: "选品", en: "Product research" };
+  s.start();
+  const dir = folderOf(s.root, "run-1");
+  mkdirSync(dir, { recursive: true });
+  put(dir, { kind: "piece", giver: { agent: "research" }, from, title: "Prices", text: "[Helper research]" });
+  const run = s.run("run-1", { title: "Prices", task: "[Helper research]" });
+  const card = () => s.card(FILE);
+  expect(card()).toMatchObject({ name: "Prices", task: "Prices", from });
+  run.event({ type: "tool_execution_start", toolCallId: "q", toolName: "contact_supervisor", args: { message: "Which unit?" } });
+  await eventually(card, one => one?.waitsForGiver === true);
+  s.bus.emit("cx-helper-question", { run: "run-1" });
+  expect(card()).toMatchObject({ state: "waiting", from });
+  expect(card()?.waitsForGiver).toBeUndefined();
+  s.end("run-1", "done");
+  expect(card()).toMatchObject({ state: "done", from });
+});
+
 it("puts a helper in its own tab at its start: at work, the task's first line its name, the first face, the task as its words", () => {
   const s = session();
   s.start();
@@ -446,7 +464,7 @@ it("loads as pi loads it: the default export takes pi's events, and draws nothin
   const seen: string[] = [];
   const pi = { on: (name: string) => seen.push(name), events: { on: (name: string) => seen.push(name) } } as unknown as ExtensionAPI;
   boardCardsDefault(pi);
-  expect(seen.sort()).toEqual([HELPER_NAME, WHOSE, "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
+  expect(seen.sort()).toEqual([HELPER_NAME, WHOSE, "cx-helper-question", "agent_end", "context", "session_shutdown", "session_shutdown", "session_start", "session_start", "tool_call"].sort());
   seen.length = 0;
   process.env["PI_SUBAGENT_CHILD"] = "1";
   try { boardCardsDefault(pi); } finally { delete process.env["PI_SUBAGENT_CHILD"]; }

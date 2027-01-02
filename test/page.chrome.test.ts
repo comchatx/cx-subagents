@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { cardText, type Card } from "../extensions/board-cards.js";
@@ -88,11 +89,38 @@ beforeAll(async () => {
   // `/same`: the page holds a height the cards and a helper's list both stand within, so the way back changes no height.
   const SAME = '<style>html { min-height: 6000px; }</style>';
   const pages: Record<string, string> = { "/tasks": page([CARDS[2]!], TASKS), "/host": host("/many"), "/host-same": host("/same"), "/many": page(MANY), "/same": page(MANY).replace("</head>", `${SAME}</head>`) };
+  const theme = JSON.parse(readFileSync(new URL("./theme.json", import.meta.url), "utf8")).light;
+  const values = Object.entries(theme).map(([key, value]) => `${key}:${value}`).join(";");
+  for (const lang of ["zh", "en"]) pages[`/giver-${lang}`] = page([GIVEN], `<style>:root{${values}}</style><script>cxBoard.context.locale='${lang}'</script>`);
   server = createServer((request, response) => { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(pages[request.url ?? ""] ?? page(CARDS)); });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   address = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
 });
 afterAll(async () => { await new Promise((done) => server.close(done)); });
+
+const GIVEN: Card = { ...CARDS[0]!, state: "waiting", since: Date.now() - 120_000, from: { zh: "选品", en: "Product research".repeat(6) }, waitsForGiver: true };
+it.skipIf(at === undefined).each([320, 384])("shows one non-editable giver above the job at %i and changes only the wait", async width => {
+  const browser = await chrome(at!, width), zh = width === 384;
+  try {
+    await browser.open(`${address}giver-${zh ? "zh" : "en"}`);
+    const draw = async () => {
+      await new Promise(done => setTimeout(done, 180));
+      return browser.evaluate(`(() => {
+        const given = document.querySelector('.hc-giver'), line = document.querySelector('.hc-line'), age = document.querySelector('.hc-age').getBoundingClientRect();
+        const range = document.createRange(); range.selectNodeContents(line);
+        return { from: given?.textContent, wait: line.textContent, title: given?.nextElementSibling.textContent,
+          height: Math.round(given?.getBoundingClientRect().height), overflow: given?.scrollWidth > given?.clientWidth,
+          overlap: [...range.getClientRects()].some(r => r.left < age.right && r.right > age.left && r.top < age.bottom && r.bottom > age.top) };
+      })()`);
+    };
+    const from = zh ? "「选品」交代的" : `From “${GIVEN.from!.en}”`;
+    expect(await draw()).toMatchObject({ from, title: GIVEN.name, height: 28, overflow: false, overlap: false, wait: zh ? "等待「选品」回答" : `Waiting for “${GIVEN.from!.en}” to answer` });
+    await browser.evaluate(`notice(${JSON.stringify(GIVEN.file)}, ${JSON.stringify(cardText({ ...GIVEN, waitsForGiver: false }))})`);
+    expect(await draw()).toMatchObject({ from, wait: zh ? "等待 cx 回答" : "Waiting for cx's answer" });
+    await browser.evaluate(`notice(${JSON.stringify(GIVEN.file)}, ${JSON.stringify(cardText(CARDS[0]!))})`);
+    expect(await browser.evaluate(`new Promise(done => setTimeout(() => done(document.querySelectorAll('.hc-giver').length), 180))`)).toBe(0);
+  } finally { await browser.close(); }
+}, 30_000);
 
 type Seen = { readonly focus: string | null; readonly field: string | null; readonly names: readonly string[]; readonly writes: readonly { file: string; text: string }[] };
 const SEEN = `(() => {
