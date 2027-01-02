@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { AT_WORK, bootId, clearStale, cut, helperKey, holder, items, move, pieces, readJob, readStatus, rootOf, runDir, runs, writeWhole } from "./helper-line.js";
+import { AT_WORK, bootId, clearStale, cut, helperKey, holder, items, pieces, readJob, readStatus, receipt, rootOf, runDir, runs, writeWhole } from "./helper-line.js";
 import { helperNames, type Asked, type Done, type Giver } from "./helper-ops.js";
 
 export type Request = {
@@ -63,8 +63,8 @@ export function notices(pi: Pick<ExtensionAPI, "sendMessage" | "on">) {
         const parent = runDir(rootOf(ctx.cwd), n.parent);
         if (live(parent) || readStatus(parent)?.state === "paused") continue;
       }
-      if (ctx.sessionManager.getEntries().some(e => e.type === "custom_message" && e.customType === "helper-notice" && e.details === n.id)) {
-        move(folder, join(folder, "sent"), n.name);
+      if (n.text === undefined || ctx.sessionManager.getEntries().some(e => e.type === "custom_message" && e.customType === "helper-notice" && e.details === n.id)) {
+        receipt(folder, n.name);
         handed.delete(n.id);
       } else if (!handed.has(n.id)) {
         pi.sendMessage({ customType: "helper-notice", content: n.text, display: true, details: n.id }, interrupted ? { deliverAs: "nextTurn" } : { triggerTurn: !!n.parent || n.wake });

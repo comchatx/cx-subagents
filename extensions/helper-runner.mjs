@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, release, textOf, writeStatus, writeWhole } from "./helper-line-60f7fc90.mjs";
+import { bootId, carry, conversation, givenAt, items, move, NOW, readJob, readStatus, receipt, release, textOf, writeStatus, writeWhole } from "./helper-line-bafbda3c.mjs";
 
 /** The widget the helper's pi says its running commands with. */
 const COMMANDS = "cx-helpers.commands";
@@ -173,13 +173,13 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     streaming = true; awaiting = false; drain();
   }
   if (event.type === "message_end" && event.message?.role === "user") {
-    for (const file of unread.shift() ?? []) move(join(root, "notices"), join(root, "notices", "sent"), file);
+    for (const file of unread.shift() ?? []) receipt(join(root, "notices"), file);
   }
   if (event.type === "message_end" && event.message?.role === "toolResult") {
     for (const [file, call] of returns) if (call === event.message.toolCallId) {
       const end = items(inbox).find(one => one.name === file);
       if (end?.settle && move(inbox, join(dir, "pieces"), file)) rmSync(join(dir, "peers", end.settle), { force: true });
-      move(join(root, "notices"), join(root, "notices", "sent"), file);
+      receipt(join(root, "notices"), file);
       returns.delete(file);
     }
   }
