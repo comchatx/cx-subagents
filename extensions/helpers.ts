@@ -253,7 +253,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       agent: Type.String({ description: "The helper's name: one that is here, or a new one in letters, digits, _ and -." }),
       task: Type.String({ description: "The work, whole: its first line names it, and the work follows." }),
       title: Type.Optional(Type.String({ description: "A new helper's name as the seller reads it, in the seller's language." })),
-      cwd: Type.Optional(Type.String({ description: "Existing working folder, absolute or relative to yours. Defaults to yours for a new run. Peer review paths stay relative to your workspace." })),
+      cwd: Type.Optional(Type.String({ description: "Existing working folder for a new helper, absolute or relative to yours. Omit to keep its folder (yours for a new helper). Another folder does not inherit your .pi plugins, skills or settings. Peer review paths stay relative to your workspace." })),
       fork: Type.Optional(Type.Boolean({ description: "Make a new helper that starts from your own conversation." })),
     }),
     async execute(_id, params, _signal, _update, ctx) {

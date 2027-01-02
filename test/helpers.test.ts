@@ -117,6 +117,10 @@ it("starts pi in the requested folder, keeps the result with cx and refuses to h
   await ended(run);
   expect(JSON.parse(readFileSync(log, "utf8").split("\n")[0]!)).toMatchObject({ cwd: work, run: runDir(rootOf(cwd), run) });
   expect(other.details).toMatchObject({ refused: true });
+  const after = await startIn(cwd);
+  expect(after.details).toMatchObject({ refused: true });
+  expect(after.content[0]!.text).toContain(work);
+  expect(runs(rootOf(cwd))).toEqual([run]);
   expect(readFileSync(join(runDir(rootOf(cwd), run), "result.md"), "utf8")).toBe("ready\n");
   expect(readdirSync(work)).toEqual([]);
 });

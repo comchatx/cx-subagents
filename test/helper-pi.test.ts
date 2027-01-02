@@ -106,6 +106,29 @@ async function boxWith(script: (body: Body, last: string) => Turn, options: Cons
   return { model, box };
 }
 
+it("keeps one pi conversation in the helper's folder across finished assignments", async () => {
+  let remembers = false;
+  const { box, model } = await boxWith((body, last) => {
+    if (firstUser(body).includes(TASK)) {
+      const again = last.includes("SECOND");
+      if (again) remembers = JSON.stringify(body.contents).includes("FIRST-RETURN");
+      return { role: "worker", answer: text(again ? "SECOND-RETURN" : "FIRST-RETURN") };
+    }
+    if (last.startsWith("[helper_start]")) return { role: "cx", answer: text("Handed") };
+    if (last.includes("SECOND-RETURN")) return { role: "cx", answer: text("RECEIVED-BOTH") };
+    const next = last.includes("FIRST-RETURN") ? { task: `${TASK} SECOND` } : { task: `${TASK} FIRST`, cwd: "../tmp" };
+    return { role: "cx", answer: tool("helper_start", { agent: "helper", ...next }) };
+  });
+  writeFileSync(join(box.home, "tmp", "AGENTS.md"), "WORKER-INSTRUCTIONS");
+  box.prompt("Start the two assignments in order.");
+  await box.until(said("RECEIVED-BOTH"), 60_000);
+  expect(statuses(box).map(s => s.state)).toEqual(["done", "done"]);
+  expect(remembers).toBe(true);
+  expect(model.asked.filter(a => a.role === "worker").map(a => a.system.includes("WORKER-INSTRUCTIONS"))).toEqual([true, true]);
+  const helpers = join(runsOf(box), "..", "helpers");
+  expect(readdirSync(join(helpers, readdirSync(helpers)[0]!, "session")).filter(f => f.endsWith(".jsonl"))).toHaveLength(1);
+}, 75_000);
+
 it("hands work to the package's helper in the background: cx answers the next message while it works, and its end wakes cx with what it returned", async () => {
   const { model, box } = await boxWith((body, last) => {
     if (firstUser(body).includes(TASK)) {

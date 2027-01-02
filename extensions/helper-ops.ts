@@ -146,10 +146,6 @@ export function standing(dir: string): string | undefined {
  */
 export function start(asked: Asked): Done {
   if (asked.agent === CX) return { ok: false, words: notHelper };
-  const workDir = asked.workDir === undefined ? undefined : resolve(asked.cwd, asked.workDir);
-  if (workDir !== undefined && (!asked.workDir || !statSync(workDir, { throwIfNoEntry: false })?.isDirectory())) {
-    return { ok: false, words: `Not a working folder: ${asked.workDir}. Give an existing directory.` };
-  }
   const found = discover(asked.cwd);
   const gone = goneOf(asked.cwd, found, asked.agent);
   if (gone !== undefined) return { ok: false, words: goneHelper(asked.agent, gone), gone };
@@ -163,9 +159,15 @@ export function start(asked: Asked): Done {
   const own = helperDir(root, key);
   if (asked.fork !== undefined && existsSync(join(own, "session"))) return { ok: false, words: forkedAlready(agent.name) };
   if (pausedRun(root, key) !== undefined) return { ok: false, words: pausedHelper(agent.name), paused: true };
+  // pi looks up even an explicit session id by working folder. Moving it silently starts a second conversation.
+  const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
+  const previous = last === undefined ? undefined : readJob(runDir(root, last));
+  const home = previous?.workDir ?? previous?.cwd;
+  const workDir = asked.workDir === undefined ? home ?? asked.cwd : resolve(asked.cwd, asked.workDir);
+  if (home !== undefined && workDir !== home) return { ok: false, words: `${agent.name} works in ${home}. Name another helper for a different folder.` };
+  if (asked.workDir === "" || !statSync(workDir, { throwIfNoEntry: false })?.isDirectory()) return { ok: false, words: `Not a working folder: ${workDir}. Give an existing directory.` };
   if (asked.giver) {
     if (holder(root, key)) return { ok: false, words: "Busy. Ask the helper instead of starting a second assignment." };
-    const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
     if (last && readStatus(runDir(root, last))?.state === "stopped") return { ok: false, words: "Stopped. A helper cannot restart it." };
     if (!room(root)) return full;
   }
