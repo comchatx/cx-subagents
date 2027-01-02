@@ -151,7 +151,7 @@ export function dispatch(cwd: string, owner: string, run: string, begin: (a: Ask
         const source = { agent, run, request: q.name, ...(review ? { review } : {}) };
         const extra = review ? `\nReview ${review.file} at SHA-256 ${review.revision}. Your answer returns findings directly to the maker. For revisions needing fixes, that is all. Only a final decision goes to cx via peer approve or final_reject.` : "";
         const found = runs(root).find((id: string) => readStatus(runDir(root, id))?.owner === owner && giver(runDir(root, id))?.request === q.name);
-        const done = found ? { ok: true as const, run: found, words: "Already started." } : begin({ cwd, owner, agent: to, task: stamp(agent, text) + extra, giver: source });
+        const done = found ? { ok: true as const, run: found, words: "Already started." } : begin({ cwd, owner, agent: to, title: text, task: stamp(agent, text) + extra, giver: source });
         if (!done.ok) return done.words;
         writeWhole(file, JSON.stringify({ ...q, target: done.run }));
         if (!review) answer(dir, q, `${to} started. Its answer will arrive here automatically; no follow-up request is needed.`, true);

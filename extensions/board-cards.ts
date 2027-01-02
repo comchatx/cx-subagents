@@ -5,8 +5,9 @@ import { discover } from "./agents.js";
 import { ensureHelper, HELPER_FILE, HELPER_NAME, helperFaces, helpersIn, noticed, type HelperTitle } from "./helper-files.js";
 import { DUE_STATE, GENERAL, RUN_STATE } from "./one-job.js";
 import { endOld } from "./from-020.js";
-import { helperDir, helperKey, rootOf } from "./helper-line.js";
-import { folderOf, helperRuns, ownerOf } from "./helper-runs.js";
+import { openAsk } from "./helper-ops.js";
+import { helperDir, helperKey, pieces, rootOf } from "./helper-line.js";
+import { folderOf, helperRuns, ownerOf, QUESTION } from "./helper-runs.js";
 import { takeIn } from "./take-in.js";
 
 /** Asked with `{ id, is }`, whose the conversation `id` is: where it is a helper's of this person, `is` is called at once with the helper's name, title and face. */
@@ -84,6 +85,8 @@ export type Card = {
   readonly steps?: readonly Step[];
   /** Whose pi started it: the id of the person whose board holds the card, the last part of its directory. */
   readonly startedBy?: string;
+  readonly from?: HelperTitle;
+  readonly waitsForGiver?: boolean;
   /** The first lines of the pieces of work put into it, the last twenty, where there are two or more; `task` holds them whole. */
   readonly pieces?: readonly string[];
   readonly task: string;
@@ -133,6 +136,8 @@ export function cardText(card: Card): string {
   if (card.reads !== undefined && card.reads.length > 0) facts.push(["reads", card.reads]);
   if (card.steps !== undefined && card.steps.length > 0) facts.push(["steps", card.steps]);
   if (card.startedBy !== undefined) facts.push(["startedBy", card.startedBy]);
+  if (card.from) facts.push(["from", card.from]);
+  if (card.waitsForGiver && card.state === "waiting") facts.push(["waitsForGiver", true]);
   if (card.pieces !== undefined) facts.push(["pieces", card.pieces]);
   const head = `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n`;
   const room = CARD_MAX_BYTES - Buffer.byteLength(head) - 1;
@@ -168,10 +173,12 @@ export function readCard(file: string, raw: string): ReadCard | undefined {
   const run = text(facts.get("run")) ?? (/-subagent-([A-Za-z0-9_-]+)\.md$/.exec(file)?.[1] ?? "");
   const press = text(facts.get("press"));
   const startedBy = text(facts.get("startedBy"));
+  const from = record(facts.get("from")), zh = text(from["zh"]), en = text(from["en"]);
   const agent = text(facts.get("agent"));
   const given = facts.get("steps");
   const steps = Array.isArray(given) ? given.map(record).filter((one) => typeof one["words"] === "string" && ["done", "now", "todo"].includes(String(one["state"]))).map((one) => ({ words: one["words"] as string, state: one["state"] as Step["state"] })) : undefined;
   return {
+    ...(zh && en ? { from: { zh, en } } : {}), ...(facts.get("waitsForGiver") === true ? { waitsForGiver: true } : {}),
     file, ...(agent === undefined || agent === "" ? {} : { agent }), name: text(facts.get("title")) ?? "", at, run, task: match[2]!.replace(/\n$/, ""),
     ...(state === undefined ? {} : { state }), ...(typeof face === "number" && Number.isInteger(face) ? { face } : {}),
     ...(ended === undefined ? {} : { ended }), ...(typeof took === "number" ? { took } : {}), ...(dir === undefined ? {} : { dir }),
@@ -436,7 +443,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
     const card = found(person, run);
     if (card?.state === undefined) return;
     const next = change(whole(card));
-    if (next.state !== card.state || next.files?.length !== card.files?.length || next.reads?.length !== card.reads?.length || JSON.stringify(next.steps ?? []) !== JSON.stringify(card.steps ?? [])) write(person, next);
+    if (next.state !== card.state || next.waitsForGiver !== card.waitsForGiver || next.files?.length !== card.files?.length || next.reads?.length !== card.reads?.length || JSON.stringify(next.steps ?? []) !== JSON.stringify(card.steps ?? [])) write(person, next);
   };
 
   /**
@@ -476,6 +483,10 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
   };
   const presses = (person: string): void => { for (const card of cardsIn(person)) if (card.press !== undefined) void doPress(person, card); };
 
+  pi.events.on(QUESTION, data => {
+    const person = personDir(cwd), run = text(record(data)["run"]);
+    if (person && run) update(person, run, card => card.waitsForGiver ? { ...card, waitsForGiver: false } : card);
+  });
   const follow = (person: string, run: string, dir: string): void => {
     const waits = new Set<string>(), old = oldSteps();
     const calls = new Map<string, { name: unknown; args: unknown }>();
@@ -493,7 +504,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
       }
       if (event.phase === "start" && asksCx(event.name, event.args)) {
         waits.add(id);
-        update(person, run, (card) => (card.state === "working" ? { ...card, state: "waiting" } : card));
+        update(person, run, (card) => (card.state === "working" ? { ...card, state: "waiting", waitsForGiver: !!card.from && event.name === "contact_supervisor" && !openAsk(dir) } : card));
       }
       if (event.phase === "end" && waits.delete(id) && waits.size === 0) {
         update(person, run, (card) => (card.state === "waiting" ? { ...card, state: "working" } : card));
@@ -611,11 +622,12 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
     const before = found(person, run);
     // The job's helper is the run's agent, and its face its helper's.
     const agent = before?.agent ?? started.agent ?? GENERAL;
+    const from = before?.from ?? (dir && pieces(dir)[0]?.from);
     const face = before?.face ?? ensureHelper(tabDir(person), agent, () => nextFace(person), at, names.get(agent), discover(cwd).agents.get(agent)?.plugin) ?? nextFace(person);
     write(person, {
       file: before?.file ?? runFile(at, agent, run), agent,
       name: before?.name || firstLine(started.title ?? "") || firstLine(task) || agent,
-      face, state: "working", at, ran: 0, since: at, run, task, ...(dir === undefined ? {} : { dir }),
+      ...(from ? { from } : {}), face, state: "working", at, ran: 0, since: at, run, task: from ? started.title ?? task : task, ...(dir === undefined ? {} : { dir }),
     });
     if (dir !== undefined) follow(person, run, dir);
   });
@@ -643,6 +655,7 @@ export function boardCards(pi: ExtensionAPI, options: Options = {}): { readonly 
       file: card?.file ?? runFile(ended, card?.agent ?? GENERAL, run), ...(card?.agent === undefined ? {} : { agent: card.agent }), name: card?.name || (end.agent ?? "subagent"), face: card?.face ?? nextFace(person),
       // A run a stop cut, its card marked `off` at the start, ends here as its runner's own reconciliation fails it: it stays `off`.
       state: card?.state === "off" ? "off" : end.state, at: card?.at ?? ended, ended, took, ran: took, run, task: card?.task ?? "", ...(dir === undefined ? {} : { dir }),
+      ...(card?.from ? { from: card.from } : {}),
       ...withReport(card?.files, end.reports, cwd), ...(card?.reads === undefined ? {} : { reads: card.reads }), ...(card?.steps === undefined ? {} : { steps: card.steps }), ...(card?.pieces === undefined ? {} : { pieces: card.pieces }),
     });
   });

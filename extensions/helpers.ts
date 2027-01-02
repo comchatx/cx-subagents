@@ -164,6 +164,7 @@ export function helpers(pi: ExtensionAPI, options: { readonly cli?: string } = {
       try { ask = record(JSON.parse(readFileSync(join(dir, "asks", name), "utf8"))); } catch { continue; }
       const mark = join(dir, "asks", name.replace(/\.json$/, ".told"));
       if (existsSync(mark)) continue;
+      pi.events.emit(QUESTION, { run });
       tell(mark, QUESTION, `${notice(agent, true)} asks you, and is 等待 cx 回答:\n${String(ask["message"] ?? "")}\nAnswer with helper_message.`, { run });
     }
   };
