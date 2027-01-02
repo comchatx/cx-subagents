@@ -162,7 +162,7 @@ export function start(asked: Asked): Done {
   // pi looks up even an explicit session id by working folder. Moving it silently starts a second conversation.
   const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
   const previous = last === undefined ? undefined : readJob(runDir(root, last));
-  const home = previous?.workDir ?? previous?.cwd;
+  const home = previous === undefined ? undefined : previous.workDir ?? asked.cwd;
   const workDir = asked.workDir === undefined ? home ?? asked.cwd : resolve(asked.cwd, asked.workDir);
   if (home !== undefined && workDir !== home) return { ok: false, words: `${agent.name} works in ${home}. Name another helper for a different folder.` };
   if (asked.workDir === "" || !statSync(workDir, { throwIfNoEntry: false })?.isDirectory()) return { ok: false, words: `Not a working folder: ${workDir}. Give an existing directory.` };
@@ -182,7 +182,7 @@ export function start(asked: Asked): Done {
     "-e", IN_HELPER, ...agent.only.flatMap((path) => ["-e", path]),
   ];
   const at = holder(root, key), before = at === undefined ? "" : settingUp(runDir(root, at));
-  const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, workDir, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
+  const mine = make(root, { agent: agent.name, helper: key, cwd: asked.cwd, workDir: workDir === asked.cwd ? undefined : workDir, node: process.execPath, cli: asked.cli ?? process.argv[1], args, task: asked.task, title: asked.title, fork: asked.fork }, asked.owner,
     (dir: string) => put(dir, { kind: "piece", giver: asked.giver, text: asked.task, title: asked.title, key: asked.key, added: asked.added, ...(made || asked.rules === true ? { note: tidy(agent.name) } : {}) }));
   const run = place(root, mine, workDir);
   if (run === undefined) return { ok: false, words: `${agent.name} is busy in a different working folder. Wait or choose another helper.` };
