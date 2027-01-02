@@ -70,6 +70,9 @@ const finish = (failure) => {
   finished = true;
   const now = Date.now();
   const state = asked === "pause" ? "paused" : asked === "stop" ? "stopped" : failure !== undefined || lastStop === "error" ? "failed" : "done";
+  if (state === "paused") for (const q of items(join(dir, "peers"))) {
+    if (q.op !== "start") rmSync(join(dir, "peers", q.name), { force: true });
+  }
   if (said.length > 0) writeWhole(join(dir, "result.md"), `${said.join("\n\n")}\n`);
   // Let go before its end is written: a run that ended may be cleared by whoever gives the next work, and two would remove one claim.
   release(root, job.helper, job.run);
@@ -88,6 +91,7 @@ const finish = (failure) => {
   setTimeout(() => process.exit(0), 3_500).unref();
 };
 
+const returns = new Map();
 const inbox = join(dir, "inbox");
 mkdirSync(inbox, { recursive: true });
 /** Words to pi: a prompt where it is at rest, else a steer, which it reads after the tool it is in. */
@@ -115,7 +119,10 @@ const drain = () => {
     // pi takes no second prompt while the first begins: the rest goes in at its `agent_start`.
     if (awaiting) return;
     if (typeof one.text !== "string" || !move(inbox, join(dir, "pieces"), one.name)) continue;
-    if (one.settle) rmSync(join(dir, "peers", one.settle), { force: true });
+    if (one.settle) {
+      returns.set(one.name, one.text);
+      rmSync(join(dir, "peers", one.settle), { force: true });
+    }
     if (one.kind === "piece") { more ||= began; writeStatus(dir, { pieces: items(join(dir, "pieces")).filter((each) => each.kind === "piece").length }); }
     say([givenAt(), one.text, ...(hasSession || began ? [NOW] : []), ...(one.key === undefined ? [] : [DUE]), ...(one.note === undefined ? [] : [one.note])].join("\n\n"));
   }
@@ -126,7 +133,10 @@ const rest = () => {
   else finish();
 };
 try { watch(inbox, () => drain()).on("error", () => undefined); } catch { /* the poll below reads it */ }
-setInterval(drain, 1_000).unref();
+setInterval(() => {
+  drain();
+  if (!finished && existsSync(join(dir, "waiting")) && !items(join(dir, "peers")).length) rest();
+}, 1_000).unref();
 
 createInterface({ input: child.stdout }).on("line", (line) => {
   let event;
@@ -152,6 +162,12 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   if (event.type === "agent_start") {
     if (!existsSync(join(dir, "ready"))) writeWhole(join(dir, "ready"), "");
     streaming = true; awaiting = false; drain();
+  }
+  if (event.type === "message_end" && event.message?.role === "user") {
+    for (const [file, text] of returns) if (textOf(event.message.content).includes(text)) {
+      move(join(root, "notices"), join(root, "notices", "sent"), file);
+      returns.delete(file);
+    }
   }
   if (event.type === "message_end" && event.message?.role === "assistant") {
     const words = textOf(event.message.content).trim().replace(/^NO_REPLY$/, "");

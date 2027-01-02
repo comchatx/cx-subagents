@@ -39,26 +39,35 @@ function revision(cwd: string, file: string) {
   return { file: local, revision: createHash("sha256").update(readFileSync(path)).digest("hex") };
 }
 
-function notice(root: string, owner: string, id: string, text: string) {
+function notice(root: string, owner: string, id: string, text: string, parent?: string, wake = false) {
   const folder = join(root, "notices");
   mkdirSync(folder, { recursive: true });
   if (existsSync(join(folder, `${id}.json`)) || existsSync(join(folder, "sent", `${id}.json`))) return false;
-  writeWhole(join(folder, `${id}.json`), JSON.stringify({ text, owner, id }));
+  writeWhole(join(folder, `${id}.json`), JSON.stringify({ text, owner, id, parent, wake }));
   return true;
 }
 
 /** A verdict is context for cx's next answer, not a second turn. Acknowledge only what pi's session actually holds. */
-export function notices(pi: ExtensionAPI) {
+export function notices(pi: Pick<ExtensionAPI, "sendMessage" | "on">) {
   const handed = new Set<string>();
+  let interrupted = false;
+  pi.on("agent_settled", event => {
+    interrupted = event.aborted;
+    if (interrupted) handed.clear();
+  });
   return (ctx: ExtensionContext, owner: string) => {
     const folder = join(rootOf(ctx.cwd), "notices");
     for (const n of items(folder)) {
       if (n.owner !== owner) continue;
+      if (n.parent) {
+        const parent = runDir(rootOf(ctx.cwd), n.parent);
+        if (live(parent) || readStatus(parent)?.state === "paused") continue;
+      }
       if (ctx.sessionManager.getEntries().some(e => e.type === "custom_message" && e.customType === "helper-notice" && e.details === n.id)) {
         move(folder, join(folder, "sent"), n.name);
         handed.delete(n.id);
       } else if (!handed.has(n.id)) {
-        pi.sendMessage({ customType: "helper-notice", content: n.text, display: true, details: n.id }, { triggerTurn: false });
+        pi.sendMessage({ customType: "helper-notice", content: n.text, display: true, details: n.id }, interrupted ? { deliverAs: "nextTurn" } : { triggerTurn: !!n.parent || n.wake });
         handed.add(n.id);
       }
     }
@@ -72,7 +81,10 @@ export function routeEnd(root: string, dir: string, text: string): boolean {
   if (!g) return true;
   const parent = runDir(root, g.run), job = readJob(dir);
   if (readStatus(parent)?.owner !== readStatus(dir).owner || !(live(parent) || readStatus(parent)?.state === "paused")) return true;
-  if (state !== "paused") post(parent, `end-${job.run}.json`, stamp(job.agent, text), g.request);
+  if (state === "paused") return true;
+  const id = `end-${job.run}`, body = stamp(job.agent, text);
+  notice(root, readStatus(dir).owner, id, body, g.run);
+  post(parent, `${id}.json`, body, g.request);
   return [...items(join(dir, "pieces")), ...items(join(dir, "inbox"))].some(i =>
     (i.kind === "piece" || i.kind === "message") && !i.giver && !i.key);
 }
@@ -100,8 +112,8 @@ export function dispatch(cwd: string, owner: string, run: string, begin: (a: Ask
       const target = runDir(root, q.target), state = readStatus(target)?.state;
       if (q.op === "ask" && live(target) && existsSync(join(target, "pieces", q.name)) && existsSync(join(target, "waiting"))) {
         const why = `Unanswered question: ${agent} and ${readStatus(target).agent} are waiting for each other. ${q.text}`;
-        notice(root, owner, q.name, stamp(agent, why));
-        answer(dir, q, why);
+        if (q.to !== "giver") notice(root, owner, q.name, stamp(agent, why), undefined, true);
+        answer(dir, q, q.to === "giver" ? ORPHAN : why);
         continue;
       }
       if (state === "paused" || live(target)) continue;
@@ -149,12 +161,16 @@ export function dispatch(cwd: string, owner: string, run: string, begin: (a: Ask
       const loop = cycle(root, run, target);
       if (loop.length) {
         const why = `Mutual wait: ${loop.map(r => readStatus(runDir(root, r)).agent).join(" → ")} → ${agent}. Questions released to cx.`;
-        notice(root, owner, q.name, why);
+        const questions = [stamp(agent, text)];
         for (const other of loop.slice(1)) {
           const at = runDir(root, other);
-          for (const req of pending(at)) if (req.op === "ask" && req.target && loop.includes(req.target)) answer(at, req, why);
+          for (const req of pending(at)) if (req.op === "ask" && req.target && loop.includes(req.target)) {
+            questions.push(stamp(readStatus(at).agent, req.text ?? ""));
+            answer(at, req, req.to === "giver" ? ORPHAN : why);
+          }
         }
-        return why;
+        notice(root, owner, q.name, [why, ...questions].join("\n"), undefined, true);
+        return q.to === "giver" ? ORPHAN : why;
       }
       post(dest, q.name, `Only peer reply with ticket ${run}:${q.name} reaches the sender. Words in your answer do not.\n${stamp(agent, text)}`);
       writeWhole(file, JSON.stringify({ ...q, target }));

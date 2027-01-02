@@ -162,8 +162,8 @@ export function start(asked: Asked): Done {
     if (holder(root, key)) return { ok: false, words: "Busy. Ask the helper instead of starting a second assignment." };
     const last = runs(root).reverse().find((id: string) => readJob(runDir(root, id))?.helper === key);
     if (last && readStatus(runDir(root, last))?.state === "stopped") return { ok: false, words: "Stopped. A helper cannot restart it." };
+    if (!room(root)) return full;
   }
-  if (!holder(root, key) && !room(root)) return full;
   const mind = mindArgs(asked.cwd, agent.name, asked.mind ?? {});
   if ("refused" in mind) return mind.refused;
   mkdirSync(own, { recursive: true });
@@ -220,7 +220,6 @@ export function message(cwd: string, run: string, text: string, rules = false, c
   const held = pausedRun(root, key);
   if (held !== undefined && held !== run) return { ok: false, words: pausedHelper(agent), paused: true };
   // It goes on with the model and level that hold now, in place of those its start had.
-  if (!room(root)) return full;
   const mind = cx === undefined ? undefined : mindArgs(cwd, agent, cx);
   if (mind !== undefined && "refused" in mind) return mind.refused;
   const args = mind === undefined ? job.args : [...mind.args, ...job.args.slice(job.args.indexOf("--append-system-prompt"))];

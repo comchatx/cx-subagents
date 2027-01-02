@@ -68,7 +68,7 @@ it("releases both waiting callers to cx with a reason", () => {
   send(a, "first", { op: "ask", to: "beta" }); send(b, "second", { op: "ask", to: "alpha" });
   expect(ack(a, "first")).toMatch(/Mutual wait.*beta.*alpha/);
   expect(ack(b, "second")).toEqual(ack(a, "first"));
-  expect(items(join(root, "notices"))).toHaveLength(1);
+  expect(items(join(root, "notices"))).toEqual([expect.objectContaining({ wake: true, text: expect.stringMatching(/fact[\s\S]*fact/) })]);
 });
 it.each(["stopped", "removed", "off"])("returns questions and work to cx after giver %s", state => {
   send(a, "q", task); send(b, "help", { op: "ask", to: "giver" });
@@ -80,6 +80,20 @@ it.each(["stopped", "removed", "off"])("returns questions and work to cx after g
 it.each(["paused", "stopped"])("does not start a %s helper", state => {
   b = add("beta"); release(root, helperKey("beta", "one"), b); writeStatus(dir(b), { state });
   expect(start({ cwd, agent: "beta", owner: "one", task: "more", giver: { agent: "alpha", run: a, request: "new" } }).ok).toBe(false);
+});
+it("keeps an unread child result on Stop, then retries a dropped cx delivery at the next turn", () => {
+  send(a, "q", task); writeStatus(dir(b), { state: "done" });
+  expect(routeEnd(root, dir(b), "unread")).toBe(false);
+  let settled!: (e: { aborted: boolean }) => void;
+  const sent: unknown[] = [];
+  const receive = notices({ on: (_: string, handler: typeof settled) => { settled = handler; }, sendMessage: (...args: unknown[]) => sent.push(args) } as unknown as ExtensionAPI);
+  const ctx = { cwd, sessionManager: { getEntries: () => [] } } as unknown as ExtensionContext;
+  receive(ctx, "one"); expect(sent).toHaveLength(0);
+  writeStatus(dir(a), { state: "stopped" }); rmSync(join(dir(a), "inbox", `end-${b}.json`));
+  receive(ctx, "one"); expect(sent).toHaveLength(1);
+  settled({ aborted: true }); receive(ctx, "one"); receive(ctx, "one");
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual([expect.objectContaining({ content: expect.stringContaining("unread") }), { deliverAs: "nextTurn" }]);
 });
 it("reserves memory for helpers still starting", () => {
   expect(room(root, 199, 100)).toBe(false);
@@ -95,7 +109,7 @@ it("binds a verdict to a file revision and reconciles an interrupted receipt", (
   send(b, "second", { op: "reject" }); expect(ack(b, "second")).toContain("already");
   rmSync(dir(b), { recursive: true });
   const entries: unknown[] = [];
-  const pi = { sendMessage: (m: object) => entries.push({ ...m, type: "custom_message" }) } as unknown as ExtensionAPI;
+  const pi = { on() {}, sendMessage: (m: object) => entries.push({ ...m, type: "custom_message" }) } as unknown as ExtensionAPI;
   const ctx = { cwd, sessionManager: { getEntries: () => entries } } as unknown as ExtensionContext;
   notices(pi)(ctx, "other"); expect(entries).toHaveLength(0);
   notices(pi)(ctx, "one"); notices(pi)(ctx, "one");

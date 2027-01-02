@@ -62,7 +62,10 @@ export function inHelper(pi: ExtensionAPI, dir: string | undefined = process.env
     const file = join(folder, `${randomUUID()}.json`);
     writeWhole(file, JSON.stringify({ ...q, at: Date.now() }));
     const text = await answered(`${file}.ack`, signal);
-    if (text === undefined) throw new Error("Interrupted.");
+    if (text === undefined) {
+      if (q.op !== "start") rmSync(file, { force: true });
+      throw new Error("Interrupted.");
+    }
     rmSync(`${file}.ack`, { force: true });
     return text;
   };
